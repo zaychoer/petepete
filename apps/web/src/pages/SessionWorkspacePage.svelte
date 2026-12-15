@@ -1180,9 +1180,9 @@
                 inputmode="numeric"
                 aria-label="Nominal pos biaya dalam Rupiah"
                 min="0"
-                step="1000"
+                step="1"
                 class="input input-sm num w-full"
-                placeholder="Nominal Rp (mis. 350000)"
+                placeholder="Nominal Rp (mis. 139500)"
                 bind:value={costAmount}
                 required
               />
@@ -1405,7 +1405,7 @@
                     inputmode="numeric"
                     aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
                     min="0"
-                    step="5000"
+                    step="1"
                     class="input input-xs num w-28"
                     placeholder="Kustom Rp"
                     value={p.custom_amount ?? ''}
@@ -1500,7 +1500,7 @@
             inputmode="numeric"
             min="1"
             max={payModalBill.remaining_due}
-            step="1000"
+            step="1"
             class="input num w-full"
             bind:value={payAmount}
             required
@@ -1553,7 +1553,7 @@
             inputmode="numeric"
             min="1"
             max={reimbMember.balance}
-            step="1000"
+            step="1"
             class="input num w-full"
             bind:value={reimbAmount}
             required

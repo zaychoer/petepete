@@ -719,7 +719,7 @@
             </label>
             <label class="flex flex-col gap-1 text-xs">
               <span>Target budget Rp (opsional)</span>
-              <input type="number" inputmode="numeric" min="0" step="50000" class="input input-sm num w-full" placeholder="Opsional" bind:value={newSessBudget} />
+              <input type="number" inputmode="numeric" min="0" step="1" class="input input-sm num w-full" placeholder="Opsional" bind:value={newSessBudget} />
             </label>
           </div>
           {#if sessNotice}
@@ -1121,7 +1121,7 @@
                 {/each}
               </select>
               <input type="text" aria-label="Nama pos biaya bawaan" class="input input-xs w-full" placeholder="Nama pos (mis. Lapangan)" bind:value={tplLabel} />
-              <input type="number" inputmode="numeric" aria-label="Nominal pos biaya bawaan" min="0" step="1000" class="input input-xs num w-full" placeholder="Nominal Rp" bind:value={tplPrice} />
+              <input type="number" inputmode="numeric" aria-label="Nominal pos biaya bawaan" min="0" step="1" class="input input-xs num w-full" placeholder="Nominal Rp" bind:value={tplPrice} />
               <button type="button" class="btn btn-xs btn-outline" onclick={addTemplateCost}>+ Tambah Pos</button>
             </div>
             {#if scCostItems.length > 0}
@@ -1355,7 +1355,7 @@
             inputmode="numeric"
             min="1"
             max={balances.kas_balance}
-            step="1000"
+            step="1"
             class="input num w-full"
             bind:value={kasAmount}
             required
@@ -1399,7 +1399,7 @@
             inputmode="numeric"
             min="1"
             max={reimbTarget.balance}
-            step="1000"
+            step="1"
             class="input num w-full"
             bind:value={reimbAmount}
             required

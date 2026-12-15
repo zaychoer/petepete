@@ -489,7 +489,7 @@
                 type="number"
                 inputmode="numeric"
                 min="0"
-                step="50000"
+                step="1"
                 class="input input-sm num w-full"
                 placeholder="Mis. 5000000"
                 bind:value={targetBudget}
