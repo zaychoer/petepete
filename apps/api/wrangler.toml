@@ -25,13 +25,15 @@ migrations_dir = "../../migrations"
 [env.staging]
 name = "petepete-api-staging"
 routes = [
-  { pattern = "staging.petepete.id/api/*", zone_name = "petepete.id" }
+  { pattern = "staging-petepete.zaycho.id/api/*", zone_name = "zaycho.id" }
 ]
 
 [env.staging.vars]
-APP_BASE_URL = "https://staging.petepete.id"
+APP_BASE_URL = "https://staging-petepete.zaycho.id"
 COOKIE_SECURE = "true"
 SENTRY_ENVIRONMENT = "staging"
+EMAIL_PROVIDER = "resend"
+EMAIL_FROM = "Petepete <noreply@zaycho.id>"
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -42,16 +44,18 @@ migrations_dir = "../../migrations"
 [env.production]
 name = "petepete-api-prod"
 routes = [
-  { pattern = "app.petepete.id/api/*", zone_name = "petepete.id" }
+  { pattern = "petepete.zaycho.id/api/*", zone_name = "zaycho.id" }
 ]
 
 [env.production.vars]
-APP_BASE_URL = "https://app.petepete.id"
+APP_BASE_URL = "https://petepete.zaycho.id"
 COOKIE_SECURE = "true"
 SENTRY_ENVIRONMENT = "production"
+EMAIL_PROVIDER = "resend"
+EMAIL_FROM = "Petepete <noreply@zaycho.id>"
 
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "petepete-prod"
-database_id = "REPLACE_WITH_PROD_D1_ID"
+database_id = "76612560-bf65-48f3-b742-e53ec7d4d1a4"
 migrations_dir = "../../migrations"
