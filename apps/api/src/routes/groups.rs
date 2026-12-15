@@ -212,7 +212,7 @@ pub async fn create_group(
     let quota = db
         .prepare(
             "SELECT COUNT(*) AS active_groups,
-                    SUM(CASE WHEN g.plan = 'pro' THEN 1 ELSE 0 END) AS pro_groups
+                    COALESCE(SUM(CASE WHEN g.plan = 'pro' THEN 1 ELSE 0 END), 0) AS pro_groups
              FROM groups g
              JOIN group_members gm ON gm.group_id = g.id
              WHERE gm.user_id = ?1 AND gm.role = 'host' AND gm.is_active = 1 AND g.status = 'active'",

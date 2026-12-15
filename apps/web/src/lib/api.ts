@@ -487,6 +487,21 @@ export function formatRupiah(amount: number): string {
   return `${sign}Rp ${Math.abs(amount).toLocaleString('id-ID')}`;
 }
 
+/**
+ * Mengurai nilai input nominal Rupiah dengan aman, baik berupa `string` maupun `number | null`
+ * (karena `bind:value` pada `<input type="number">` di Svelte menghasilkan `number | null`).
+ */
+export function parseRupiahInput(val: string | number | null | undefined): number | null {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? Math.trunc(val) : null;
+  }
+  const digits = val.replace(/\D/g, '');
+  if (!digits) return null;
+  const num = Number(digits);
+  return Number.isFinite(num) ? Math.trunc(num) : null;
+}
+
 export function formatDateId(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

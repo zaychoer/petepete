@@ -3,6 +3,7 @@
     apiRequest,
     ApiClientError,
     formatRupiah,
+    parseRupiahInput,
     type CreateGroupResponse,
     type GroupSummary,
     type MeProfile,
@@ -119,7 +120,7 @@
         mode,
       };
       if (mode === 'one_off') {
-        const parsedBudget = targetBudget.trim() ? Number(targetBudget.replace(/\D/g, '')) : null;
+        const parsedBudget = parseRupiahInput(targetBudget);
         body.initial_session = {
           title: name.trim(),
           starts_at: `${startDate}T00:00:00Z`,

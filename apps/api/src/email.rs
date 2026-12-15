@@ -63,9 +63,24 @@ pub async fn send_otp_email(env: &Env, to_email: &str, code: &str) -> Result<(),
 
     match provider {
         EmailProvider::Console => {
-            worker::console_log!(
-                "EMAIL_PROVIDER=console: OTP 6 digit diterbitkan (PII email tidak dicatat ke log)"
-            );
+            let is_local_dev = env
+                .var("COOKIE_SECURE")
+                .map(|v| v.to_string() == "false")
+                .unwrap_or(false)
+                && env
+                    .var("SENTRY_ENVIRONMENT")
+                    .map(|v| v.to_string() == "development")
+                    .unwrap_or(false);
+            if is_local_dev {
+                worker::console_log!(
+                    "EMAIL_PROVIDER=console [DEV]: Kode OTP = {} (PII email tidak dicatat ke log)",
+                    code
+                );
+            } else {
+                worker::console_log!(
+                    "EMAIL_PROVIDER=console: OTP 6 digit diterbitkan (PII email & kode tidak dicatat ke log)"
+                );
+            }
             Ok(())
         }
         EmailProvider::Resend => {

@@ -63,6 +63,12 @@
 
   async function verifyOtp(e: Event) {
     e.preventDefault();
+    const cleanedCode = code.replace(/\D/g, '').slice(0, 6);
+    code = cleanedCode;
+    if (cleanedCode.length !== 6) {
+      otpError = 'Masukkan tepat 6 digit angka kode OTP.';
+      return;
+    }
     submitting = true;
     otpError = null;
     try {
@@ -72,7 +78,7 @@
           method: 'POST',
           body: JSON.stringify({
             email,
-            code,
+            code: cleanedCode,
             display_name: displayName.trim() || undefined,
           }),
         },
@@ -164,13 +170,16 @@
               type="text"
               name="code"
               inputmode="numeric"
-              pattern="[0-9]{6}"
+              pattern={'[0-9]{6}'}
               maxlength="6"
               autocomplete="one-time-code"
               spellcheck="false"
               class="input font-mono num w-full text-center text-xl tracking-[0.4em]"
               placeholder="000000"
               bind:value={code}
+              oninput={() => {
+                code = code.replace(/\D/g, '').slice(0, 6);
+              }}
               required
             />
           </label>

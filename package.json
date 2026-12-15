@@ -7,10 +7,12 @@
   "scripts": {
     "dev": "concurrently -n web,api -c cyan,yellow \"npm run dev:web\" \"npm run dev:api\"",
     "dev:web": "npm --workspace=apps/web run dev",
-    "dev:api": "wrangler dev --config apps/api/wrangler.toml --port 8787",
+    "dev:api": "cd apps/api && wrangler dev --ip 127.0.0.1 --port 8787",
     "build:web": "npm --workspace=apps/web run build",
     "check:web": "npm --workspace=apps/web run check",
     "test:rust": "cargo test --workspace",
+    "test:web": "node scripts/unit_frontend_helpers.mjs",
+    "test:e2e": "node scripts/e2e_full_suite.mjs",
     "build:api": "cd apps/api && worker-build --release",
     "db:migrate:local": "wrangler d1 migrations apply DB --local --config apps/api/wrangler.toml",
     "db:migrate:staging": "wrangler d1 migrations apply DB --remote --env staging --config apps/api/wrangler.toml",

@@ -9,6 +9,7 @@
     formatRupiah,
     formatWeight,
     newIdempotencyKey,
+    parseRupiahInput,
     PAYMENT_METHOD_LABELS,
     type BillItem,
     type CreditMemberSummary,
@@ -178,8 +179,8 @@
     e.preventDefault();
     actionMsg = null;
     actionErr = null;
-    const unitPrice = Number(costAmount.replace(/\D/g, ''));
-    if (isNaN(unitPrice) || unitPrice < 0) {
+    const unitPrice = parseRupiahInput(costAmount);
+    if (unitPrice === null || unitPrice < 0) {
       actionErr = 'Nominal tidak valid.';
       return;
     }
@@ -447,8 +448,8 @@
   async function submitInstallment(e: Event) {
     e.preventDefault();
     if (!payModalBill) return;
-    const amt = Number(payAmount.replace(/\D/g, ''));
-    if (isNaN(amt) || amt <= 0) {
+    const amt = parseRupiahInput(payAmount);
+    if (amt === null || amt <= 0) {
       actionErr = 'Nominal pembayaran harus lebih dari Rp0.';
       return;
     }
@@ -492,8 +493,8 @@
   async function submitReimbursement(e: Event) {
     e.preventDefault();
     if (!reimbMember) return;
-    const amt = Number(reimbAmount.replace(/\D/g, ''));
-    if (isNaN(amt) || amt <= 0) {
+    const amt = parseRupiahInput(reimbAmount);
+    if (amt === null || amt <= 0) {
       actionErr = 'Nominal penggantian harus lebih dari Rp0.';
       return;
     }

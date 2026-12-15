@@ -8,6 +8,7 @@
     formatRupiah,
     formatWeight,
     newIdempotencyKey,
+    parseRupiahInput,
     type CostTemplateItem,
     type GroupBalancesPayload,
     type GroupMetricsPayload,
@@ -190,8 +191,8 @@
 
   async function submitKasExpense(e: Event) {
     e.preventDefault();
-    const amt = Number(kasAmount.replace(/\D/g, ''));
-    if (isNaN(amt) || amt <= 0) {
+    const amt = parseRupiahInput(kasAmount);
+    if (amt === null || amt <= 0) {
       ledgerErr = 'Nominal pengeluaran kas harus lebih dari Rp0.';
       return;
     }
@@ -227,8 +228,8 @@
   async function submitReimbursement(e: Event) {
     e.preventDefault();
     if (!reimbTarget) return;
-    const amt = Number(reimbAmount.replace(/\D/g, ''));
-    if (isNaN(amt) || amt <= 0) {
+    const amt = parseRupiahInput(reimbAmount);
+    if (amt === null || amt <= 0) {
       ledgerErr = 'Nominal penggantian harus lebih dari Rp0.';
       return;
     }
@@ -300,7 +301,7 @@
     e.preventDefault();
     sessNotice = null;
     try {
-      const parsedBudget = newSessBudget.trim() ? Number(newSessBudget.replace(/\D/g, '')) : null;
+      const parsedBudget = parseRupiahInput(newSessBudget);
       const res = await apiRequest<{ id: string }>(`/api/groups/${groupId}/sessions`, {
         method: 'POST',
         body: JSON.stringify({
@@ -348,8 +349,8 @@
   }
 
   function addTemplateCost() {
-    const price = Number(tplPrice.replace(/\D/g, ''));
-    if (!tplLabel.trim() || isNaN(price) || price < 0) return;
+    const price = parseRupiahInput(tplPrice);
+    if (!tplLabel.trim() || price === null || price < 0) return;
     scCostItems = [
       ...scCostItems,
       { category: tplCat, label: tplLabel.trim(), quantity: 1, unit_price: price },
