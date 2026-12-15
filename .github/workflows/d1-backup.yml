@@ -1,0 +1,34 @@
+name: Daily D1 Backup
+
+on:
+  schedule:
+    # 02:15 WIB (19:15 UTC) setiap hari
+    - cron: "15 19 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup-prod-d1:
+    name: Export Production D1 SQL Backup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Export D1 production snapshot
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          mkdir -p backups
+          STAMP=$(date -u +%Y-%m-%d)
+          npx wrangler d1 export petepete-prod --remote --env production --config apps/api/wrangler.toml --output "backups/petepete-prod-${STAMP}.sql"
+          gzip -9 "backups/petepete-prod-${STAMP}.sql"
+      - name: Upload encrypted/compressed backup artifact (retensi 14 hari)
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-prod-backup-${{ github.run_id }}
+          path: backups/*.sql.gz
+          retention-days: 14

@@ -1,0 +1,229 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { apiRequest, type GroupSummary, type MeProfile } from './lib/api';
+  import Icon from './components/Icon.svelte';
+  import HomePage from './pages/HomePage.svelte';
+  import LoginPage from './pages/LoginPage.svelte';
+  import AccountPage from './pages/AccountPage.svelte';
+  import GroupDetailPage from './pages/GroupDetailPage.svelte';
+  import SessionWorkspacePage from './pages/SessionWorkspacePage.svelte';
+  import PublicRsvpPage from './pages/PublicRsvpPage.svelte';
+  import PublicBillPage from './pages/PublicBillPage.svelte';
+  import PublicSharePage from './pages/PublicSharePage.svelte';
+  import PrivacyPage from './pages/PrivacyPage.svelte';
+  import TermsPage from './pages/TermsPage.svelte';
+
+  let pathname = $state(typeof window !== 'undefined' ? window.location.pathname : '/');
+  let loading = $state(true);
+  let me = $state<MeProfile | null>(null);
+  let groups = $state<GroupSummary[]>([]);
+
+  const rsvpTokenMatch = $derived(pathname.match(/^\/rsvp\/([^/]+)$/)?.[1] ?? null);
+  const billTokenMatch = $derived(pathname.match(/^\/bill\/([^/]+)$/)?.[1] ?? null);
+  const shareTokenMatch = $derived(pathname.match(/^\/share\/([^/]+)$/)?.[1] ?? null);
+  const isPublicPage = $derived(Boolean(rsvpTokenMatch || billTokenMatch || shareTokenMatch));
+  const sessionMatch = $derived(pathname.match(/^\/g\/([^/]+)\/s\/([^/]+)$/));
+  const groupIdMatch = $derived(pathname.match(/^\/g\/([^/]+)$/)?.[1] ?? null);
+
+  $effect(() => {
+    if (typeof document === 'undefined') return;
+    if (rsvpTokenMatch) {
+      document.title = 'Konfirmasi RSVP — Petepete';
+    } else if (billTokenMatch) {
+      document.title = 'Tagihan Patungan — Petepete';
+    } else if (shareTokenMatch) {
+      document.title = 'Ringkasan Grup & Kas — Petepete';
+    } else if (pathname === '/login') {
+      document.title = 'Masuk Host — Petepete';
+    } else if (pathname === '/account') {
+      document.title = 'Akun & Privasi — Petepete';
+    } else if (pathname === '/privacy') {
+      document.title = 'Kebijakan Privasi — Petepete';
+    } else if (pathname === '/terms') {
+      document.title = 'Syarat & Ketentuan — Petepete';
+    } else if (sessionMatch) {
+      document.title = 'Ruang Kerja Sesi — Petepete';
+    } else if (groupIdMatch) {
+      document.title = 'Beranda Grup — Petepete';
+    } else {
+      document.title = 'Petepete — Patungan & Kas Grup';
+    }
+  });
+
+  function navigate(path: string) {
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    pathname = path;
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }
+
+  async function refreshSession() {
+    try {
+      const profile = await apiRequest<MeProfile>('/api/me');
+      me = profile;
+      groups = await apiRequest<GroupSummary[]>('/api/groups');
+    } catch {
+      me = null;
+      groups = [];
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await apiRequest('/api/auth/logout', { method: 'POST' });
+    } finally {
+      me = null;
+      groups = [];
+      navigate('/');
+    }
+  }
+
+  onMount(() => {
+    const onPop = () => {
+      pathname = window.location.pathname;
+    };
+    window.addEventListener('popstate', onPop);
+    if (!isPublicPage) {
+      void refreshSession();
+    } else {
+      loading = false;
+    }
+    return () => window.removeEventListener('popstate', onPop);
+  });
+</script>
+
+<div class="min-h-screen bg-base-200 flex flex-col">
+  <a
+    href="#main-content"
+    class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-field focus:bg-base-100 focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary focus:shadow"
+  >
+    Lewati ke konten utama
+  </a>
+
+  <!-- Committed Court Emerald Top Shell -->
+  <header class="sticky top-0 z-30 bg-primary text-primary-content border-b border-primary-content/15 pt-[env(safe-area-inset-top)]">
+    <div class="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+      <button
+        type="button"
+        class="inline-flex items-center gap-2.5 rounded-field px-1.5 py-1 text-left transition-opacity hover:opacity-90"
+        onclick={() => navigate('/')}
+      >
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary-content/15 text-primary-content">
+          <Icon name="brand" size={18} />
+        </span>
+        <span class="font-display text-lg font-bold tracking-tight">Petepete</span>
+      </button>
+
+      <div class="flex items-center gap-1.5">
+        {#if me}
+          <button
+            type="button"
+            class="btn btn-sm border-0 bg-primary-content/12 text-primary-content hover:bg-primary-content/20 gap-1.5"
+            onclick={() => navigate('/account')}
+          >
+            <Icon name="user" size={14} />
+            <span class="max-w-28 truncate">{me.display_name}</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost text-primary-content/85 hover:bg-primary-content/12 hover:text-primary-content gap-1.5"
+            aria-label="Keluar"
+            onclick={handleLogout}
+          >
+            <Icon name="logout" size={14} />
+            <span class="hidden sm:inline">Keluar</span>
+          </button>
+        {:else if !isPublicPage && pathname !== '/login'}
+          <button
+            type="button"
+            class="btn btn-sm border-0 bg-primary-content text-primary hover:bg-primary-content/90 font-semibold"
+            onclick={() => navigate('/login')}
+          >
+            Masuk Host
+          </button>
+        {:else if isPublicPage}
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-content/12 px-2.5 py-1 text-xs font-medium text-primary-content/90">
+            <Icon name="eye" size={13} />
+            Tanpa Login
+          </span>
+        {/if}
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-5xl flex-1 px-4 py-6 focus:outline-none">
+    {#if rsvpTokenMatch}
+      <PublicRsvpPage rsvpToken={rsvpTokenMatch} />
+    {:else if billTokenMatch}
+      <PublicBillPage billToken={billTokenMatch} />
+    {:else if shareTokenMatch}
+      <PublicSharePage shareToken={shareTokenMatch} onNavigate={navigate} />
+    {:else if pathname === '/privacy'}
+      <PrivacyPage onNavigate={navigate} />
+    {:else if pathname === '/terms'}
+      <TermsPage onNavigate={navigate} />
+    {:else if pathname === '/login'}
+      <LoginPage
+        onAuthenticated={async (needsName) => {
+          await refreshSession();
+          navigate(needsName ? '/account' : '/');
+        }}
+        onNavigate={navigate}
+      />
+    {:else if loading}
+      <div class="mx-auto flex max-w-3xl flex-col gap-4 py-4" aria-label="Memuat halaman">
+        <div class="skeleton h-20 w-full rounded-box"></div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div class="skeleton h-24 w-full rounded-box"></div>
+          <div class="skeleton h-24 w-full rounded-box"></div>
+          <div class="skeleton h-24 w-full rounded-box"></div>
+        </div>
+        <div class="skeleton h-48 w-full rounded-box"></div>
+      </div>
+    {:else if pathname === '/account' && me}
+      <AccountPage
+        {me}
+        onUpdated={refreshSession}
+        onDeleted={() => {
+          me = null;
+          groups = [];
+          navigate('/');
+        }}
+        onNavigate={navigate}
+      />
+    {:else if sessionMatch && me}
+      <SessionWorkspacePage
+        groupId={sessionMatch[1]}
+        sessionId={sessionMatch[2]}
+        onNavigate={navigate}
+      />
+    {:else if groupIdMatch && me}
+      <GroupDetailPage
+        groupId={groupIdMatch}
+        onNavigate={navigate}
+        onGroupsChanged={refreshSession}
+      />
+    {:else}
+      <HomePage {me} {groups} onRefresh={refreshSession} onNavigate={navigate} />
+    {/if}
+  </main>
+
+  <footer class="border-t border-base-300 bg-base-100/80 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs text-base-content/65">
+    <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4">
+      <p>Petepete · Pencatatan patungan &amp; buku kas bersama (tidak menampung dana)</p>
+      <div class="flex items-center gap-4">
+        <button type="button" class="link link-hover" onclick={() => navigate('/privacy')}>
+          Kebijakan Privasi
+        </button>
+        <button type="button" class="link link-hover" onclick={() => navigate('/terms')}>
+          Syarat &amp; Ketentuan
+        </button>
+      </div>
+    </div>
+  </footer>
+</div>

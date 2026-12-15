@@ -1,0 +1,16 @@
+[workspace]
+members = [
+    "crates/settlement_core",
+    "apps/api",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+version = "0.1.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

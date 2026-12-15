@@ -1,0 +1,22 @@
+# Build artifacts
+/target
+**/dist
+**/build
+**/.wrangler
+**/.svelte-kit
+node_modules
+*.wasm
+
+# Environment & secrets
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
+
+# OS & editor
+.DS_Store
+*.swp
+*.swo
+.vscode/*
+!.vscode/extensions.json

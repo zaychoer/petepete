@@ -1,0 +1,23 @@
+{
+  "name": "petepete-monorepo",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,yellow \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:api": "wrangler dev --config apps/api/wrangler.toml --port 8787",
+    "build:web": "npm --workspace=apps/web run build",
+    "check:web": "npm --workspace=apps/web run check",
+    "test:rust": "cargo test --workspace",
+    "build:api": "cd apps/api && worker-build --release",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local --config apps/api/wrangler.toml",
+    "db:migrate:staging": "wrangler d1 migrations apply DB --remote --env staging --config apps/api/wrangler.toml",
+    "db:migrate:prod": "wrangler d1 migrations apply DB --remote --env production --config apps/api/wrangler.toml"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "wrangler": "^4.14.0"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Petepete — Patungan & Kas Grup",
+  "short_name": "Petepete",
+  "description": "Manajemen patungan biaya kelompok dan buku kas transparan untuk grup rutin maupun acara bersama.",
+  "lang": "id",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+name = "petepete-api"
+main = "build/index.js"
+compatibility_date = "2026-03-01"
+workers_dev = true
+
+[build]
+command = "worker-build --release"
+
+[triggers]
+# Seluruh cron Cloudflare dievaluasi dalam UTC.
+# "5 */6 * * *" = 00:05, 06:05, 12:05, 18:05 WIB (catch-up self-healing, pakai 1 slot dari kuota 5 cron Free plan).
+crons = ["5 */6 * * *"]
+
+[vars]
+APP_BASE_URL = "http://localhost:5173"
+COOKIE_SECURE = "false"
+SENTRY_ENVIRONMENT = "development"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "petepete-local"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "../../migrations"
+
+[env.staging]
+name = "petepete-api-staging"
+routes = [
+  { pattern = "staging.petepete.id/api/*", zone_name = "petepete.id" }
+]
+
+[env.staging.vars]
+APP_BASE_URL = "https://staging.petepete.id"
+COOKIE_SECURE = "true"
+SENTRY_ENVIRONMENT = "staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "petepete-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
+migrations_dir = "../../migrations"
+
+[env.production]
+name = "petepete-api-prod"
+routes = [
+  { pattern = "app.petepete.id/api/*", zone_name = "petepete.id" }
+]
+
+[env.production.vars]
+APP_BASE_URL = "https://app.petepete.id"
+COOKIE_SECURE = "true"
+SENTRY_ENVIRONMENT = "production"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "petepete-prod"
+database_id = "REPLACE_WITH_PROD_D1_ID"
+migrations_dir = "../../migrations"

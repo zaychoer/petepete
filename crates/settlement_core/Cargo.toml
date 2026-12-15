@@ -1,0 +1,10 @@
+[package]
+name = "settlement_core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }

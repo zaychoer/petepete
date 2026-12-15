@@ -1,0 +1,26 @@
+[package]
+name = "petepete-api"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+settlement_core = { path = "../../crates/settlement_core" }
+worker = { version = "0.8.7", features = ["http", "d1"] }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "matched-path", "original-uri"] }
+tower-service = "0.3"
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+hex = "0.4"
+getrandom = { version = "0.2", features = ["js"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Crypto", "SubtleCrypto", "CryptoKey", "Window", "WorkerGlobalScope"] }
+urlencoding = "2.1"
