@@ -95,11 +95,21 @@
 <section class="mx-auto max-w-md py-6">
   <div class="card card-border bg-base-100">
     <div class="card-body gap-4">
-      <div>
-        <h1 class="card-title text-2xl">Masuk sebagai Host</h1>
-        <p class="mt-1 text-sm text-base-content/70">
-          Peserta cukup buka tautan yang Anda bagikan tanpa perlu login. Login hanya untuk pengelola grup.
-        </p>
+      <div class="flex items-center gap-3">
+        <img
+          src="/icons/icon-192.png"
+          alt="Petepete"
+          width="48"
+          height="48"
+          class="h-12 w-12 shrink-0 rounded-2xl object-cover shadow-sm"
+          decoding="async"
+        />
+        <div>
+          <h1 class="card-title text-2xl">Masuk sebagai Host</h1>
+          <p class="mt-0.5 text-sm text-base-content/70">
+            Peserta cukup buka tautan yang Anda bagikan tanpa perlu login. Login hanya untuk pengelola grup.
+          </p>
+        </div>
       </div>
 
       {#if urlError}

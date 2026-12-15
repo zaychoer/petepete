@@ -114,9 +114,14 @@
         class="inline-flex min-h-11 items-center gap-2.5 rounded-field px-1.5 py-1 text-left text-base-content transition-opacity hover:opacity-85"
         onclick={() => navigate('/')}
       >
-        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-content">
-          <Icon name="brand" size={18} />
-        </span>
+        <img
+          src="/icons/icon-192.png"
+          alt=""
+          width="34"
+          height="34"
+          class="h-[34px] w-[34px] shrink-0 rounded-[9px] object-cover shadow-xs"
+          decoding="async"
+        />
         <span class="font-display text-lg font-bold tracking-tight">Petepete</span>
       </button>
 
