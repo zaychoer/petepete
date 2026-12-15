@@ -1,0 +1,2290 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Petepete (Kas Lapangan) : Prototipe Apple Design</title>
+  <style>
+    /* =====================================================================
+       PETEPETE "KAS LAPANGAN" x APPLE FLUID DESIGN SYSTEM
+       - Platform optical typography (-apple-system / SF Pro) with size-specific tracking
+       - Adaptive Light ("Kertas Lapangan") & Dark ("Lapangan Malam") tokens
+       - Translucent floating chrome + solid paper/obsidian ledger sheets
+       - Interruptible spring physics & 1:1 pointer direct manipulation
+       ===================================================================== */
+    :root {
+      color-scheme: light;
+      --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+      --font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+
+      /* Light Theme: Kertas Lapangan */
+      --bg-canvas: #F4F2EC;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #FFFFFF;
+      --bg-grouped: #EAE6DC;
+      --bg-chrome: rgba(244, 242, 236, 0.74);
+      --chrome-edge: rgba(255, 255, 255, 0.72);
+      --chrome-hairline: rgba(21, 28, 25, 0.09);
+
+      --separator: rgba(21, 28, 25, 0.11);
+      --separator-strong: rgba(21, 28, 25, 0.22);
+
+      --ink: #131A17;
+      --ink-secondary: #43514B; /* 8.1:1 on white */
+      --ink-tertiary: #596760;  /* 5.9:1 on white, 5.3:1 on canvas */
+
+      --emerald: #0B6B53;       /* 6.48:1 on white */
+      --emerald-hover: #085542;
+      --emerald-ink: #F7FCFA;
+      --emerald-fill: rgba(11, 107, 83, 0.11);
+
+      --accent: #9F4B0C;        /* 6.02:1 on white, 5.4:1 on accent-fill */
+      --accent-fill: #FDF1E7;
+
+      --success: #146C34;
+      --success-fill: #E7F5EC;
+      --info: #0B5E75;
+      --info-fill: #E6F4F8;
+      --danger: #A61B1B;
+      --danger-fill: #FCECEC;
+
+      --scrim: rgba(19, 26, 23, 0.42);
+      --shadow-sheet: 0 24px 60px rgba(19, 26, 23, 0.22), 0 2px 10px rgba(19, 26, 23, 0.08);
+      --shadow-pill: 0 2px 8px rgba(19, 26, 23, 0.10), 0 0.5px 1px rgba(19, 26, 23, 0.08);
+
+      --r-sheet: 1.25rem;
+      --r-card: 1rem;
+      --r-control: 0.75rem;
+      --r-pill: 9999px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-canvas: #0D1411;
+      --bg-surface: #16201C;
+      --bg-elevated: #1D2A25;
+      --bg-grouped: #24332D;
+      --bg-chrome: rgba(13, 20, 17, 0.74);
+      --chrome-edge: rgba(255, 255, 255, 0.12);
+      --chrome-hairline: rgba(255, 255, 255, 0.10);
+
+      --separator: rgba(240, 247, 243, 0.12);
+      --separator-strong: rgba(240, 247, 243, 0.24);
+
+      --ink: #F2F7F4;
+      --ink-secondary: #C2D1CA; /* 10.6:1 on #16201C */
+      --ink-tertiary: #98ABA2;  /* 6.8:1 on #16201C */
+
+      --emerald: #34C78F;       /* 8.3:1 on #16201C */
+      --emerald-hover: #4BD6A0;
+      --emerald-ink: #072219;   /* 8.9:1 on #34C78F */
+      --emerald-fill: rgba(52, 199, 143, 0.15);
+
+      --accent: #F29C50;        /* 7.8:1 on #16201C */
+      --accent-fill: rgba(242, 156, 80, 0.16);
+
+      --success: #4CD98B;
+      --success-fill: rgba(76, 217, 139, 0.15);
+      --info: #5AC8FA;
+      --info-fill: rgba(90, 200, 250, 0.15);
+      --danger: #FF6961;
+      --danger-fill: rgba(255, 105, 97, 0.16);
+
+      --scrim: rgba(0, 0, 0, 0.62);
+      --shadow-sheet: 0 28px 70px rgba(0, 0, 0, 0.56), 0 0 0 0.5px rgba(255,255,255,0.12);
+      --shadow-pill: 0 2px 10px rgba(0, 0, 0, 0.36);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      font: 100%/1.48 var(--font-text);
+      font-optical-sizing: auto;
+      background: var(--bg-canvas);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      transition: background-color 240ms ease, color 240ms ease;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      overflow-x: clip;
+      background: var(--bg-canvas);
+    }
+
+    /* Size-specific Optical Typography (§15) */
+    h1, .t-large-title {
+      font-family: var(--font-display);
+      font-size: clamp(1.65rem, 3.2vw, 2.15rem);
+      font-weight: 700;
+      line-height: 1.08;
+      letter-spacing: -0.028em;
+      margin: 0;
+      text-wrap: balance;
+    }
+    h2, .t-title2 {
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.018em;
+      margin: 0;
+    }
+    h3, .t-headline {
+      font-family: var(--font-text);
+      font-size: 1rem;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.008em;
+      margin: 0;
+    }
+    .t-caption {
+      font-size: 0.78rem;
+      line-height: 1.35;
+      letter-spacing: 0.012em;
+      color: var(--ink-tertiary);
+    }
+    p { margin: 0; }
+
+    .num { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Pointer & Accessibility Affordances (R-32, R-39) */
+    a[href], button:not(:disabled), select:not(:disabled), label[for], summary {
+      cursor: pointer;
+    }
+    button:disabled, input:disabled, select:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+    :focus-visible {
+      outline: 2.5px solid var(--emerald);
+      outline-offset: 2px;
+    }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip: rect(0 0 0 0); white-space: nowrap;
+    }
+    .skip-link:focus {
+      position: fixed; left: 0.75rem; top: 0.75rem; z-index: 120;
+      width: auto; height: auto; clip: auto;
+      background: var(--bg-surface); color: var(--emerald);
+      border: 2px solid var(--emerald); border-radius: var(--r-control);
+      padding: 0.625rem 0.9rem; font-weight: 700; text-decoration: none;
+    }
+
+    /* =====================================================================
+       App Viewport Depth Layer (pushes back continuously when Sheet opens)
+       ===================================================================== */
+    .app-stage {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      transform-origin: center top;
+      will-change: transform, border-radius;
+      background: var(--bg-canvas);
+    }
+
+    /* =====================================================================
+       Translucent Floating Navigation Chrome (§12 Materials & Depth)
+       ===================================================================== */
+    .floating-nav {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--bg-chrome);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border-bottom: 0.5px solid var(--chrome-hairline);
+      box-shadow: inset 0 1px 0 var(--chrome-edge);
+      padding-top: env(safe-area-inset-top);
+    }
+    /* Soft scroll-edge mist beneath translucent chrome (§12) */
+    .floating-nav::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: -14px; height: 14px;
+      pointer-events: none;
+      background: linear-gradient(to bottom, var(--bg-canvas), transparent);
+      opacity: 0.55;
+    }
+
+    .nav-inner {
+      max-width: 64rem;
+      margin: 0 auto;
+      min-height: 3.75rem;
+      padding: 0.5rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-height: 2.75rem;
+      padding: 0.25rem 0.5rem 0.25rem 0.15rem;
+      border: 0;
+      border-radius: var(--r-control);
+      background: transparent;
+      color: var(--ink);
+      touch-action: manipulation;
+    }
+    .brand-lockup:active { transform: scale(0.97); }
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    /* Spring-Driven Segmented Control (§4 Critically Damped Thumb) */
+    .segmented {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-grouped);
+      padding: 3px;
+      border-radius: 0.8rem;
+      gap: 2px;
+    }
+    .segmented-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 0;
+      border-radius: 0.62rem;
+      background: var(--bg-elevated);
+      box-shadow: var(--shadow-pill);
+      pointer-events: none;
+      will-change: transform, width;
+    }
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      min-height: 2.35rem;
+      padding: 0 0.85rem;
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: var(--font-text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 0.62rem;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: color 140ms ease;
+    }
+    .seg-btn[aria-current="page"], .seg-btn[aria-pressed="true"] {
+      color: var(--ink);
+    }
+    .seg-btn:active { opacity: 0.72; }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    /* Instant-Response Pressable Buttons (§1 Kill Latency: respond on pointer-down) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      min-height: 2.75rem; /* 44px Apple HIG & R-03 minimum */
+      padding: 0 1rem;
+      border-radius: var(--r-control);
+      border: 1px solid transparent;
+      font-family: var(--font-text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      white-space: nowrap;
+      touch-action: manipulation;
+      user-select: none;
+      transition: transform 90ms ease-out, background-color 140ms ease, border-color 140ms ease, opacity 120ms ease;
+    }
+    .btn:not(:disabled):active {
+      transform: scale(0.965);
+    }
+    .btn-primary {
+      background: var(--emerald);
+      color: var(--emerald-ink);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--emerald-hover); }
+
+    .btn-tinted {
+      background: var(--emerald-fill);
+      color: var(--emerald);
+    }
+    .btn-tinted:hover:not(:disabled) { filter: brightness(0.96); }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--ink);
+      border-color: var(--separator-strong);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--bg-grouped); }
+
+    .btn-accent {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    html[data-theme="dark"] .btn-accent { color: #190D04; }
+
+    .btn-plain {
+      background: transparent;
+      color: var(--emerald);
+      padding: 0 0.65rem;
+    }
+    .btn-plain:hover:not(:disabled) { background: var(--emerald-fill); }
+
+    .btn-icon {
+      min-width: 2.75rem;
+      padding: 0 0.65rem;
+      background: var(--bg-grouped);
+      color: var(--ink);
+      border-radius: var(--r-pill);
+      font-size: 0.82rem;
+    }
+    .btn-icon:hover:not(:disabled) { background: var(--separator); }
+
+    /* Prototype Strip (Compact, Honest Simulation Context) */
+    .proto-strip {
+      max-width: 64rem;
+      margin: 0.85rem auto 0;
+      padding: 0 1rem;
+      width: 100%;
+    }
+    .proto-strip-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.55rem 0.9rem;
+      border-radius: var(--r-control);
+      background: var(--bg-grouped);
+      font-size: 0.78rem;
+      color: var(--ink-secondary);
+    }
+    .proto-strip-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .mini-select {
+      min-height: 2.25rem;
+      padding: 0 0.65rem;
+      border-radius: 0.55rem;
+      border: 1px solid var(--separator-strong);
+      background: var(--bg-surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    /* =====================================================================
+       Main Content Surface (Grouped Inset Paper Ledger)
+       ===================================================================== */
+    main {
+      width: 100%;
+      max-width: 64rem;
+      margin: 0 auto;
+      padding: 1.1rem 1rem 6rem;
+      flex: 1;
+    }
+
+    .inset-group {
+      background: var(--bg-surface);
+      border: 0.5px solid var(--separator);
+      border-radius: var(--r-card);
+      overflow: hidden;
+      min-width: 0;
+    }
+    .group-pad {
+      padding: 1.25rem 1.35rem;
+    }
+    .group-pad + .group-pad,
+    .group-divider {
+      border-top: 0.5px solid var(--separator);
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: var(--r-pill);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+    .chip-paid { background: var(--success-fill); color: var(--success); }
+    .chip-partial { background: var(--info-fill); color: var(--info); }
+    .chip-unpaid { background: var(--accent-fill); color: var(--accent); }
+    .chip-draft { background: var(--bg-grouped); color: var(--ink-secondary); }
+
+    /* Hero Summary Header + 4-Cell Cash Strip */
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .hero-meta {
+      margin-top: 0.45rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 1rem;
+      font-size: 0.85rem;
+      color: var(--ink-tertiary);
+    }
+
+    .cash-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 0.5px solid var(--separator);
+      border-bottom: 0.5px solid var(--separator);
+      background: color-mix(in srgb, var(--bg-grouped) 32%, var(--bg-surface));
+    }
+    .cash-metric {
+      padding: 1rem 1.2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      min-width: 0;
+    }
+    .cash-metric + .cash-metric {
+      border-left: 0.5px solid var(--separator);
+    }
+    .metric-figure {
+      font-family: var(--font-display);
+      font-size: clamp(1.05rem, 2.6vw, 1.42rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+
+    .meter-bar {
+      height: 0.55rem;
+      border-radius: var(--r-pill);
+      background: var(--bg-grouped);
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+    }
+    .meter-paid { background: var(--success); transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .meter-partial { background: var(--info); transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .meter-unpaid { background: color-mix(in srgb, var(--accent) 45%, var(--bg-grouped)); transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+    /* Asymmetric Decision Grid */
+    .split-layout {
+      margin-top: 1.25rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1.42fr) minmax(18rem, 0.95fr);
+      gap: 1.25rem;
+      align-items: start;
+    }
+    .split-layout > * { min-width: 0; }
+
+    /* =====================================================================
+       Swipe-to-Pay Direct Manipulation Ledger Rows (§2, §5, §9)
+       ===================================================================== */
+    .swipe-row-shell {
+      position: relative;
+      overflow: hidden;
+      border-top: 0.5px solid var(--separator);
+    }
+    .swipe-row-shell:first-child { border-top: 0; }
+    .swipe-reveal-bg {
+      position: absolute;
+      inset: 0;
+      background: var(--emerald);
+      color: var(--emerald-ink);
+      display: flex;
+      align-items: center;
+      padding-left: 1.25rem;
+      font-weight: 700;
+      font-size: 0.9rem;
+      gap: 0.5rem;
+      pointer-events: none;
+    }
+    .swipe-row-fg {
+      position: relative;
+      background: var(--bg-surface);
+      padding: 0.95rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1rem;
+      touch-action: pan-y;
+      will-change: transform;
+    }
+    .swipe-row-fg:hover {
+      background: color-mix(in srgb, var(--bg-grouped) 24%, var(--bg-surface));
+    }
+    .row-main { flex: 1 1 11rem; min-width: 0; }
+    .row-title {
+      font-weight: 600;
+      font-size: 0.96rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .row-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+    .row-amount {
+      text-align: right;
+      min-width: 6.4rem;
+    }
+    .row-amount-val {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.015em;
+    }
+
+    .toolbar-row {
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      border-bottom: 0.5px solid var(--separator);
+    }
+
+    .field-input, .field-select {
+      min-height: 2.75rem;
+      padding: 0 0.85rem;
+      border-radius: var(--r-control);
+      border: 1px solid var(--separator-strong);
+      background: var(--bg-surface);
+      color: var(--ink);
+      font-family: var(--font-text);
+      font-size: 0.92rem;
+    }
+    .field-input:focus, .field-select:focus {
+      border-color: var(--emerald);
+    }
+    .field-error {
+      font-size: 0.78rem;
+      color: var(--danger);
+      font-weight: 600;
+    }
+
+    .paid-disclosure {
+      width: 100%;
+      min-height: 3rem;
+      padding: 0.75rem 1.25rem;
+      border: 0;
+      border-top: 0.5px solid var(--separator);
+      background: color-mix(in srgb, var(--bg-grouped) 38%, var(--bg-surface));
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+    }
+    .paid-disclosure:hover { color: var(--ink); }
+
+    /* Draft Form Grid */
+    .form-2col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
+    }
+    .field-stack { display: flex; flex-direction: column; gap: 0.35rem; }
+    .field-label { font-size: 0.82rem; font-weight: 600; color: var(--ink); }
+
+    /* =====================================================================
+       Interruptible Draggable Bottom Sheet / Modal (§2, §3, §4, §5, §6, §9)
+       ===================================================================== */
+    .sheet-portal {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      pointer-events: none;
+      visibility: hidden;
+    }
+    .sheet-portal.visible {
+      visibility: visible;
+    }
+    .sheet-portal.active {
+      pointer-events: auto;
+      visibility: visible;
+    }
+    .sheet-scrim {
+      position: absolute;
+      inset: 0;
+      background: var(--scrim);
+      opacity: 0;
+      will-change: opacity;
+    }
+    .fluid-sheet {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 31rem;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--bg-elevated);
+      border-radius: 1.5rem 1.5rem 0 0;
+      box-shadow: var(--shadow-sheet);
+      padding: 0.5rem 1.35rem calc(1.5rem + env(safe-area-inset-bottom));
+      transform: translate3d(0, 110%, 0);
+      will-change: transform;
+      overscroll-behavior: contain;
+    }
+    @media (min-width: 680px) {
+      .sheet-portal { align-items: center; padding: 1.5rem; }
+      .fluid-sheet {
+        border-radius: var(--r-sheet);
+        padding-bottom: 1.4rem;
+      }
+    }
+    .sheet-grab-zone {
+      padding: 0.4rem 0 0.85rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.4rem;
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+    .sheet-grab-zone:active { cursor: grabbing; }
+    .sheet-handle {
+      width: 2.5rem;
+      height: 0.3rem;
+      border-radius: var(--r-pill);
+      background: var(--separator-strong);
+    }
+
+    .method-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.55rem;
+    }
+    .method-tile {
+      min-height: 3rem;
+      padding: 0 0.85rem;
+      border-radius: var(--r-control);
+      border: 1.5px solid var(--separator-strong);
+      background: var(--bg-surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      touch-action: manipulation;
+      transition: transform 90ms ease-out, border-color 140ms ease, background-color 140ms ease;
+    }
+    .method-tile:active { transform: scale(0.97); }
+    .method-tile[aria-pressed="true"] {
+      border-color: var(--emerald);
+      background: var(--emerald-fill);
+      color: var(--emerald);
+      font-weight: 700;
+    }
+
+    /* Undo Forgiveness Toast (§16 Agency & Forgiveness) */
+    .undo-bar-wrap {
+      position: fixed;
+      left: 50%;
+      bottom: calc(1.2rem + env(safe-area-inset-bottom));
+      transform: translate3d(-50%, 140%, 0);
+      z-index: 80;
+      pointer-events: none;
+      will-change: transform, opacity;
+      opacity: 0;
+    }
+    .undo-bar {
+      pointer-events: auto;
+      background: #141D19;
+      color: #F4F9F6;
+      border: 0.5px solid rgba(255,255,255,0.16);
+      border-radius: var(--r-pill);
+      padding: 0.45rem 0.55rem 0.45rem 1.05rem;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.32);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.86rem;
+      font-weight: 500;
+      max-width: calc(100vw - 1.5rem);
+    }
+    .undo-btn {
+      min-height: 2.25rem;
+      padding: 0 0.85rem;
+      border-radius: var(--r-pill);
+      border: 0;
+      background: #34C78F;
+      color: #062118;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    /* Mobile Floating Bottom Tab Dock (§12 Translucent Chrome) */
+    .mobile-dock {
+      display: none;
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 40;
+      background: var(--bg-chrome);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border-top: 0.5px solid var(--chrome-hairline);
+      padding: 0.35rem 0.5rem calc(0.45rem + env(safe-area-inset-bottom));
+    }
+    .mobile-dock-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.25rem;
+    }
+    .dock-item {
+      min-height: 2.9rem;
+      border: 0;
+      border-radius: 0.65rem;
+      background: transparent;
+      color: var(--ink-tertiary);
+      font-family: inherit;
+      font-size: 0.72rem;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.15rem;
+      touch-action: manipulation;
+    }
+    .dock-item[aria-current="page"] {
+      color: var(--emerald);
+      background: var(--emerald-fill);
+      font-weight: 700;
+    }
+
+    .app-footer {
+      border-top: 0.5px solid var(--separator);
+      padding: 1.1rem 1rem 2rem;
+      font-size: 0.8rem;
+      color: var(--ink-tertiary);
+    }
+    .footer-inner {
+      max-width: 64rem;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .state-empty {
+      padding: 2.75rem 1.5rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .skel {
+      border-radius: 0.55rem;
+      background: var(--bg-grouped);
+    }
+
+    /* =====================================================================
+       Responsive Breakpoints (R-03)
+       ===================================================================== */
+    @media (max-width: 860px) {
+      .split-layout { grid-template-columns: 1fr; }
+      .cash-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cash-metric:nth-child(3) { border-left: 0; border-top: 0.5px solid var(--separator); }
+      .cash-metric:nth-child(4) { border-top: 0.5px solid var(--separator); }
+    }
+
+    @media (max-width: 680px) {
+      .desktop-seg { display: none; }
+      .mobile-dock { display: block; }
+      main { padding: 0.9rem 0.75rem 6.2rem; }
+      .proto-strip { padding: 0 0.75rem; }
+      .group-pad { padding: 1rem; }
+      .cash-metric { padding: 0.8rem 0.85rem; }
+      .toolbar-row, .swipe-row-fg { padding: 0.85rem 1rem; }
+      .form-2col { grid-template-columns: 1fr; }
+      .row-right { width: 100%; justify-content: space-between; }
+      .row-amount { text-align: left; }
+      .undo-bar-wrap { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+      .app-footer { padding-bottom: 5.5rem; }
+    }
+
+    /* =====================================================================
+       Apple Accessibility Media Queries (§14)
+       ===================================================================== */
+    @media (prefers-reduced-transparency: reduce) {
+      .floating-nav, .mobile-dock {
+        background: var(--bg-surface);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+      .floating-nav::after { display: none; }
+    }
+    @media (prefers-contrast: more) {
+      .inset-group, .btn-secondary, .field-input, .field-select {
+        border-width: 1.5px;
+        border-color: var(--ink);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="sr-only skip-link">Lewati ke konten utama</a>
+
+  <div class="app-stage" id="app-stage">
+    <!-- Translucent Floating Header -->
+    <header class="floating-nav">
+      <div class="nav-inner">
+        <button type="button" class="brand-lockup" data-screen="session-billed" aria-label="Petepete Kas Lapangan">
+          <svg width="30" height="30" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <rect width="40" height="40" rx="10" fill="#0B6B53" />
+            <circle cx="20" cy="20" r="10.5" stroke="#F7FCFA" stroke-width="2.5" />
+            <path d="M20 9.5V30.5" stroke="#F7FCFA" stroke-width="2.5" stroke-linecap="round" />
+            <path d="M20 20L29 14.8" stroke="#F7FCFA" stroke-width="2.3" stroke-linecap="round" />
+            <circle cx="25.5" cy="24.5" r="3.2" fill="#F29C50" />
+          </svg>
+          <span class="brand-title">Petepete</span>
+        </button>
+
+        <!-- Spring-Driven Segmented Control (Desktop) -->
+        <nav class="segmented desktop-seg" id="top-segmented" aria-label="Navigasi layar utama">
+          <div class="segmented-thumb" id="top-seg-thumb" aria-hidden="true"></div>
+          <button type="button" class="seg-btn" data-screen="session-billed" aria-current="page">Tagihan Sesi</button>
+          <button type="button" class="seg-btn" data-screen="session-draft">Biaya Draf</button>
+          <button type="button" class="seg-btn" data-screen="group-ledger">Buku Kas</button>
+          <button type="button" class="seg-btn" data-screen="public-bill">Tautan Peserta</button>
+        </nav>
+
+        <div class="nav-right">
+          <button type="button" class="btn btn-icon" id="theme-toggle-btn" aria-pressed="false" aria-label="Ganti tema terang atau gelap">
+            <span id="theme-label">Malam</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Honest Prototype Bar -->
+    <div class="proto-strip" role="region" aria-label="Kontrol simulasi prototipe">
+      <div class="proto-strip-inner">
+        <span><strong>Prototipe Apple Design</strong> · Data simulasi Outing Vila · Coba tarik sheet ke bawah atau geser baris tagihan ke kanan</span>
+        <div class="proto-strip-controls">
+          <label for="state-switcher" class="sr-only">Pilih state tampilan</label>
+          <select id="state-switcher" class="mini-select" aria-label="Pilih kondisi tampilan">
+            <option value="ready">Kondisi: Data Aktif</option>
+            <option value="empty">Kondisi: Kosong</option>
+            <option value="loading">Kondisi: Memuat</option>
+            <option value="error">Kondisi: Error</option>
+          </select>
+          <button type="button" class="mini-select" id="reset-btn">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <main id="main-content" tabindex="-1"></main>
+
+    <footer class="app-footer">
+      <div class="footer-inner">
+        <span>Petepete ("Kas Lapangan") · Domain produksi: <strong>petepete.zaycho.id</strong></span>
+        <span>Prototipe interaktif dengan data simulasi sebelum migrasi komponen Svelte.</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Translucent Mobile Bottom Dock -->
+  <nav class="mobile-dock" aria-label="Navigasi bawah seluler">
+    <div class="mobile-dock-grid">
+      <button type="button" class="dock-item" data-screen="session-billed" aria-current="page">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" stroke-width="1.9" />
+          <path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+        </svg>
+        <span>Tagihan</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="session-draft">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span>Input</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="group-ledger">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3" y="6" width="18" height="12" rx="3" stroke="currentColor" stroke-width="1.9" />
+          <path d="M15 12h6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+        </svg>
+        <span>Buku Kas</span>
+      </button>
+      <button type="button" class="dock-item" data-screen="public-bill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="8.5" r="3.5" stroke="currentColor" stroke-width="1.9" />
+          <path d="M5 19c1-3.2 3.8-5 7-5s6 1.8 7 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+        </svg>
+        <span>Peserta</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Interruptible Draggable Fluid Bottom Sheet (Shared Physics Host) -->
+  <div class="sheet-portal" id="sheet-portal" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true">
+    <div class="sheet-scrim" id="sheet-scrim"></div>
+    <div class="fluid-sheet" id="fluid-sheet">
+      <div class="sheet-grab-zone" id="sheet-grab-zone" aria-label="Tarik ke bawah untuk menutup">
+        <div class="sheet-handle"></div>
+      </div>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Undo Forgiveness Bar -->
+  <div class="undo-bar-wrap" id="undo-wrap" aria-live="polite" aria-atomic="true">
+    <div class="undo-bar">
+      <span id="undo-msg">Tersimpan</span>
+      <button type="button" class="undo-btn" id="undo-action-btn" style="display:none;">Urungkan</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =====================================================================
+         1. Apple Fluid Physics Engine (WWDC 2018: Damping + Response Springs,
+            Momentum Projection, Rubber-Banding, Velocity Handoff)
+         ===================================================================== */
+      const prefersReducedMotion = () =>
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      /** Apple's exact exponential-decay momentum projection (WWDC 2018) */
+      function projectMomentum(velocityPxPerSec, decelerationRate = 0.998) {
+        return (velocityPxPerSec / 1000) * decelerationRate / (1 - decelerationRate);
+      }
+
+      /** Apple's progressive rubber-banding formula for soft boundaries */
+      function rubberband(overshoot, dimension, constant = 0.55) {
+        return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+      }
+
+      /**
+       * Interruptible 1D Spring Animator using Apple's (damping, response) parameters.
+       * Calling .to(target, velocity) mid-flight starts from live presentation value
+       * and blends velocity without a hard cut.
+       */
+      class FluidSpring {
+        constructor(initialValue, onUpdate) {
+          this.value = initialValue;
+          this.target = initialValue;
+          this.velocity = 0;
+          this.damping = 1.0;
+          this.response = 0.34;
+          this.onUpdate = onUpdate;
+          this.raf = null;
+          this.lastTs = 0;
+          this.onRest = null;
+        }
+        set(val) {
+          this.stop();
+          this.value = val;
+          this.target = val;
+          this.velocity = 0;
+          this.onUpdate(val);
+        }
+        stop() {
+          if (this.raf) {
+            cancelAnimationFrame(this.raf);
+            this.raf = null;
+          }
+        }
+        to(target, { damping = 1.0, response = 0.34, velocity = null, onRest = null } = {}) {
+          this.target = target;
+          this.damping = damping;
+          this.response = response;
+          if (velocity !== null) this.velocity = velocity;
+          this.onRest = onRest;
+
+          if (prefersReducedMotion()) {
+            this.set(target);
+            if (onRest) onRest();
+            return;
+          }
+          if (!this.raf) {
+            this.lastTs = performance.now();
+            this.raf = requestAnimationFrame((ts) => this.tick(ts));
+          }
+        }
+        tick(ts) {
+          const dt = Math.min(0.032, Math.max(0.001, (ts - this.lastTs) / 1000));
+          this.lastTs = ts;
+
+          const omega = (2 * Math.PI) / this.response;
+          const stiffness = omega * omega;
+          const c = 2 * this.damping * omega;
+
+          // Sub-step integration for rock-solid stability
+          const steps = 2;
+          const h = dt / steps;
+          for (let i = 0; i < steps; i++) {
+            const force = -stiffness * (this.value - this.target) - c * this.velocity;
+            this.velocity += force * h;
+            this.value += this.velocity * h;
+          }
+
+          this.onUpdate(this.value);
+
+          if (Math.abs(this.value - this.target) < 0.35 && Math.abs(this.velocity) < 3) {
+            this.value = this.target;
+            this.velocity = 0;
+            this.raf = null;
+            this.onUpdate(this.value);
+            if (this.onRest) {
+              const cb = this.onRest;
+              this.onRest = null;
+              cb();
+            }
+            return;
+          }
+          this.raf = requestAnimationFrame((nextTs) => this.tick(nextTs));
+        }
+      }
+
+      /* =====================================================================
+         2. Simulated Application Data & Undo Stack
+         ===================================================================== */
+      const METHODS = {
+        bank_transfer: 'Transfer Bank',
+        ewallet_qris: 'E-Wallet / QRIS',
+        cash: 'Tunai',
+        other: 'Lainnya',
+      };
+
+      const rp = (n) => `${n < 0 ? '-' : ''}Rp ${Math.abs(Math.round(n)).toLocaleString('id-ID')}`;
+      const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+      function createInitialState() {
+        return {
+          screen: 'session-billed',
+          uiState: 'ready',
+          billFilter: 'all',
+          billSearch: '',
+          showPaid: false,
+          editingBudget: false,
+          showTalanganHelp: false,
+          ledgerFilter: 'all',
+          showH1List: false,
+          copiedKey: null,
+          session: {
+            title: 'Outing Vila (Data Simulasi)',
+            dateRange: '12 Des 2026 - 13 Des 2026',
+            roundingUnit: 1000,
+            targetBudget: 3700000,
+            totalCost: 3449500,
+            kasBalance: 2500,
+            treasuryBalance: 2000000,
+          },
+          bills: [
+            { id: 'b1', name: 'Peserta A (Keluarga)', share: 449500, amountDue: 449500, paid: 0, status: 'unpaid', method: null, note: '' },
+            { id: 'b2', name: 'Peserta B', share: 250000, amountDue: 250000, paid: 0, status: 'unpaid', method: null, note: '' },
+            { id: 'b3', name: 'Peserta C (Keluarga)', share: 500000, amountDue: 500000, paid: 150000, status: 'partial', method: 'ewallet_qris', note: 'DP tahap 1' },
+            { id: 'b4', name: 'Peserta D', share: 250000, amountDue: 250000, paid: 250000, status: 'paid', method: 'bank_transfer', note: 'Lunas awal' },
+            { id: 'b5', name: 'Peserta E (Keluarga)', share: 500000, amountDue: 500000, paid: 500000, status: 'paid', method: 'cash', note: 'Tunai di titik kumpul' },
+            { id: 'b6', name: 'Peserta F (Keluarga)', share: 500000, amountDue: 500000, paid: 500000, status: 'paid', method: 'bank_transfer', note: 'Transfer BCA' },
+          ],
+          credits: [
+            { id: 'c1', name: 'Penalang Vila (Anggota G)', fronted: 2400000, share: 500000, balance: 1900000 },
+            { id: 'c2', name: 'Penalang Konsumsi (Anggota H)', fronted: 639500, share: 500000, balance: 139500 },
+          ],
+          draftTitle: 'Biaya di Jalan: Outing Vila',
+          draftCat: 'Konsumsi',
+          draftCosts: [
+            { id: 'dc1', category: 'Konsumsi', label: 'Belanja Minimarket & Es', amount: 139500, payer: 'Peserta D (Sudah Lunas)', scope: 'all' },
+            { id: 'dc2', category: 'Transport', label: 'Parkir & Tol', amount: 65000, payer: 'Peserta A', scope: 'all' },
+          ],
+          draftMemberCount: 6,
+          ledger: [
+            { id: 'l1', kind: 'payment', time: '15 Des, 14:20', text: 'Peserta F bayar Rp 500.000 (Transfer Bank)', delta: 'Bendahara +Rp 500.000' },
+            { id: 'l2', kind: 'payment', time: '15 Des, 13:55', text: 'Peserta E bayar Rp 500.000 (Tunai)', delta: 'Bendahara +Rp 500.000' },
+            { id: 'l3', kind: 'credit', time: '14 Des, 20:10', text: 'Penerbitan tagihan: kredit Penalang Vila tercatat', delta: 'Penalang +Rp 1.900.000' },
+            { id: 'l4', kind: 'kas', time: '14 Des, 20:10', text: 'Surplus pembulatan sesi masuk Kas Grup', delta: 'Kas Grup +Rp 2.500' },
+          ],
+        };
+      }
+
+      let state = createInitialState();
+      let undoSnapshot = null;
+
+      /* =====================================================================
+         3. Interruptible Fluid Sheet Controller (with Background Depth Scale)
+         ===================================================================== */
+      const appStage = document.getElementById('app-stage');
+      const sheetPortal = document.getElementById('sheet-portal');
+      const sheetScrim = document.getElementById('sheet-scrim');
+      const fluidSheet = document.getElementById('fluid-sheet');
+      const sheetBody = document.getElementById('sheet-body');
+      const sheetGrabZone = document.getElementById('sheet-grab-zone');
+
+      let sheetIsOpen = false;
+      let sheetReturnFocus = null;
+      let sheetHeightCache = 440;
+      let activeSheetContext = null; // { type: 'pay' | 'reimb' | 'road', ... }
+
+      const sheetSpring = new FluidSpring(600, (y) => {
+        const clampedForProgress = Math.max(0, Math.min(sheetHeightCache, y));
+        const openProgress = 1 - clampedForProgress / Math.max(1, sheetHeightCache);
+        fluidSheet.style.transform = `translate3d(0, ${y}px, 0)`;
+        fluidSheet.style.opacity = String(Math.max(0, Math.min(1, openProgress * 1.4)));
+        sheetScrim.style.opacity = String(Math.max(0, Math.min(1, openProgress)));
+
+        // Background depth push-back (§12 Dim to Focus)
+        if (!prefersReducedMotion()) {
+          const scale = 1 - openProgress * 0.028;
+          const radius = openProgress * 16;
+          appStage.style.transform = openProgress > 0.001 ? `scale(${scale.toFixed(4)})` : '';
+          appStage.style.borderRadius = openProgress > 0.001 ? `${radius.toFixed(1)}px` : '';
+        }
+      });
+
+      function openFluidSheet(htmlContent, context, triggerEl) {
+        activeSheetContext = context;
+        sheetReturnFocus = triggerEl || document.activeElement;
+        sheetBody.innerHTML = htmlContent;
+        sheetPortal.classList.add('visible', 'active');
+        sheetPortal.setAttribute('aria-hidden', 'false');
+        sheetIsOpen = true;
+
+        sheetHeightCache = Math.max(320, fluidSheet.getBoundingClientRect().height || 440);
+        if (sheetSpring.value <= 0 || sheetSpring.value > sheetHeightCache + 80) {
+          sheetSpring.set(sheetHeightCache + 30);
+        }
+        // Critically damped arrival (§4)
+        sheetSpring.to(0, { damping: 0.92, response: 0.34 });
+
+        requestAnimationFrame(() => {
+          const focusTarget = fluidSheet.querySelector('input:not([type="hidden"]), button.btn-primary');
+          if (focusTarget) focusTarget.focus({ preventScroll: true });
+        });
+      }
+
+      function closeFluidSheet(releaseVelocity = 0) {
+        if (!sheetIsOpen) return;
+        sheetIsOpen = false;
+        // Release pointer-events immediately so input is never locked during dismiss (§3)
+        sheetPortal.classList.remove('active');
+        sheetPortal.setAttribute('aria-hidden', 'true');
+        if (sheetReturnFocus && typeof sheetReturnFocus.focus === 'function') {
+          sheetReturnFocus.focus({ preventScroll: true });
+        }
+        const dismissY = Math.max(420, sheetHeightCache + 60);
+        sheetSpring.to(dismissY, {
+          damping: 1.0,
+          response: 0.26,
+          velocity: Math.max(0, releaseVelocity),
+          onRest: () => {
+            if (!sheetIsOpen) {
+              sheetPortal.classList.remove('visible');
+              appStage.style.transform = '';
+              appStage.style.borderRadius = '';
+            }
+          },
+        });
+      }
+
+      // 1:1 Pointer Drag + Rubber-Banding + Velocity Projection on Fluid Sheet
+      let sheetDrag = null;
+      sheetGrabZone.addEventListener('pointerdown', (e) => {
+        if (!sheetIsOpen) return;
+        sheetGrabZone.setPointerCapture(e.pointerId);
+        sheetSpring.stop(); // Interrupt mid-flight seamlessly (§3)
+        sheetHeightCache = Math.max(320, fluidSheet.getBoundingClientRect().height || 440);
+        sheetDrag = {
+          pointerId: e.pointerId,
+          startY: e.clientY,
+          startOffset: sheetSpring.value,
+          history: [{ y: e.clientY, t: performance.now() }],
+        };
+      });
+
+      sheetGrabZone.addEventListener('pointermove', (e) => {
+        if (!sheetDrag || e.pointerId !== sheetDrag.pointerId) return;
+        const delta = e.clientY - sheetDrag.startY;
+        const rawY = sheetDrag.startOffset + delta;
+        // Rubber-band when pulling upward past top boundary (rawY < 0)
+        const nextY = rawY < 0 ? -rubberband(-rawY, sheetHeightCache, 0.55) : rawY;
+        sheetSpring.set(nextY);
+        const now = performance.now();
+        sheetDrag.history.push({ y: e.clientY, t: now });
+        while (sheetDrag.history.length > 5) sheetDrag.history.shift();
+      });
+
+      function finishSheetDrag(e) {
+        if (!sheetDrag || e.pointerId !== sheetDrag.pointerId) return;
+        const hist = sheetDrag.history;
+        let vel = 0;
+        if (hist.length >= 2) {
+          const first = hist[0];
+          const last = hist[hist.length - 1];
+          const dtSec = Math.max(0.008, (last.t - first.t) / 1000);
+          vel = (last.y - first.y) / dtSec;
+        }
+        const currentY = sheetSpring.value;
+        sheetDrag = null;
+
+        // Momentum projection (§6): decide dismiss vs snap back from projected landing point
+        const projectedY = currentY + projectMomentum(vel, 0.996);
+        if (projectedY > sheetHeightCache * 0.38) {
+          closeFluidSheet(vel);
+        } else {
+          // Slight bounce on momentum snap-back (§4)
+          sheetSpring.to(0, { damping: 0.82, response: 0.32, velocity: vel });
+        }
+      }
+      sheetGrabZone.addEventListener('pointerup', finishSheetDrag);
+      sheetGrabZone.addEventListener('pointercancel', finishSheetDrag);
+      sheetScrim.addEventListener('click', () => closeFluidSheet(0));
+
+      /* =====================================================================
+         4. Spring-Driven Segmented Control Thumb (§4 Critically Damped)
+         ===================================================================== */
+      const segThumb = document.getElementById('top-seg-thumb');
+      const segNav = document.getElementById('top-segmented');
+      const thumbXSpring = new FluidSpring(3, (x) => {
+        segThumb.style.transform = `translate3d(${x}px, 0, 0)`;
+      });
+      const thumbWSpring = new FluidSpring(100, (w) => {
+        segThumb.style.width = `${w}px`;
+      });
+
+      function syncSegmentedThumb(immediate = false) {
+        if (!segNav || getComputedStyle(segNav).display === 'none') return;
+        const active = segNav.querySelector('.seg-btn[aria-current="page"]');
+        if (!active) return;
+        const x = active.offsetLeft;
+        const w = active.offsetWidth;
+        if (immediate) {
+          thumbXSpring.set(x);
+          thumbWSpring.set(w);
+        } else {
+          thumbXSpring.to(x, { damping: 1.0, response: 0.28 });
+          thumbWSpring.to(w, { damping: 1.0, response: 0.28 });
+        }
+      }
+      window.addEventListener('resize', () => syncSegmentedThumb(true));
+
+      /* =====================================================================
+         5. Undo Forgiveness Bar (§16 Principle #2 Agency)
+         ===================================================================== */
+      const undoWrap = document.getElementById('undo-wrap');
+      const undoMsg = document.getElementById('undo-msg');
+      const undoBtn = document.getElementById('undo-action-btn');
+      let undoHideTimer = null;
+
+      const undoSpring = new FluidSpring(110, (y) => {
+        const progress = 1 - Math.max(0, Math.min(110, y)) / 110;
+        undoWrap.style.transform = `translate3d(-50%, ${y}px, 0)`;
+        undoWrap.style.opacity = String(progress.toFixed(3));
+      });
+
+      function notify(message, snapshotBeforeChange = null) {
+        undoMsg.textContent = message;
+        undoSnapshot = snapshotBeforeChange;
+        undoBtn.style.display = snapshotBeforeChange ? 'inline-flex' : 'none';
+        undoSpring.to(0, { damping: 0.9, response: 0.32 });
+        clearTimeout(undoHideTimer);
+        undoHideTimer = setTimeout(() => {
+          undoSpring.to(110, { damping: 1.0, response: 0.26 });
+          undoSnapshot = null;
+        }, 4200);
+      }
+
+      undoBtn.addEventListener('click', () => {
+        if (!undoSnapshot) return;
+        state = JSON.parse(undoSnapshot);
+        undoSnapshot = null;
+        clearTimeout(undoHideTimer);
+        undoSpring.to(110, { damping: 1.0, response: 0.24 });
+        render();
+        notify('Perubahan dibatalkan.');
+      });
+
+      /* =====================================================================
+         6. Sheet Templates (Pay / Reimburse / Road Expense)
+         ===================================================================== */
+      function buildPaySheetHtml(bill, mode, method) {
+        const rem = Math.max(0, bill.amountDue - bill.paid);
+        return `
+          <div style="display:flex; flex-direction:column; gap:1rem;">
+            <div>
+              <h2 id="sheet-title">${mode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'}: ${esc(bill.name)}</h2>
+              <p class="t-caption" style="margin-top:0.25rem;">Sisa tagihan: <strong class="num">${rp(rem)}</strong> · Tarik pegangan ke bawah untuk batal.</p>
+            </div>
+            <form id="pay-sheet-form" style="display:flex; flex-direction:column; gap:0.95rem;">
+              ${mode === 'full' ? `
+                <div style="padding:0.85rem 1rem; border-radius:var(--r-control); background:var(--success-fill); display:flex; align-items:center; justify-content:space-between; gap:0.75rem;">
+                  <div>
+                    <div class="t-caption" style="color:var(--success); font-weight:700;">Pelunasan Penuh</div>
+                    <div class="metric-figure num" style="color:var(--success);">${rp(rem)}</div>
+                  </div>
+                  <button type="button" class="btn btn-plain" data-switch-pay-mode="partial">Ubah ke cicilan</button>
+                </div>
+              ` : `
+                <div class="field-stack">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <label for="sheet-pay-amount" class="field-label">Nominal Cicilan (Rp)</label>
+                    <button type="button" class="btn btn-plain" style="min-height:2rem; font-size:0.8rem;" data-switch-pay-mode="full">Lunasi penuh</button>
+                  </div>
+                  <input id="sheet-pay-amount" type="number" inputmode="numeric" min="1" max="${rem}" step="1" class="field-input num" value="${rem}" required />
+                  <span id="sheet-pay-err" class="field-error" aria-live="polite"></span>
+                </div>
+              `}
+
+              <div class="field-stack">
+                <span class="field-label">Metode Pembayaran</span>
+                <div class="method-grid" role="group" aria-label="Pilih metode pembayaran">
+                  ${Object.entries(METHODS).map(([k, label]) => `
+                    <button type="button" class="method-tile" data-pick-method="${k}" aria-pressed="${method === k}">
+                      <span>${label}</span>
+                      ${method === k ? '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="field-stack">
+                <label for="sheet-pay-note" class="field-label">Catatan (opsional)</label>
+                <input id="sheet-pay-note" type="text" class="field-input" placeholder="Contoh: Transfer BCA atau tunai di lokasi" maxlength="120" />
+              </div>
+
+              <div style="display:flex; gap:0.6rem; justify-content:flex-end; margin-top:0.25rem;">
+                <button type="button" class="btn btn-secondary" data-dismiss-sheet>Batal</button>
+                <button type="submit" class="btn btn-primary" id="sheet-pay-submit">
+                  ${mode === 'full' ? `Konfirmasi Lunas (${rp(rem)})` : 'Simpan Cicilan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      function buildReimbSheetHtml(credit) {
+        return `
+          <div style="display:flex; flex-direction:column; gap:1rem;">
+            <div>
+              <h2 id="sheet-title">Ganti Talangan: ${esc(credit.name)}</h2>
+              <p class="t-caption" style="margin-top:0.25rem;">Saldo perlu diganti: <strong class="num" style="color:var(--success);">${rp(credit.balance)}</strong> · Dana di Bendahara: <strong class="num">${rp(state.session.treasuryBalance)}</strong></p>
+            </div>
+            <form id="reimb-sheet-form" style="display:flex; flex-direction:column; gap:0.9rem;">
+              <div class="field-stack">
+                <label for="sheet-reimb-amount" class="field-label">Nominal Penggantian (Rp)</label>
+                <input id="sheet-reimb-amount" type="number" inputmode="numeric" min="1" max="${credit.balance}" step="1" class="field-input num" value="${credit.balance}" required />
+                <span class="t-caption">Boleh dicatat bertahap atau langsung penuh.</span>
+              </div>
+              <div class="field-stack">
+                <label for="sheet-reimb-note" class="field-label">Catatan (opsional)</label>
+                <input id="sheet-reimb-note" type="text" class="field-input" placeholder="Contoh: Transfer balik DP vila" maxlength="120" />
+              </div>
+              <div style="display:flex; gap:0.6rem; justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary" data-dismiss-sheet>Batal</button>
+                <button type="submit" class="btn btn-primary">Simpan Penggantian</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      function buildRoadSheetHtml() {
+        return `
+          <div style="display:flex; flex-direction:column; gap:1rem;">
+            <div>
+              <h2 id="sheet-title">Buat Sesi Biaya di Jalan</h2>
+              <p class="t-caption" style="margin-top:0.3rem;">
+                Sesi utama tetap rapi tanpa merusak kwitansi peserta yang sudah lunas. Talangan baru di sesi ini otomatis masuk Perlu Diganti atau memotong tunggakan sesi lama lewat FIFO.
+              </p>
+            </div>
+            <form id="road-sheet-form" style="display:flex; flex-direction:column; gap:0.9rem;">
+              <div class="field-stack">
+                <label for="sheet-road-title" class="field-label">Judul Sesi Tambahan</label>
+                <input id="sheet-road-title" type="text" class="field-input" value="Biaya di Jalan: Outing Vila" maxlength="80" required />
+              </div>
+              <div style="display:flex; gap:0.6rem; justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary" data-dismiss-sheet>Batal</button>
+                <button type="submit" class="btn btn-primary">Buat &amp; Input Biaya</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      /* =====================================================================
+         7. Screen Renderers
+         ===================================================================== */
+      function renderNonIdealState() {
+        if (state.uiState === 'loading') {
+          return `
+            <section class="inset-group group-pad" aria-busy="true" aria-label="Memuat data sesi">
+              <p class="t-caption" style="font-weight:600; margin-bottom:0.85rem;">Memuat saldo buku kas dan daftar tagihan...</p>
+              <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                <div class="skel" style="height:2rem; width:55%;"></div>
+                <div class="skel" style="height:4.5rem; width:100%;"></div>
+                <div class="skel" style="height:3.4rem; width:100%;"></div>
+                <div class="skel" style="height:3.4rem; width:92%;"></div>
+              </div>
+            </section>
+          `;
+        }
+        if (state.uiState === 'empty') {
+          return `
+            <section class="inset-group state-empty">
+              <h1>Belum ada tagihan pada sesi ini</h1>
+              <p style="max-width:44ch; color:var(--ink-secondary); font-size:0.94rem;">
+                Catat minimal satu pos biaya di tab Biaya Draf agar Petepete menghitung porsi setiap peserta secara otomatis.
+              </p>
+              <button type="button" class="btn btn-primary" data-screen="session-draft">Mulai Input Biaya</button>
+            </section>
+          `;
+        }
+        if (state.uiState === 'error') {
+          return `
+            <section class="inset-group state-empty" role="alert">
+              <h1 style="color:var(--danger);">Koneksi ke server terputus</h1>
+              <p style="max-width:44ch; color:var(--ink-secondary); font-size:0.94rem;">
+                Gagal mengambil pembaruan buku kas dari petepete.zaycho.id. Tidak ada data yang hilang.
+              </p>
+              <button type="button" class="btn btn-primary" data-action="retry">Coba Muat Ulang</button>
+            </section>
+          `;
+        }
+        return null;
+      }
+
+      function renderSessionBilled() {
+        const paidBills = state.bills.filter((b) => b.status === 'paid');
+        const openBills = state.bills.filter((b) => b.status !== 'paid');
+        const partialCount = state.bills.filter((b) => b.status === 'partial').length;
+        const totalOpen = openBills.reduce((s, b) => s + Math.max(0, b.amountDue - b.paid), 0);
+        const totalReimb = state.credits.reduce((s, c) => s + c.balance, 0);
+
+        const totalCount = state.bills.length || 1;
+        const paidPct = Math.round((paidBills.length / totalCount) * 100);
+        const partialPct = Math.round((partialCount / totalCount) * 100);
+        const unpaidPct = Math.max(0, 100 - paidPct - partialPct);
+
+        const q = state.billSearch.trim().toLowerCase();
+        const matchQ = (b) => !q || b.name.toLowerCase().includes(q) || (b.note && b.note.toLowerCase().includes(q));
+        const visibleOpen = (state.billFilter === 'paid' ? [] : openBills).filter(matchQ);
+        const visiblePaid = (state.billFilter === 'unpaid' ? [] : paidBills).filter(matchQ);
+        const expandPaid = state.billFilter === 'paid' || state.showPaid || q.length > 0;
+
+        const budget = state.session.targetBudget;
+        const budgetRem = budget ? budget - state.session.totalCost : 0;
+        const budgetPct = budget ? Math.min(100, Math.round((state.session.totalCost / budget) * 100)) : 0;
+
+        return `
+          <section class="inset-group" aria-labelledby="main-h1">
+            <div class="group-pad">
+              <div class="hero-top">
+                <div>
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.6rem;">
+                    <h1 id="main-h1">${esc(state.session.title)}</h1>
+                    <span class="status-chip ${openBills.length === 0 ? 'chip-paid' : 'chip-unpaid'}">
+                      ${openBills.length === 0 ? 'Selesai 100%' : `${openBills.length} Belum Lunas`}
+                    </span>
+                  </div>
+                  <div class="hero-meta">
+                    <span>${esc(state.session.dateRange)}</span>
+                    <span>Pembulatan <strong class="num">${rp(state.session.roundingUnit)}</strong></span>
+                    <span>Total Biaya <strong class="num">${rp(state.session.totalCost)}</strong></span>
+                  </div>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
+                  <button type="button" class="btn btn-secondary" data-action="copy-wa">Salin Rekap WA</button>
+                  <button type="button" class="btn btn-primary" data-open-road>+ Biaya di Jalan</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3-Account Live Cash Strip -->
+            <div class="cash-strip" aria-label="Ringkasan 3 akun buku kas">
+              <div class="cash-metric">
+                <span class="t-caption">Sisa Tagihan</span>
+                <span class="metric-figure num" style="color:${totalOpen > 0 ? 'var(--accent)' : 'var(--success)'};">${rp(totalOpen)}</span>
+                <span class="t-caption">${openBills.length} orang menunggu</span>
+              </div>
+              <div class="cash-metric">
+                <span class="t-caption">Dana di Bendahara</span>
+                <span class="metric-figure num" style="color:var(--emerald);">${rp(state.session.treasuryBalance)}</span>
+                <span class="t-caption">Kas masuk yang dipegang</span>
+              </div>
+              <div class="cash-metric">
+                <span class="t-caption">Perlu Diganti</span>
+                <span class="metric-figure num">${rp(totalReimb)}</span>
+                <span class="t-caption">${state.credits.length} penalang</span>
+              </div>
+              <div class="cash-metric">
+                <span class="t-caption">Kas Grup</span>
+                <span class="metric-figure num" style="color:var(--success);">${rp(state.session.kasBalance)}</span>
+                <span class="t-caption">Surplus pembulatan</span>
+              </div>
+            </div>
+
+            <!-- Split Ledger Meter -->
+            <div class="group-pad" style="display:flex; flex-direction:column; gap:0.55rem; padding-top:0.9rem; padding-bottom:0.95rem;">
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.4rem; font-size:0.84rem;">
+                <span style="font-weight:600;">Progres Pelunasan</span>
+                <span class="num" style="color:var(--ink-secondary);">
+                  <strong style="color:var(--success);">${paidBills.length} Lunas</strong> ·
+                  <strong style="color:var(--info);">${partialCount} Cicilan</strong> ·
+                  <strong style="color:var(--accent);">${openBills.length - partialCount} Menunggu</strong>
+                </span>
+              </div>
+              <div class="meter-bar" role="img" aria-label="${paidPct} persen tagihan lunas">
+                <div class="meter-paid" style="width:${paidPct}%"></div>
+                <div class="meter-partial" style="width:${partialPct}%"></div>
+                <div class="meter-unpaid" style="width:${unpaidPct}%"></div>
+              </div>
+            </div>
+
+            <!-- Inline Target Budget Control -->
+            <div class="group-pad group-divider" style="padding-top:0.75rem; padding-bottom:0.75rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.65rem;">
+              ${state.editingBudget ? `
+                <form id="inline-budget-form" style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; width:100%;">
+                  <label for="inline-budget-input" class="field-label">Target Budget (Rp)</label>
+                  <input id="inline-budget-input" type="number" inputmode="numeric" min="0" step="1" class="field-input num" value="${budget || ''}" placeholder="Kosongkan untuk hapus" style="width:11rem;" />
+                  <button type="submit" class="btn btn-primary">Simpan</button>
+                  <button type="button" class="btn btn-secondary" data-action="cancel-budget">Batal</button>
+                </form>
+              ` : budget > 0 ? `
+                <div style="display:flex; flex-wrap:wrap; gap:0.4rem 0.9rem; font-size:0.86rem;">
+                  <span>Target Budget <strong class="num">${rp(budget)}</strong></span>
+                  <span style="color:var(--ink-tertiary);">Terpakai <strong class="num">${budgetPct}%</strong> (Sisa <strong class="num" style="color:${budgetRem < 0 ? 'var(--danger)' : 'var(--success)'};">${rp(budgetRem)}</strong>)</span>
+                </div>
+                <button type="button" class="btn btn-plain" data-action="edit-budget">Ubah Target</button>
+              ` : `
+                <span class="t-caption">Belum ada Target Budget.</span>
+                <button type="button" class="btn btn-plain" data-action="edit-budget">+ Atur Target Budget</button>
+              `}
+            </div>
+          </section>
+
+          <div class="split-layout">
+            <!-- Left: Actionable Bills (Swipe-to-Pay enabled!) -->
+            <section class="inset-group" aria-labelledby="bills-h2">
+              <div class="toolbar-row">
+                <div>
+                  <h2 id="bills-h2">Tagihan Patungan</h2>
+                  <p class="t-caption">Geser baris ke kanan atau ketuk Tandai Lunas untuk memilih metode.</p>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+                  <div class="segmented" role="group" aria-label="Filter status tagihan">
+                    <button type="button" class="seg-btn" data-bill-filter="all" aria-pressed="${state.billFilter === 'all'}" style="${state.billFilter === 'all' ? 'background:var(--bg-elevated); box-shadow:var(--shadow-pill);' : ''}">Semua</button>
+                    <button type="button" class="seg-btn" data-bill-filter="unpaid" aria-pressed="${state.billFilter === 'unpaid'}" style="${state.billFilter === 'unpaid' ? 'background:var(--bg-elevated); box-shadow:var(--shadow-pill);' : ''}">Belum (${openBills.length})</button>
+                    <button type="button" class="seg-btn" data-bill-filter="paid" aria-pressed="${state.billFilter === 'paid'}" style="${state.billFilter === 'paid' ? 'background:var(--bg-elevated); box-shadow:var(--shadow-pill);' : ''}">Lunas (${paidBills.length})</button>
+                  </div>
+                  <label for="bill-q" class="sr-only">Cari peserta</label>
+                  <input id="bill-q" type="search" class="field-input" value="${esc(state.billSearch)}" placeholder="Cari peserta..." style="width:9.5rem;" />
+                </div>
+              </div>
+
+              ${visibleOpen.length === 0 && visiblePaid.length === 0 ? `
+                <div class="state-empty">
+                  <h3>Tidak ada peserta yang cocok</h3>
+                  <button type="button" class="btn btn-secondary" data-action="clear-filter">Tampilkan Semua</button>
+                </div>
+              ` : ''}
+
+              ${visibleOpen.length > 0 ? `
+                <div>
+                  ${visibleOpen.map((b) => {
+                    const rem = Math.max(0, b.amountDue - b.paid);
+                    return `
+                      <div class="swipe-row-shell" data-swipe-bill="${b.id}">
+                        <div class="swipe-reveal-bg" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                          <span>Lepas untuk Tandai Lunas (${rp(rem)})</span>
+                        </div>
+                        <div class="swipe-row-fg">
+                          <div class="row-main">
+                            <div class="row-title">
+                              <span>${esc(b.name)}</span>
+                              <span class="status-chip ${b.status === 'partial' ? 'chip-partial' : 'chip-unpaid'}">
+                                ${b.status === 'partial' ? 'Cicilan' : 'Menunggu'}
+                              </span>
+                            </div>
+                            <p class="t-caption num" style="margin-top:0.2rem;">
+                              Porsi ${rp(b.share)}${b.paid > 0 ? ` · Masuk ${rp(b.paid)} (${METHODS[b.method] || 'Manual'})` : ''}
+                            </p>
+                          </div>
+                          <div class="row-right">
+                            <div class="row-amount">
+                              <div class="t-caption">Sisa</div>
+                              <div class="row-amount-val num">${rp(rem)}</div>
+                            </div>
+                            <div style="display:flex; gap:0.4rem;">
+                              <button type="button" class="btn btn-primary" data-pay-full="${b.id}">Lunas</button>
+                              <button type="button" class="btn btn-secondary" data-pay-partial="${b.id}">Cicil</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : openBills.length === 0 && state.billFilter !== 'paid' ? `
+                <div class="group-pad" style="background:var(--success-fill); color:var(--success); font-weight:600; font-size:0.9rem;">
+                  Seluruh tagihan sesi ini sudah lunas 100%.
+                </div>
+              ` : ''}
+
+              ${visiblePaid.length > 0 ? `
+                <button type="button" class="paid-disclosure" data-action="toggle-paid" aria-expanded="${expandPaid}">
+                  <span>Sudah Lunas (${visiblePaid.length} peserta)</span>
+                  <span>${expandPaid ? 'Sembunyikan' : 'Tampilkan'}</span>
+                </button>
+                ${expandPaid ? `
+                  <div>
+                    ${visiblePaid.map((b) => `
+                      <div class="swipe-row-shell">
+                        <div class="swipe-row-fg" style="background:color-mix(in srgb, var(--bg-grouped) 18%, var(--bg-surface));">
+                          <div class="row-main">
+                            <div class="row-title">
+                              <span>${esc(b.name)}</span>
+                              <span class="status-chip chip-paid">Lunas</span>
+                            </div>
+                            <p class="t-caption">${METHODS[b.method] || 'Transfer Bank'}${b.note ? ` · ${esc(b.note)}` : ''}</p>
+                          </div>
+                          <div class="row-amount">
+                            <div class="t-caption">Terbayar</div>
+                            <div class="row-amount-val num" style="color:var(--success);">${rp(b.paid)}</div>
+                          </div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              ` : ''}
+            </section>
+
+            <!-- Right Rail: Talangan & Road Expenses -->
+            <aside style="display:flex; flex-direction:column; gap:1rem;" aria-label="Dana talangan">
+              <section class="inset-group" aria-labelledby="talangan-h2">
+                <div class="group-pad" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                  <div>
+                    <h2 id="talangan-h2">Perlu Diganti</h2>
+                    <p class="t-caption" style="margin-top:0.15rem;">Kembalikan dari Dana di Bendahara.</p>
+                  </div>
+                  <button type="button" class="btn btn-plain" data-action="toggle-talangan-help" aria-expanded="${state.showTalanganHelp}">
+                    ${state.showTalanganHelp ? 'Tutup' : 'Cara kerja'}
+                  </button>
+                </div>
+
+                ${state.showTalanganHelp ? `
+                  <div class="group-pad group-divider" style="background:color-mix(in srgb, var(--bg-grouped) 32%, var(--bg-surface)); font-size:0.84rem; color:var(--ink-secondary); display:flex; flex-direction:column; gap:0.5rem;">
+                    <p><strong>1. Talangan awal:</strong> bagian patungan penalang langsung dipotong dari uang yang ditalangi; selisihnya tampil di sini.</p>
+                    <p><strong>2. Sudah lunas lalu nalangi di jalan:</strong> gunakan <strong>+ Biaya di Jalan</strong> agar kwitansi lama tidak berubah dan kelebihan talangan baru masuk saldo Perlu Diganti atau memotong tunggakan lewat FIFO.</p>
+                    <p><strong>3. Pengembalian:</strong> ambil dari <strong>Dana di Bendahara</strong> lalu klik <strong>Ganti</strong> (boleh bertahap).</p>
+                  </div>
+                ` : ''}
+
+                ${state.credits.length === 0 ? `
+                  <div class="group-pad group-divider" style="color:var(--success); font-weight:600; font-size:0.88rem;">
+                    Semua talangan sudah selesai diganti.
+                  </div>
+                ` : state.credits.map((c) => `
+                  <div class="swipe-row-shell">
+                    <div class="swipe-row-fg">
+                      <div class="row-main">
+                        <div style="font-weight:600; font-size:0.94rem;">${esc(c.name)}</div>
+                        <p class="t-caption num">Talangan ${rp(c.fronted)} minus porsi ${rp(c.share)}</p>
+                        <p class="num" style="margin-top:0.2rem; font-weight:700; color:var(--success);">+${rp(c.balance)}</p>
+                      </div>
+                      <button type="button" class="btn btn-tinted" data-reimb="${c.id}">Ganti</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </section>
+
+              <section class="inset-group group-pad" style="background:var(--emerald-fill); border-color:color-mix(in srgb, var(--emerald) 30%, transparent); display:flex; flex-direction:column; gap:0.6rem;">
+                <h3 style="color:var(--emerald);">Ada belanjaan baru di jalan?</h3>
+                <p style="font-size:0.85rem; color:var(--ink-secondary);">
+                  Pisahkan pengeluaran tambahan setelah tagihan terbit ke sesi lanjutan agar buku kas 3-akun tetap seimbang dan mudah diaudit.
+                </p>
+                <div>
+                  <button type="button" class="btn btn-primary" data-open-road>+ Buat Sesi Biaya Tambahan</button>
+                </div>
+              </section>
+            </aside>
+          </div>
+        `;
+      }
+
+      function renderSessionDraft() {
+        const total = state.draftCosts.reduce((s, c) => s + c.amount, 0);
+        const perPerson = Math.ceil(total / state.draftMemberCount / 1000) * 1000;
+        const kasDelta = Math.max(0, perPerson * state.draftMemberCount - total);
+
+        return `
+          <div class="split-layout">
+            <section class="inset-group" aria-labelledby="draft-h1">
+              <div class="group-pad">
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.5rem;">
+                  <h1 id="draft-h1">${esc(state.draftTitle)}</h1>
+                  <span class="status-chip chip-draft">Draf</span>
+                </div>
+                <p class="t-caption" style="margin-top:0.35rem;">Mendukung nominal eksak (step 1 Rupiah, contoh 139500). Validasi langsung saat mengetik.</p>
+              </div>
+
+              <form id="draft-form" class="group-pad group-divider" style="display:flex; flex-direction:column; gap:0.9rem;">
+                <div style="display:flex; flex-wrap:wrap; gap:0.4rem;" role="group" aria-label="Pilih kategori">
+                  ${['Konsumsi', 'Transport', 'Vila', 'Perlengkapan', 'Lainnya'].map((cat) => `
+                    <button type="button" class="btn ${state.draftCat === cat ? 'btn-primary' : 'btn-secondary'}" style="min-height:2.4rem; padding:0 0.85rem; border-radius:var(--r-pill); font-size:0.82rem;" data-draft-cat="${cat}" aria-pressed="${state.draftCat === cat}">${cat}</button>
+                  `).join('')}
+                </div>
+
+                <div class="form-2col">
+                  <div class="field-stack">
+                    <label for="d-label" class="field-label">Nama Pos Biaya</label>
+                    <input id="d-label" type="text" class="field-input" placeholder="Contoh: Arang BBQ & Air Galon" required />
+                  </div>
+                  <div class="field-stack">
+                    <label for="d-amount" class="field-label">Nominal Eksak (Rp)</label>
+                    <input id="d-amount" type="number" inputmode="numeric" min="1" step="1" class="field-input num" placeholder="Contoh: 139500" required />
+                    <span id="d-amount-err" class="field-error" aria-live="polite"></span>
+                  </div>
+                  <div class="field-stack">
+                    <label for="d-payer" class="field-label">Penalang</label>
+                    <select id="d-payer" class="field-select">
+                      <option value="Peserta D (Sudah Lunas)">Peserta D (Sudah Lunas Sesi 1)</option>
+                      <option value="Peserta A">Peserta A (Ada Tunggakan Sesi 1)</option>
+                      <option value="Host / Bendahara">Host / Bendahara</option>
+                    </select>
+                  </div>
+                  <div class="field-stack">
+                    <label for="d-scope" class="field-label">Lingkup Pembagian</label>
+                    <select id="d-scope" class="field-select">
+                      <option value="all">Semua peserta (${state.draftMemberCount} orang)</option>
+                      <option value="subset">Sebagian peserta (Subset)</option>
+                    </select>
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end;">
+                  <button type="submit" class="btn btn-primary">+ Tambah Pos Biaya</button>
+                </div>
+              </form>
+
+              <div>
+                ${state.draftCosts.map((c) => `
+                  <div class="swipe-row-shell">
+                    <div class="swipe-row-fg">
+                      <div class="row-main">
+                        <div class="row-title">
+                          <span>${esc(c.label)}</span>
+                          <span class="status-chip chip-draft">${esc(c.category)}</span>
+                        </div>
+                        <p class="t-caption">Penalang: ${esc(c.payer)}</p>
+                      </div>
+                      <div class="row-right">
+                        <span class="row-amount-val num">${rp(c.amount)}</span>
+                        <button type="button" class="btn btn-plain" style="color:var(--danger);" data-del-draft="${c.id}">Hapus</button>
+                      </div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <aside class="inset-group" aria-labelledby="prev-h2">
+              <div class="group-pad">
+                <h2 id="prev-h2">Pratinjau Kalkulasi</h2>
+                <p class="t-caption" style="margin-top:0.2rem;">Pembulatan Rp 1.000 otomatis masuk Kas Grup.</p>
+              </div>
+              <div class="group-pad group-divider" style="display:flex; flex-direction:column; gap:0.75rem; font-size:0.9rem;">
+                <div style="display:flex; justify-content:space-between;"><span style="color:var(--ink-secondary);">Total Biaya</span><strong class="num">${rp(total)}</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:var(--ink-secondary);">Per Peserta (${state.draftMemberCount} org)</span><strong class="num" style="color:var(--emerald); font-size:1.1rem;">${rp(perPerson)}</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:var(--ink-secondary);">Masuk Kas Grup</span><strong class="num" style="color:var(--success);">+${rp(kasDelta)}</strong></div>
+              </div>
+              <div class="group-pad group-divider">
+                <button type="button" class="btn btn-primary" style="width:100%;" data-action="issue-draft">Terbitkan Tagihan Tambahan</button>
+              </div>
+            </aside>
+          </div>
+        `;
+      }
+
+      function renderGroupLedger() {
+        const items = state.ledgerFilter === 'all' ? state.ledger : state.ledger.filter((i) => i.kind === state.ledgerFilter);
+        const unpaid = state.bills.filter((b) => b.status !== 'paid');
+        return `
+          <section class="inset-group" aria-labelledby="grp-h1">
+            <div class="group-pad hero-top">
+              <div>
+                <h1 id="grp-h1">Grup Outing Vila (Data Simulasi)</h1>
+                <div class="hero-meta">
+                  <span>Buku Kas 3-Akun Seimbang (Audit Rp 0)</span>
+                  <span>6 peserta aktif</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-secondary" data-action="copy-share">Salin Share Link</button>
+            </div>
+
+            ${unpaid.length > 0 ? `
+              <div class="group-pad group-divider" style="background:var(--accent-fill); display:flex; flex-direction:column; gap:0.75rem;">
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.6rem;">
+                  <div>
+                    <strong style="color:var(--accent);">Ingatkan ${unpaid.length} peserta yang masih menunggu</strong>
+                    <p class="t-caption" style="color:var(--ink-secondary);">Pesan WhatsApp santai tanpa login peserta.</p>
+                  </div>
+                  <button type="button" class="btn btn-accent" data-action="toggle-h1" aria-expanded="${state.showH1List}">
+                    ${state.showH1List ? 'Tutup Daftar' : 'Lihat Daftar'}
+                  </button>
+                </div>
+                ${state.showH1List ? `
+                  <div class="inset-group">
+                    ${unpaid.map((u) => `
+                      <div class="swipe-row-shell">
+                        <div class="swipe-row-fg">
+                          <span style="font-weight:600;">${esc(u.name)} · <span class="num">${rp(u.amountDue - u.paid)}</span></span>
+                          <button type="button" class="btn btn-secondary" data-remind-name="${esc(u.name)}" data-remind-amt="${u.amountDue - u.paid}">Salin Pesan WA</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+
+            <div class="toolbar-row">
+              <h2>Riwayat Buku Kas (Append-Only)</h2>
+              <div class="segmented" role="group" aria-label="Filter riwayat buku kas">
+                ${[['all', 'Semua'], ['payment', 'Bayar'], ['credit', 'Talangan'], ['kas', 'Kas']].map(([k, lbl]) => `
+                  <button type="button" class="seg-btn" data-ledger-filter="${k}" aria-pressed="${state.ledgerFilter === k}" style="${state.ledgerFilter === k ? 'background:var(--bg-elevated); box-shadow:var(--shadow-pill);' : ''}">${lbl}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div>
+              ${items.map((it) => `
+                <div class="swipe-row-shell">
+                  <div class="swipe-row-fg">
+                    <div class="row-main">
+                      <div style="font-weight:600; font-size:0.93rem;">${esc(it.text)}</div>
+                      <p class="t-caption">${esc(it.time)}</p>
+                    </div>
+                    <span class="num" style="font-weight:700; font-size:0.88rem; color:var(--emerald);">${esc(it.delta)}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        `;
+      }
+
+      function renderPublicBill() {
+        const b = state.bills[0];
+        const rem = Math.max(0, b.amountDue - b.paid);
+        const isPaid = b.status === 'paid';
+        return `
+          <div style="max-width:28rem; margin:0 auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+              <span class="status-chip chip-draft">Tautan Peserta (Tanpa Login)</span>
+              <button type="button" class="btn btn-plain" data-screen="session-billed">Kembali ke Host</button>
+            </div>
+            <section class="inset-group" aria-labelledby="pub-h1">
+              <div class="group-pad">
+                <p class="t-caption" style="color:var(--emerald); font-weight:700;">Outing Vila (Simulasi)</p>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.6rem; margin-top:0.2rem;">
+                  <h1 id="pub-h1" style="font-size:1.55rem;">${esc(b.name)}</h1>
+                  <span class="status-chip ${isPaid ? 'chip-paid' : 'chip-unpaid'}">${isPaid ? 'Lunas' : 'Menunggu'}</span>
+                </div>
+                <div style="margin-top:1rem; padding:1rem; border-radius:var(--r-control); background:color-mix(in srgb, var(--bg-grouped) 36%, var(--bg-surface)); display:flex; justify-content:space-between; align-items:center; gap:0.75rem;">
+                  <div>
+                    <div class="t-caption">Sisa yang Perlu Dibayar</div>
+                    <div class="t-large-title num" style="color:var(--emerald);">${rp(rem)}</div>
+                  </div>
+                  ${rem > 0 ? `<button type="button" class="btn btn-secondary" data-copy="${rem}" data-copy-id="amt">${state.copiedKey === 'amt' ? 'Tersalin' : 'Salin'}</button>` : ''}
+                </div>
+              </div>
+              <div class="group-pad group-divider" style="display:flex; flex-direction:column; gap:0.75rem;">
+                <h2>Instruksi Transfer Manual</h2>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.9rem 1rem; border-radius:var(--r-control); background:var(--bg-grouped);">
+                  <div>
+                    <div class="t-caption">Bank BCA · a.n. Bendahara Grup</div>
+                    <div class="mono" style="font-size:1.05rem; font-weight:700; margin-top:0.15rem;">1234 5678 90</div>
+                  </div>
+                  <button type="button" class="btn btn-primary" data-copy="1234567890" data-copy-id="rek">
+                    ${state.copiedKey === 'rek' ? 'Tersalin' : 'Salin Rekening'}
+                  </button>
+                </div>
+                <p class="t-caption">Tulis nama Anda di berita transfer lalu konfirmasi ke bendahara. Halaman ini bebas email dan nomor HP pribadi.</p>
+              </div>
+            </section>
+          </div>
+        `;
+      }
+
+      /* =====================================================================
+         8. Attach 1:1 Swipe-to-Pay Pointer Gestures to Rendered Unpaid Rows
+         ===================================================================== */
+      function bindSwipeRows() {
+        document.querySelectorAll('[data-swipe-bill]').forEach((shell) => {
+          const billId = shell.getAttribute('data-swipe-bill');
+          const fg = shell.querySelector('.swipe-row-fg');
+          if (!fg) return;
+          const rowSpring = new FluidSpring(0, (x) => {
+            fg.style.transform = x > 0.2 ? `translate3d(${x}px, 0, 0)` : '';
+          });
+          let drag = null;
+          fg.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button, input, a')) return;
+            drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, locked: false, active: false, hist: [{ x: e.clientX, t: performance.now() }] };
+          });
+          fg.addEventListener('pointermove', (e) => {
+            if (!drag || e.pointerId !== drag.id) return;
+            const dx = e.clientX - drag.startX;
+            const dy = e.clientY - drag.startY;
+            if (!drag.locked) {
+              if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return; // 10px hysteresis (§10)
+              drag.locked = true;
+              drag.active = dx > 0 && Math.abs(dx) > Math.abs(dy);
+              if (drag.active) {
+                fg.setPointerCapture(e.pointerId);
+                rowSpring.stop();
+              }
+            }
+            if (!drag.active) return;
+            const width = shell.getBoundingClientRect().width || 360;
+            const clamped = dx < 0 ? 0 : dx > 120 ? 120 + rubberband(dx - 120, width, 0.45) : dx;
+            rowSpring.set(clamped);
+            drag.hist.push({ x: e.clientX, t: performance.now() });
+            while (drag.hist.length > 4) drag.hist.shift();
+          });
+          const endSwipe = (e) => {
+            if (!drag || e.pointerId !== drag.id) return;
+            const wasActive = drag.active;
+            const curX = rowSpring.value;
+            let vel = 0;
+            if (drag.hist.length >= 2) {
+              const a = drag.hist[0], b = drag.hist[drag.hist.length - 1];
+              vel = (b.x - a.x) / Math.max(0.01, (b.t - a.t) / 1000);
+            }
+            drag = null;
+            if (!wasActive) return;
+            const projected = curX + projectMomentum(vel, 0.992);
+            rowSpring.to(0, { damping: 0.85, response: 0.3, velocity: -Math.abs(vel * 0.2) });
+            if (projected > 95) {
+              const bill = state.bills.find((x) => x.id === billId);
+              if (bill) {
+                openFluidSheet(buildPaySheetHtml(bill, 'full', 'bank_transfer'), { type: 'pay', billId: bill.id, mode: 'full', method: 'bank_transfer' }, fg);
+              }
+            }
+          };
+          fg.addEventListener('pointerup', endSwipe);
+          fg.addEventListener('pointercancel', endSwipe);
+        });
+      }
+
+      /* =====================================================================
+         9. Master Render & Event Wiring
+         ===================================================================== */
+      const mainEl = document.getElementById('main-content');
+
+      function render() {
+        document.querySelectorAll('[data-screen]').forEach((el) => {
+          if (el.classList.contains('brand-lockup')) return;
+          if (el.getAttribute('data-screen') === state.screen) el.setAttribute('aria-current', 'page');
+          else el.removeAttribute('aria-current');
+        });
+        syncSegmentedThumb(false);
+
+        const nonIdeal = renderNonIdealState();
+        if (nonIdeal) {
+          mainEl.innerHTML = nonIdeal;
+          return;
+        }
+        if (state.screen === 'session-billed') {
+          mainEl.innerHTML = renderSessionBilled();
+          bindSwipeRows();
+        } else if (state.screen === 'session-draft') {
+          mainEl.innerHTML = renderSessionDraft();
+        } else if (state.screen === 'group-ledger') {
+          mainEl.innerHTML = renderGroupLedger();
+        } else if (state.screen === 'public-bill') {
+          mainEl.innerHTML = renderPublicBill();
+        }
+      }
+
+      document.addEventListener('click', async (e) => {
+        const el = e.target.closest('button, a');
+        if (!el) return;
+
+        if (el.hasAttribute('data-dismiss-sheet')) {
+          closeFluidSheet(0);
+          return;
+        }
+
+        const scr = el.getAttribute('data-screen');
+        if (scr) {
+          state.screen = scr;
+          state.uiState = 'ready';
+          document.getElementById('state-switcher').value = 'ready';
+          render();
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          return;
+        }
+
+        const payFull = el.getAttribute('data-pay-full');
+        const payPartial = el.getAttribute('data-pay-partial');
+        if (payFull || payPartial) {
+          const bill = state.bills.find((x) => x.id === (payFull || payPartial));
+          if (!bill) return;
+          const mode = payFull ? 'full' : 'partial';
+          openFluidSheet(buildPaySheetHtml(bill, mode, 'bank_transfer'), { type: 'pay', billId: bill.id, mode, method: 'bank_transfer' }, el);
+          return;
+        }
+
+        const switchMode = el.getAttribute('data-switch-pay-mode');
+        if (switchMode && activeSheetContext?.type === 'pay') {
+          const bill = state.bills.find((x) => x.id === activeSheetContext.billId);
+          if (!bill) return;
+          activeSheetContext.mode = switchMode;
+          sheetBody.innerHTML = buildPaySheetHtml(bill, switchMode, activeSheetContext.method);
+          return;
+        }
+
+        const pickMethod = el.getAttribute('data-pick-method');
+        if (pickMethod && activeSheetContext?.type === 'pay') {
+          const bill = state.bills.find((x) => x.id === activeSheetContext.billId);
+          if (!bill) return;
+          activeSheetContext.method = pickMethod;
+          sheetBody.innerHTML = buildPaySheetHtml(bill, activeSheetContext.mode, pickMethod);
+          return;
+        }
+
+        const reimbId = el.getAttribute('data-reimb');
+        if (reimbId) {
+          const c = state.credits.find((x) => x.id === reimbId);
+          if (!c) return;
+          openFluidSheet(buildReimbSheetHtml(c), { type: 'reimb', creditId: c.id }, el);
+          return;
+        }
+
+        if (el.hasAttribute('data-open-road')) {
+          openFluidSheet(buildRoadSheetHtml(), { type: 'road' }, el);
+          return;
+        }
+
+        const bf = el.getAttribute('data-bill-filter');
+        if (bf) { state.billFilter = bf; render(); return; }
+
+        const lf = el.getAttribute('data-ledger-filter');
+        if (lf) { state.ledgerFilter = lf; render(); return; }
+
+        const dcat = el.getAttribute('data-draft-cat');
+        if (dcat) { state.draftCat = dcat; render(); return; }
+
+        const delDraft = el.getAttribute('data-del-draft');
+        if (delDraft) {
+          const snap = JSON.stringify(state);
+          const removed = state.draftCosts.find((c) => c.id === delDraft);
+          state.draftCosts = state.draftCosts.filter((c) => c.id !== delDraft);
+          render();
+          notify(`Pos "${removed?.label || 'biaya'}" dihapus.`, snap);
+          return;
+        }
+
+        const copyVal = el.getAttribute('data-copy');
+        if (copyVal) {
+          const key = el.getAttribute('data-copy-id');
+          try { await navigator.clipboard?.writeText(copyVal); } catch {}
+          state.copiedKey = key;
+          render();
+          notify(`Disalin: ${copyVal}`);
+          setTimeout(() => { if (state.copiedKey === key) { state.copiedKey = null; render(); } }, 1800);
+          return;
+        }
+
+        const remindName = el.getAttribute('data-remind-name');
+        if (remindName) {
+          const amt = Number(el.getAttribute('data-remind-amt'));
+          try { await navigator.clipboard?.writeText(`Halo ${remindName}, pengingat santai sisa patungan ${rp(amt)} di https://petepete.zaycho.id`); } catch {}
+          notify(`Pesan pengingat untuk ${remindName} disalin.`);
+          return;
+        }
+
+        const action = el.getAttribute('data-action');
+        if (action === 'edit-budget') { state.editingBudget = true; render(); document.getElementById('inline-budget-input')?.focus(); }
+        else if (action === 'cancel-budget') { state.editingBudget = false; render(); }
+        else if (action === 'toggle-paid') { state.showPaid = !state.showPaid; render(); }
+        else if (action === 'toggle-talangan-help') { state.showTalanganHelp = !state.showTalanganHelp; render(); }
+        else if (action === 'toggle-h1') { state.showH1List = !state.showH1List; render(); }
+        else if (action === 'clear-filter') { state.billFilter = 'all'; state.billSearch = ''; render(); }
+        else if (action === 'retry') { state.uiState = 'ready'; document.getElementById('state-switcher').value = 'ready'; render(); notify('Data berhasil dimuat ulang.'); }
+        else if (action === 'copy-wa' || action === 'copy-share') {
+          try { await navigator.clipboard?.writeText('https://petepete.zaycho.id/share/outing-vila'); } catch {}
+          notify('Tautan & rekap WhatsApp disalin.');
+        } else if (action === 'issue-draft') {
+          const total = state.draftCosts.reduce((s, c) => s + c.amount, 0);
+          if (total <= 0) { notify('Tambahkan minimal 1 pos biaya dahulu.'); return; }
+          const snap = JSON.stringify(state);
+          const perHead = Math.ceil(total / state.draftMemberCount / 1000) * 1000;
+          const dFront = state.draftCosts.filter((c) => c.payer.includes('Peserta D')).reduce((a, b) => a + b.amount, 0);
+          if (dFront > perHead) {
+            state.credits.unshift({ id: `c_${Date.now()}`, name: 'Peserta D (Talangan di Jalan)', fronted: dFront, share: perHead, balance: dFront - perHead });
+          }
+          state.ledger.unshift({ id: `l_${Date.now()}`, kind: 'credit', time: 'Baru saja', text: `Sesi tambahan "${state.draftTitle}" diterbitkan (${rp(total)})`, delta: `Kas +${rp(Math.max(0, perHead * state.draftMemberCount - total))}` });
+          state.screen = 'session-billed';
+          render();
+          notify('Tagihan biaya tambahan diterbitkan.', snap);
+        }
+      });
+
+      // Live search & inline validation (§16 inline validation)
+      document.addEventListener('input', (e) => {
+        if (e.target.id === 'bill-q') {
+          state.billSearch = e.target.value;
+          const p = e.target.selectionStart;
+          render();
+          const inp = document.getElementById('bill-q');
+          if (inp) { inp.focus(); inp.setSelectionRange(p, p); }
+        } else if (e.target.id === 'sheet-pay-amount') {
+          const err = document.getElementById('sheet-pay-err');
+          const v = Number(e.target.value);
+          const max = Number(e.target.max);
+          if (err) err.textContent = v > max ? `Maksimal sisa tagihan ${rp(max)}.` : v <= 0 ? 'Nominal harus lebih dari Rp 0.' : '';
+        } else if (e.target.id === 'd-amount') {
+          const err = document.getElementById('d-amount-err');
+          const v = Number(e.target.value);
+          if (err) err.textContent = e.target.value && v <= 0 ? 'Nominal harus lebih dari Rp 0.' : '';
+        }
+      });
+
+      // Form submissions (all with Undo forgiveness!)
+      document.addEventListener('submit', (e) => {
+        if (e.target.id === 'pay-sheet-form' && activeSheetContext?.type === 'pay') {
+          e.preventDefault();
+          const bill = state.bills.find((x) => x.id === activeSheetContext.billId);
+          if (!bill) return;
+          const rem = Math.max(0, bill.amountDue - bill.paid);
+          const amt = activeSheetContext.mode === 'full' ? rem : Math.trunc(Number(document.getElementById('sheet-pay-amount').value));
+          if (!Number.isFinite(amt) || amt <= 0 || amt > rem) return;
+          const snap = JSON.stringify(state);
+          const note = document.getElementById('sheet-pay-note').value.trim();
+          bill.paid += amt;
+          bill.method = activeSheetContext.method;
+          bill.note = note || (activeSheetContext.mode === 'full' ? 'Pelunasan penuh' : 'Cicilan');
+          bill.status = bill.paid >= bill.amountDue ? 'paid' : 'partial';
+          state.session.treasuryBalance += amt;
+          state.ledger.unshift({ id: `l_${Date.now()}`, kind: 'payment', time: 'Baru saja', text: `${bill.name} bayar ${rp(amt)} (${METHODS[bill.method]})`, delta: `Bendahara +${rp(amt)}` });
+          closeFluidSheet(0);
+          render();
+          notify(`${bill.name} dicatat ${bill.status === 'paid' ? 'Lunas' : 'Cicilan'} (${METHODS[bill.method]}).`, snap);
+        } else if (e.target.id === 'reimb-sheet-form' && activeSheetContext?.type === 'reimb') {
+          e.preventDefault();
+          const c = state.credits.find((x) => x.id === activeSheetContext.creditId);
+          if (!c) return;
+          const amt = Math.trunc(Number(document.getElementById('sheet-reimb-amount').value));
+          if (!Number.isFinite(amt) || amt <= 0 || amt > c.balance) return;
+          const snap = JSON.stringify(state);
+          c.balance -= amt;
+          state.session.treasuryBalance -= amt;
+          if (c.balance <= 0) state.credits = state.credits.filter((x) => x.id !== c.id);
+          state.ledger.unshift({ id: `l_${Date.now()}`, kind: 'credit', time: 'Baru saja', text: `Penggantian ke ${c.name} sebesar ${rp(amt)}`, delta: `Bendahara -${rp(amt)}` });
+          closeFluidSheet(0);
+          render();
+          notify(`Penggantian ${rp(amt)} ke ${c.name} tercatat.`, snap);
+        } else if (e.target.id === 'road-sheet-form') {
+          e.preventDefault();
+          const t = document.getElementById('sheet-road-title').value.trim();
+          if (!t) return;
+          state.draftTitle = t;
+          closeFluidSheet(0);
+          state.screen = 'session-draft';
+          render();
+          notify(`Membuka draf "${t}".`);
+        } else if (e.target.id === 'inline-budget-form') {
+          e.preventDefault();
+          const snap = JSON.stringify(state);
+          const raw = document.getElementById('inline-budget-input').value.trim();
+          const v = raw === '' ? 0 : Math.max(0, Math.trunc(Number(raw)));
+          state.session.targetBudget = Number.isFinite(v) ? v : 0;
+          state.editingBudget = false;
+          render();
+          notify(state.session.targetBudget > 0 ? `Target budget diubah ke ${rp(state.session.targetBudget)}.` : 'Target budget dihapus.', snap);
+        } else if (e.target.id === 'draft-form') {
+          e.preventDefault();
+          const label = document.getElementById('d-label').value.trim();
+          const amount = Math.trunc(Number(document.getElementById('d-amount').value));
+          const payer = document.getElementById('d-payer').value;
+          const scope = document.getElementById('d-scope').value;
+          if (!label || !Number.isFinite(amount) || amount <= 0) return;
+          state.draftCosts.push({ id: `dc_${Date.now()}`, category: state.draftCat, label, amount, payer, scope });
+          render();
+          notify(`Pos "${label}" (${rp(amount)}) ditambahkan.`);
+        }
+      });
+
+      // Theme toggle (Light <-> Dark adaptive, R-21 & R-34)
+      const themeBtn = document.getElementById('theme-toggle-btn');
+      const themeLbl = document.getElementById('theme-label');
+      themeBtn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        themeBtn.setAttribute('aria-pressed', String(next === 'dark'));
+        themeLbl.textContent = next === 'dark' ? 'Terang' : 'Malam';
+      });
+
+      document.getElementById('state-switcher').addEventListener('change', (e) => {
+        state.uiState = e.target.value;
+        render();
+      });
+      document.getElementById('reset-btn').addEventListener('click', () => {
+        state = createInitialState();
+        document.getElementById('state-switcher').value = 'ready';
+        render();
+        notify('Simulasi dikembalikan ke kondisi awal.');
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && sheetIsOpen) closeFluidSheet(0);
+      });
+
+      render();
+      requestAnimationFrame(() => syncSegmentedThumb(true));
+    })();
+  </script>
+</body>
+</html>

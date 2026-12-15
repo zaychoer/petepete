@@ -115,12 +115,12 @@
       </div>
     </div>
 
-    <div role="tablist" class="tabs tabs-box">
+    <div role="tablist" class="pt-segmented overflow-x-auto max-w-full self-start">
       <button
         type="button"
         role="tab"
         aria-selected={tab === 'sessions'}
-        class={tab === 'sessions' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'sessions')}
       >
         Sesi &amp; Tagihan ({data.sessions.length})
@@ -129,7 +129,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'balances'}
-        class={tab === 'balances' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'balances')}
       >
         Saldo Anggota
@@ -138,7 +138,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'ledger'}
-        class={tab === 'ledger' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'ledger')}
       >
         Buku Kas ({data.ledger.length})
@@ -390,7 +390,7 @@
             `Halo kak, saya ${b.display_name} sudah transfer patungan ${s.title} (${data.group.name}) sebesar ${formatRupiah(b.remaining_due)}. Mohon dicek ya!`,
           )}`
         : null}
-      <h3 class="text-lg font-bold">{b.display_name} — {s.title}</h3>
+      <h3 class="text-lg font-bold">{b.display_name}: {s.title}</h3>
       <div class="mt-3 rounded-box bg-base-200/60 p-3 flex flex-col gap-1 text-sm">
         <div class="flex justify-between">
           <span>Bagian patungan</span>

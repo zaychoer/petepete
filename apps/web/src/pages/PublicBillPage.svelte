@@ -132,10 +132,10 @@
           <div class="flex justify-end">
             <button
               type="button"
-              class="btn btn-xs btn-outline gap-1"
+              class="btn btn-outline min-h-11 rounded-xl px-4 text-xs gap-1.5"
               onclick={() => copyText('amount', String(data!.bill.remaining_due))}
             >
-              <SwapIcon active={copiedKey === 'amount'} idleIcon="copy" size={12} />
+              <SwapIcon active={copiedKey === 'amount'} idleIcon="copy" size={14} />
               <span>{copiedKey === 'amount' ? 'Nominal Disalin' : 'Salin Nominal'}</span>
             </button>
           </div>
@@ -190,10 +190,10 @@
                 </div>
                 <button
                   type="button"
-                  class="btn btn-xs btn-outline gap-1"
+                  class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs gap-1.5"
                   onclick={() => copyText(`acc_${idx}`, acc.number)}
                 >
-                  <SwapIcon active={copiedKey === `acc_${idx}`} idleIcon="copy" size={12} />
+                  <SwapIcon active={copiedKey === `acc_${idx}`} idleIcon="copy" size={14} />
                   <span>{copiedKey === `acc_${idx}` ? 'Disalin' : 'Salin Nomor'}</span>
                 </button>
               </div>
@@ -217,7 +217,7 @@
             href={waConfirmHref}
             target="_blank"
             rel="noopener noreferrer"
-            class="btn btn-success btn-sm w-full gap-1.5"
+            class="btn btn-success min-h-11 rounded-xl w-full gap-1.5"
           >
             <Icon name="message" size={15} />
             <span>Konfirmasi Bayar via WhatsApp</span>

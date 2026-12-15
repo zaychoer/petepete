@@ -92,19 +92,19 @@
     {#if data.read_only}
       <div role="alert" class="alert alert-info alert-soft text-sm">
         <Icon name="info" size={16} />
-        <span>Sesi sudah ditagih — formulir RSVP sudah ditutup.</span>
+        <span>Sesi sudah ditagih, formulir RSVP sudah ditutup.</span>
       </div>
     {:else}
       <div class="card card-border bg-base-100">
         <form class="card-body gap-3" onsubmit={handleSubmit}>
           <h2 class="card-title text-base">Konfirmasi Kehadiran (Tanpa Login)</h2>
 
-          <div role="tablist" class="tabs tabs-box tabs-sm">
+          <div role="tablist" class="pt-segmented self-start">
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'existing'}
-              class={mode === 'existing' ? 'tab tab-active' : 'tab'}
+              class="pt-seg-btn"
               onclick={() => (mode = 'existing')}
             >
               Pilih Nama Anggota
@@ -113,7 +113,7 @@
               type="button"
               role="tab"
               aria-selected={mode === 'guest'}
-              class={mode === 'guest' ? 'tab tab-active' : 'tab'}
+              class="pt-seg-btn"
               onclick={() => (mode = 'guest')}
             >
               Saya Tamu Baru
@@ -122,7 +122,7 @@
 
           {#if mode === 'existing'}
             <select aria-label="Pilih nama anggota" class="select w-full" bind:value={selectedMemberId} required>
-              <option value="" disabled>— Pilih nama Anda —</option>
+              <option value="" disabled>Pilih nama Anda...</option>
               {#each data.members as m}
                 <option value={m.member_id}>{m.display_name}</option>
               {/each}

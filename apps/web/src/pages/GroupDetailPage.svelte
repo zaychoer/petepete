@@ -533,58 +533,68 @@
       <span>{loadError ?? 'Grup tidak ditemukan.'}</span>
     </div>
   {:else}
-    <div class="pt-surface px-5 py-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div class="flex flex-wrap items-center gap-2">
-            <h1 class="text-2xl font-bold text-base-content">{group.name}</h1>
-            {#if group.status === 'active'}
-              <span class="badge badge-success badge-soft badge-sm gap-1">
-                <Icon name="circle-dot" size={11} />
-                Aktif
-              </span>
-            {:else}
-              <span class="badge badge-neutral badge-soft badge-sm gap-1">
-                <Icon name="archive" size={11} />
-                Diarsipkan
-              </span>
-            {/if}
+    <!-- Header Grup + 4-Angka Buku Kas (Apple Inset Surface) -->
+    <div class="pt-inset-group overflow-hidden">
+      <div class="px-5 py-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-2xl font-bold text-base-content">{group.name}</h1>
+              {#if group.status === 'active'}
+                <span class="badge badge-success badge-soft badge-sm gap-1">
+                  <Icon name="circle-dot" size={11} />
+                  Aktif
+                </span>
+              {:else}
+                <span class="badge badge-neutral badge-soft badge-sm gap-1">
+                  <Icon name="archive" size={11} />
+                  Diarsipkan
+                </span>
+              {/if}
+            </div>
+            <p class="mt-1 text-xs text-base-content/65">
+              Pembulatan <span class="num font-medium">Rp {group.rounding_unit.toLocaleString('id-ID')}</span>
+              · <span class="num">{members.filter((m) => m.is_active === 1).length}</span> anggota aktif
+              · <span class="num">{schedules.filter((s) => s.active).length}</span> jadwal rutin
+            </p>
           </div>
-          <p class="mt-1 text-xs text-base-content/65">
-            Pembulatan <span class="num font-medium">Rp {group.rounding_unit.toLocaleString('id-ID')}</span>
-            · <span class="num">{members.filter((m) => m.is_active === 1).length}</span> anggota aktif
-            · <span class="num">{schedules.filter((s) => s.active).length}</span> jadwal rutin
-          </p>
         </div>
       </div>
-    </div>
 
-    <!-- 3 Kartu Ringkas 3-Akun Buku Kas (PP-LDG-02) -->
-    {#if balances}
-      <div class="stats stats-vertical sm:stats-horizontal border border-base-300 bg-base-100 w-full">
-        <div class="stat py-3.5">
-          <div class="stat-title text-xs">Kas Grup</div>
-          <div class="stat-value text-xl text-success">{formatRupiah(balances.kas_balance)}</div>
-          <div class="stat-desc text-[11px]">Surplus pembulatan &amp; kas bersama</div>
-        </div>
-        <div class="stat py-3.5">
-          <div class="stat-title text-xs">Dana di Bendahara</div>
-          <div class={balances.treasury_balance < 0 ? 'stat-value text-xl text-warning' : 'stat-value text-xl'}>
-            {formatRupiah(balances.treasury_balance)}
+      <!-- Strip 4-Angka Buku Kas 3-Akun (PP-LDG-02) -->
+      {#if balances}
+        <div class="pt-cash-strip !border-b-0" aria-label="Ringkasan buku kas grup">
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Kas Grup</span>
+            <strong class="num text-lg sm:text-xl font-bold text-success">{formatRupiah(balances.kas_balance)}</strong>
+            <span class="text-[11px] text-base-content/60">Surplus pembulatan &amp; kas</span>
           </div>
-          <div class="stat-desc text-[11px]">
-            {balances.treasury_balance < 0 ? 'Penggantian didahulukan' : 'Uang setoran yang sedang dipegang'}
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Dana di Bendahara</span>
+            <strong class="num text-lg sm:text-xl font-bold {balances.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
+              {formatRupiah(balances.treasury_balance)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">
+              {balances.treasury_balance < 0 ? 'Penggantian didahulukan' : 'Uang setoran yang dipegang'}
+            </span>
+          </div>
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Tagihan Terbuka</span>
+            <strong class="num text-lg sm:text-xl font-bold {balances.total_open_bills > 0 ? 'text-warning' : 'text-base-content'}">
+              {formatRupiah(balances.total_open_bills)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">Belum dilunasi anggota</span>
+          </div>
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Perlu Diganti</span>
+            <strong class="num text-lg sm:text-xl font-bold {balances.total_to_reimburse > 0 ? 'text-primary' : 'text-base-content/70'}">
+              {formatRupiah(balances.total_to_reimburse)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">Hak kredit penalang</span>
           </div>
         </div>
-        <div class="stat py-3.5">
-          <div class="stat-title text-xs">Tagihan Terbuka</div>
-          <div class="stat-value text-xl">{formatRupiah(balances.total_open_bills)}</div>
-          <div class="stat-desc text-[11px]">
-            Perlu diganti: <span class="num font-semibold">{formatRupiah(balances.total_to_reimburse)}</span>
-          </div>
-        </div>
-      </div>
-    {/if}
+      {/if}
+    </div>
 
     <!-- Kartu "Ingatkan X orang" H+1 lintas sesi grup (PP-SHR-02) -->
     {#if reminders.length > 0}
@@ -646,12 +656,12 @@
       </div>
     {/if}
 
-    <div role="tablist" class="tabs tabs-box flex-wrap">
+    <div role="tablist" class="pt-segmented overflow-x-auto max-w-full self-start">
       <button
         type="button"
         role="tab"
         aria-selected={tab === 'sessions'}
-        class={tab === 'sessions' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'sessions')}
       >
         Sesi ({sessions.length})
@@ -660,7 +670,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'ledger'}
-        class={tab === 'ledger' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'ledger')}
       >
         Kas &amp; Saldo
@@ -669,7 +679,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'members'}
-        class={tab === 'members' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'members')}
       >
         Anggota ({members.length})
@@ -678,7 +688,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'schedules'}
-        class={tab === 'schedules' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'schedules')}
       >
         Jadwal ({schedules.length})
@@ -687,7 +697,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'settings'}
-        class={tab === 'settings' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'settings')}
       >
         Pengaturan
@@ -1128,7 +1138,7 @@
               <ul class="space-y-1 text-xs">
                 {#each scCostItems as item, idx}
                   <li class="flex justify-between">
-                    <span>{item.category} — {item.label}: Rp{item.unit_price.toLocaleString('id-ID')}</span>
+                    <span>{item.category}: {item.label} (Rp{item.unit_price.toLocaleString('id-ID')})</span>
                     <button
                       type="button"
                       class="link text-error"
@@ -1313,7 +1323,7 @@
               <p class="num font-bold text-sm mt-0.5">
                 {metrics.metrics.median_create_to_issue_minutes !== null
                   ? `${metrics.metrics.median_create_to_issue_minutes} mnt`
-                  : '—'}
+                  : '-'}
               </p>
             </div>
             <div class="rounded-field border border-base-300 p-3">
@@ -1325,7 +1335,7 @@
               <p class="num font-bold text-sm mt-0.5">
                 {metrics.metrics.median_hours_to_paid !== null
                   ? `${metrics.metrics.median_hours_to_paid} jam`
-                  : '—'}
+                  : '-'}
               </p>
             </div>
             <div class="rounded-field border border-base-300 p-3">
@@ -1387,7 +1397,7 @@
   <!-- Modal Catat Penggantian Penalang (PP-PAY-03) -->
   <Modal open={Boolean(reimbTarget)} label="Catat penggantian" onClose={() => (reimbTarget = null)}>
     {#if reimbTarget}
-      <h3 class="text-lg font-bold">Catat Penggantian — {reimbTarget.display_name}</h3>
+      <h3 class="text-lg font-bold">Catat Penggantian: {reimbTarget.display_name}</h3>
       <p class="mt-1 text-xs text-base-content/70">
         Saldo kredit / talangan: <strong class="num text-success">{formatRupiah(reimbTarget.balance)}</strong>.
       </p>

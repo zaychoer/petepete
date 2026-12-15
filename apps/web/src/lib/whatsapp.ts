@@ -67,7 +67,7 @@ export function buildBulkSessionBillsMessage(
   const shareUrl = `${origin}/share/${data.session.group_share_token}`;
 
   const lines: string[] = [
-    `*Rekap Patungan — ${data.session.title}*`,
+    `*Rekap Patungan: ${data.session.title}*`,
     `${data.session.group_name} · ${dateLabel}`,
     `Total biaya: *${formatRupiah(data.total_cost)}* · Lunas ${paidCount}/${data.bills.length}`,
   ];

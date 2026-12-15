@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { apiRequest, type GroupSummary, type MeProfile } from './lib/api';
+  import { themeStore } from './lib/theme.svelte';
   import Icon from './components/Icon.svelte';
   import HomePage from './pages/HomePage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
@@ -28,25 +29,25 @@
   $effect(() => {
     if (typeof document === 'undefined') return;
     if (rsvpTokenMatch) {
-      document.title = 'Konfirmasi RSVP — Petepete';
+      document.title = 'Konfirmasi RSVP : Petepete';
     } else if (billTokenMatch) {
-      document.title = 'Tagihan Patungan — Petepete';
+      document.title = 'Tagihan Patungan : Petepete';
     } else if (shareTokenMatch) {
-      document.title = 'Ringkasan Grup & Kas — Petepete';
+      document.title = 'Ringkasan Grup & Kas : Petepete';
     } else if (pathname === '/login') {
-      document.title = 'Masuk Host — Petepete';
+      document.title = 'Masuk Host : Petepete';
     } else if (pathname === '/account') {
-      document.title = 'Akun & Privasi — Petepete';
+      document.title = 'Akun & Privasi : Petepete';
     } else if (pathname === '/privacy') {
-      document.title = 'Kebijakan Privasi — Petepete';
+      document.title = 'Kebijakan Privasi : Petepete';
     } else if (pathname === '/terms') {
-      document.title = 'Syarat & Ketentuan — Petepete';
+      document.title = 'Syarat & Ketentuan : Petepete';
     } else if (sessionMatch) {
-      document.title = 'Ruang Kerja Sesi — Petepete';
+      document.title = 'Ruang Kerja Sesi : Petepete';
     } else if (groupIdMatch) {
-      document.title = 'Beranda Grup — Petepete';
+      document.title = 'Beranda Grup : Petepete';
     } else {
-      document.title = 'Petepete — Patungan & Kas Grup';
+      document.title = 'Petepete : Patungan & Kas Grup';
     }
   });
 
@@ -97,7 +98,7 @@
   });
 </script>
 
-<div class="min-h-screen bg-base-200 flex flex-col">
+<div id="app-stage" class="min-h-screen bg-base-200 flex flex-col">
   <a
     href="#main-content"
     class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-field focus:bg-base-100 focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary focus:shadow"
@@ -105,25 +106,38 @@
     Lewati ke konten utama
   </a>
 
-  <!-- Committed Court Emerald Top Shell -->
-  <header class="sticky top-0 z-30 bg-primary text-primary-content border-b border-primary-content/15 pt-[env(safe-area-inset-top)]">
-    <div class="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+  <!-- Translucent Floating Top Chrome (Apple Material Depth) -->
+  <header class="pt-chrome sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+    <div class="mx-auto flex min-h-15 max-w-5xl items-center justify-between gap-2 px-4 py-2">
       <button
         type="button"
-        class="inline-flex items-center gap-2.5 rounded-field px-1.5 py-1 text-left transition-opacity hover:opacity-90"
+        class="inline-flex min-h-11 items-center gap-2.5 rounded-field px-1.5 py-1 text-left text-base-content transition-opacity hover:opacity-85"
         onclick={() => navigate('/')}
       >
-        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary-content/15 text-primary-content">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-content">
           <Icon name="brand" size={18} />
         </span>
         <span class="font-display text-lg font-bold tracking-tight">Petepete</span>
       </button>
 
       <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="btn btn-sm min-h-11 rounded-full border-0 bg-base-300/60 px-3 text-base-content hover:bg-base-300 gap-1.5"
+          aria-pressed={themeStore.mode === 'dark'}
+          aria-label={themeStore.mode === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema malam'}
+          onclick={() => themeStore.toggle()}
+        >
+          <Icon name={themeStore.mode === 'dark' ? 'sun' : 'moon'} size={15} />
+          <span class="hidden sm:inline text-xs font-semibold">
+            {themeStore.mode === 'dark' ? 'Terang' : 'Malam'}
+          </span>
+        </button>
+
         {#if me}
           <button
             type="button"
-            class="btn btn-sm border-0 bg-primary-content/12 text-primary-content hover:bg-primary-content/20 gap-1.5"
+            class="btn btn-sm min-h-11 rounded-full border-0 bg-base-100 text-base-content hover:bg-base-300/60 gap-1.5"
             onclick={() => navigate('/account')}
           >
             <Icon name="user" size={14} />
@@ -131,7 +145,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-sm btn-ghost text-primary-content/85 hover:bg-primary-content/12 hover:text-primary-content gap-1.5"
+            class="btn btn-sm min-h-11 btn-ghost rounded-full text-base-content/75 hover:bg-base-300/50 hover:text-base-content gap-1.5"
             aria-label="Keluar"
             onclick={handleLogout}
           >
@@ -141,13 +155,13 @@
         {:else if !isPublicPage && pathname !== '/login'}
           <button
             type="button"
-            class="btn btn-sm border-0 bg-primary-content text-primary hover:bg-primary-content/90 font-semibold"
+            class="btn btn-sm min-h-11 rounded-full btn-primary px-4 font-semibold"
             onclick={() => navigate('/login')}
           >
             Masuk Host
           </button>
         {:else if isPublicPage}
-          <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-content/12 px-2.5 py-1 text-xs font-medium text-primary-content/90">
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-base-300/70 px-3 py-1.5 text-xs font-semibold text-base-content/85">
             <Icon name="eye" size={13} />
             Tanpa Login
           </span>
@@ -213,9 +227,9 @@
     {/if}
   </main>
 
-  <footer class="border-t border-base-300 bg-base-100/80 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs text-base-content/65">
+  <footer class="border-t border-base-300/70 bg-base-100/70 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs text-base-content/65">
     <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4">
-      <p>Petepete · Pencatatan patungan &amp; buku kas bersama (tidak menampung dana)</p>
+      <p>Petepete (Kas Lapangan) · Pencatatan patungan &amp; buku kas 3-akun · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
         <button type="button" class="link link-hover" onclick={() => navigate('/privacy')}>
           Kebijakan Privasi

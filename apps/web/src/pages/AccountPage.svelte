@@ -77,7 +77,7 @@
   <div class="card card-border bg-base-100">
     <form class="card-body gap-3" onsubmit={saveProfile}>
       <h2 class="card-title text-base">Profil Host</h2>
-      <p class="text-xs text-base-content/70">Email akun: <strong>{me.email ?? '—'}</strong></p>
+      <p class="text-xs text-base-content/70">Email akun: <strong>{me.email ?? '-'}</strong></p>
 
       <label class="flex flex-col gap-1 text-sm">
         <span>Nama tampilan</span>

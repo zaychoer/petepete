@@ -33,6 +33,7 @@
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
+  import SwipeBillRow from '../components/SwipeBillRow.svelte';
   import Toast from '../components/Toast.svelte';
   import { drawerReveal } from '../lib/motion';
 
@@ -54,18 +55,32 @@
   let copiedRsvp = $state(false);
   let copiedBillId = $state<string | null>(null);
   let toastText = $state<string | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let undoPayment = $state<{ txnId: string; memberName: string } | null>(null);
+  let undoingPayment = $state(false);
   let showOverdueList = $state(false);
   let showAdvancedCost = $state(false);
+
+  // Filter & pencarian Tagihan Patungan (Apple Decision Grid)
+  let billFilter = $state<'all' | 'unpaid' | 'paid'>('all');
+  let billSearch = $state('');
+  let showPaidBills = $state(false);
 
   // Modal Kartu Ringkasan PNG (PP-SHR-03)
   let pngModal = $state<RenderedSummaryPng | null>(null);
   let renderingPng = $state(false);
 
-  function showToast(msg: string) {
+  function showToast(msg: string, undo?: { txnId: string; memberName: string } | null) {
+    if (toastTimer) clearTimeout(toastTimer);
     toastText = msg;
-    setTimeout(() => {
-      if (toastText === msg) toastText = null;
-    }, 2400);
+    undoPayment = undo ?? null;
+    const duration = undo ? 6000 : 2800;
+    toastTimer = setTimeout(() => {
+      if (toastText === msg) {
+        toastText = null;
+        undoPayment = null;
+      }
+    }, duration);
   }
 
   // Modal Catat Pembayaran / Lunas / Cicilan (PP-PAY-01)
@@ -491,7 +506,7 @@
 
   function openFollowupSessionModal() {
     if (!data) return;
-    followupTitle = `Biaya Tambahan — ${data.session.title}`.slice(0, 80);
+    followupTitle = `Biaya Tambahan: ${data.session.title}`.slice(0, 80);
     showFollowupModal = true;
     actionErr = null;
   }
@@ -550,7 +565,11 @@
     actionErr = null;
     treasuryInfo = null;
     try {
-      const res = await apiRequest<{ bill_status: string; session_settled: boolean }>(
+      const res = await apiRequest<{
+        ledger_txn_id?: string;
+        bill_status: string;
+        session_settled: boolean;
+      }>(
         `/api/bills/${payModalBill.id}/payments`,
         {
           method: 'POST',
@@ -568,8 +587,12 @@
       const methodLabel = PAYMENT_METHOD_LABELS[payMethod] ?? payMethod;
       payModalBill = null;
       actionMsg = res.session_settled
-        ? `${memberName} ditandai Lunas (${formatRupiah(amt)} via ${methodLabel}) — seluruh tagihan sesi ini sudah Selesai!`
+        ? `${memberName} ditandai Lunas (${formatRupiah(amt)} via ${methodLabel}). Seluruh tagihan sesi ini sudah Selesai!`
         : `Pembayaran ${memberName} sebesar ${formatRupiah(amt)} via ${methodLabel} tercatat (${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'}).`;
+      showToast(
+        `${memberName} ${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'} (${formatRupiah(amt)})`,
+        res.ledger_txn_id ? { txnId: res.ledger_txn_id, memberName } : null,
+      );
       await loadSession(false);
     } catch (err) {
       actionErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pembayaran.';
@@ -579,6 +602,27 @@
       }
     } finally {
       paySaving = false;
+    }
+  }
+
+  async function handleUndoLastPayment() {
+    if (!undoPayment || undoingPayment) return;
+    const target = undoPayment;
+    undoingPayment = true;
+    actionErr = null;
+    try {
+      await apiRequest(`/api/groups/${groupId}/ledger/${target.txnId}/reverse`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Urungkan cepat oleh Host' }),
+      });
+      undoPayment = null;
+      actionMsg = `Pembayaran ${target.memberName} berhasil diurungkan melalui jurnal koreksi.`;
+      showToast(`Pembayaran ${target.memberName} diurungkan.`);
+      await loadSession(false);
+    } catch (err) {
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal mengurungkan pembayaran.';
+    } finally {
+      undoingPayment = false;
     }
   }
 
@@ -661,9 +705,9 @@
       : 0,
   );
   const budgetProgressClass = $derived(
-    budgetPercent >= 100
+    data?.session.target_budget && data.total_cost > data.session.target_budget
       ? 'progress progress-error w-full'
-      : budgetPercent >= 80
+      : budgetPercent >= 85 && data?.session.target_budget && data.total_cost < data.session.target_budget
         ? 'progress progress-warning w-full'
         : 'progress progress-success w-full',
   );
@@ -678,7 +722,7 @@
     new Map((data?.participants ?? []).map((p) => [p.member_id, p.display_name])),
   );
 
-  // Proporsi Split Ledger Bar untuk sesi yang sudah terbit
+  // Proporsi Split Ledger Bar & ringkasan 4-angka untuk sesi yang sudah terbit
   const settlementBreakdown = $derived.by(() => {
     const bills = data?.bills ?? [];
     const total = bills.length;
@@ -695,6 +739,39 @@
       partialPct: Math.round((partial / total) * 100),
     };
   });
+
+  const openBillsTotal = $derived(
+    (data?.bills ?? []).reduce((sum, b) => sum + (b.status !== 'paid' ? b.remaining_due : 0), 0),
+  );
+  const reimburseTotal = $derived(
+    (data?.credit_members ?? []).reduce((sum, cm) => sum + cm.balance, 0),
+  );
+  const openBillsCount = $derived(
+    (data?.bills ?? []).filter((b) => b.status !== 'paid').length,
+  );
+  const paidBillsCount = $derived(
+    (data?.bills ?? []).filter((b) => b.status === 'paid').length,
+  );
+
+  const filteredBillsByQuery = $derived.by(() => {
+    const q = billSearch.trim().toLowerCase();
+    const list = data?.bills ?? [];
+    if (!q) return list;
+    return list.filter((b) => b.display_name.toLowerCase().includes(q));
+  });
+  const filteredOpenBills = $derived(
+    billFilter === 'paid'
+      ? []
+      : filteredBillsByQuery.filter((b) => b.status !== 'paid'),
+  );
+  const filteredPaidBills = $derived(
+    billFilter === 'unpaid'
+      ? []
+      : filteredBillsByQuery.filter((b) => b.status === 'paid'),
+  );
+  const shouldExpandPaidBills = $derived(
+    showPaidBills || billFilter === 'paid' || billSearch.trim().length > 0 || openBillsCount === 0,
+  );
 </script>
 
 <section class="mx-auto flex max-w-4xl flex-col gap-5">
@@ -709,12 +786,12 @@
           href={buildRsvpWaHref()}
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-sm btn-success btn-outline gap-1.5"
+          class="btn btn-sm min-h-11 rounded-xl btn-success btn-outline gap-1.5"
         >
           <Icon name="message" size={14} />
           <span>Kirim RSVP WA</span>
         </a>
-        <button type="button" class="btn btn-sm btn-outline gap-1.5" onclick={copyRsvpLink}>
+        <button type="button" class="btn btn-sm min-h-11 rounded-xl btn-outline gap-1.5" onclick={copyRsvpLink}>
           <SwapIcon active={copiedRsvp} idleIcon="copy" size={14} />
           <span>{copiedRsvp ? 'Teks RSVP Disalin' : 'Salin Teks RSVP'}</span>
         </button>
@@ -725,18 +802,18 @@
           href={buildBulkSummaryWaHref()}
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-sm btn-success btn-outline gap-1.5"
+          class="btn btn-sm min-h-11 rounded-xl btn-success btn-outline gap-1.5"
         >
           <Icon name="message" size={14} />
           <span>Bagikan WA</span>
         </a>
-        <button type="button" class="btn btn-sm btn-outline gap-1.5" onclick={copyBulkSummaryWa}>
+        <button type="button" class="btn btn-sm min-h-11 rounded-xl btn-outline gap-1.5" onclick={copyBulkSummaryWa}>
           <Icon name="copy" size={14} />
           <span>Salin Rekap</span>
         </button>
         <button
           type="button"
-          class="btn btn-sm btn-outline btn-primary gap-1.5"
+          class="btn btn-sm min-h-11 rounded-xl btn-outline btn-primary gap-1.5"
           disabled={renderingPng}
           onclick={openSummaryPngModal}
         >
@@ -762,181 +839,247 @@
       <span>{loadError ?? 'Sesi tidak ditemukan.'}</span>
     </div>
   {:else}
-    <!-- Header Sesi & Split Ledger Proportion Bar -->
-    <div class="pt-surface p-5 flex flex-col gap-3.5">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    <!-- Header Sesi, Cash Strip 4-Angka & Split Ledger Proportion Bar (Apple Inset Surface) -->
+    <div class="pt-inset-group overflow-hidden">
+      <div class="p-5 flex flex-col gap-3.5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-2xl font-bold text-base-content">{data.session.title}</h1>
+              {#if data.session.status === 'draft'}
+                <span class="badge badge-info badge-soft badge-sm gap-1">
+                  <Icon name="clock" size={11} />
+                  Draf
+                </span>
+              {:else if data.session.status === 'billed'}
+                <span class="badge badge-warning badge-soft badge-sm gap-1">
+                  <Icon name="circle-dot" size={11} />
+                  Ditagih
+                </span>
+              {:else}
+                <span class="badge badge-success badge-soft badge-sm gap-1">
+                  <Icon name="check" size={11} />
+                  Selesai
+                </span>
+              {/if}
+            </div>
+            <p class="mt-1 text-xs text-base-content/65">
+              {formatDateId(data.session.starts_at)}{data.session.ends_at ? ` – ${formatDateId(data.session.ends_at)}` : ''}
+              · Total biaya <strong class="num text-base-content">{formatRupiah(data.total_cost)}</strong>
+              · Pembulatan <span class="num">Rp {data.session.rounding_unit.toLocaleString('id-ID')}</span>
+            </p>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
-            <h1 class="text-2xl font-bold text-base-content">{data.session.title}</h1>
             {#if data.session.status === 'draft'}
-              <span class="badge badge-info badge-soft badge-sm gap-1">
-                <Icon name="clock" size={11} />
-                Draf
-              </span>
-            {:else if data.session.status === 'billed'}
-              <span class="badge badge-warning badge-soft badge-sm gap-1">
-                <Icon name="circle-dot" size={11} />
-                Ditagih
-              </span>
+              <button
+                type="button"
+                class="btn btn-primary min-h-11 rounded-xl gap-1.5"
+                onclick={() => (tab = 'costs')}
+              >
+                <Icon name="plus" size={15} />
+                <span>Tambah Pos Biaya</span>
+              </button>
             {:else}
-              <span class="badge badge-success badge-soft badge-sm gap-1">
-                <Icon name="check" size={11} />
-                Selesai
-              </span>
+              <button
+                type="button"
+                class="btn btn-outline min-h-11 rounded-xl gap-1.5"
+                onclick={openFollowupSessionModal}
+              >
+                <Icon name="plus" size={15} />
+                <span>Biaya di Jalan</span>
+              </button>
+              {#if firstOpenBill}
+                <button
+                  type="button"
+                  class="btn btn-primary min-h-11 rounded-xl gap-1.5"
+                  onclick={() => openPaymentModal(firstOpenBill, 'full')}
+                >
+                  <Icon name="check" size={15} />
+                  <span>Catat Bayar</span>
+                </button>
+              {/if}
             {/if}
           </div>
-          <p class="mt-1 text-xs text-base-content/65">
-            {formatDateId(data.session.starts_at)}{data.session.ends_at ? ` – ${formatDateId(data.session.ends_at)}` : ''}
-            · Total biaya <strong class="num text-base-content">{formatRupiah(data.total_cost)}</strong>
-            · Pembulatan <span class="num">Rp {data.session.rounding_unit.toLocaleString('id-ID')}</span>
-          </p>
         </div>
-        {#if data.session.status === 'draft'}
-          <button type="button" class="btn btn-primary btn-sm gap-1.5" onclick={() => (tab = 'costs')}>
-            <Icon name="plus" size={14} />
-            <span>Pos Biaya</span>
-          </button>
-        {:else if firstOpenBill}
-          <button
-            type="button"
-            class="btn btn-primary btn-sm gap-1.5"
-            onclick={() => openPaymentModal(firstOpenBill)}
-          >
-            <Icon name="plus" size={14} />
-            <span>Catat Bayar / Cicilan</span>
-          </button>
-        {/if}
       </div>
 
-      <!-- Signature Move: Split Ledger Proportion Bar saat sesi sudah diterbitkan -->
-      {#if data.session.status !== 'draft' && settlementBreakdown.total > 0}
-        <div class="flex flex-col gap-1.5">
-          <div class="flex h-2 w-full overflow-hidden rounded-full bg-base-200">
-            {#if settlementBreakdown.paidPct > 0}
-              <div class="bg-success transition-[width] duration-200" style={`width: ${settlementBreakdown.paidPct}%`}></div>
-            {/if}
-            {#if settlementBreakdown.partialPct > 0}
-              <div class="bg-info transition-[width] duration-200" style={`width: ${settlementBreakdown.partialPct}%`}></div>
-            {/if}
-            {#if settlementBreakdown.unpaid > 0}
-              <div class="bg-warning/75 flex-1"></div>
-            {/if}
+      <!-- Strip 4 Angka Utama Buku Kas (Flattened, Zero Nested Cards) -->
+      {#if data.session.status !== 'draft'}
+        <div class="pt-cash-strip" aria-label="Ringkasan posisi kas sesi">
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+              Sisa Tagihan
+            </span>
+            <strong class="num text-lg sm:text-xl font-bold {openBillsTotal > 0 ? 'text-warning' : 'text-success'}">
+              {formatRupiah(openBillsTotal)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">
+              {openBillsCount > 0 ? `${openBillsCount} orang belum lunas` : 'Semua peserta lunas'}
+            </span>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-base-content/70">
-            <div class="flex flex-wrap items-center gap-3">
-              <span class="inline-flex items-center gap-1">
-                <span class="h-2 w-2 rounded-full bg-success"></span>
-                Lunas <strong class="num">{settlementBreakdown.paid}</strong>
-              </span>
-              {#if settlementBreakdown.partial > 0}
-                <span class="inline-flex items-center gap-1">
-                  <span class="h-2 w-2 rounded-full bg-info"></span>
-                  Cicilan <strong class="num">{settlementBreakdown.partial}</strong>
-                </span>
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+              Dana di Bendahara
+            </span>
+            <strong class="num text-lg sm:text-xl font-bold {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
+              {formatRupiah(data.treasury_balance)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">Siap dipakai ganti talangan</span>
+          </div>
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+              Perlu Diganti
+            </span>
+            <strong class="num text-lg sm:text-xl font-bold {reimburseTotal > 0 ? 'text-primary' : 'text-base-content/70'}">
+              {formatRupiah(reimburseTotal)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">
+              {data.credit_members.length} penalang menunggu
+            </span>
+          </div>
+          <div class="pt-cash-cell">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+              Kas Grup
+            </span>
+            <strong class="num text-lg sm:text-xl font-bold text-success">
+              {formatRupiah(data.kas_balance)}
+            </strong>
+            <span class="text-[11px] text-base-content/60">Surplus pembulatan &amp; kas</span>
+          </div>
+        </div>
+      {/if}
+
+      <div class="p-5 flex flex-col gap-3.5">
+        <!-- Signature Move: Split Ledger Proportion Bar saat sesi sudah diterbitkan -->
+        {#if data.session.status !== 'draft' && settlementBreakdown.total > 0}
+          <div class="flex flex-col gap-1.5">
+            <div class="flex h-2 w-full overflow-hidden rounded-full bg-base-200">
+              {#if settlementBreakdown.paidPct > 0}
+                <div class="bg-success transition-[width] duration-200" style={`width: ${settlementBreakdown.paidPct}%`}></div>
+              {/if}
+              {#if settlementBreakdown.partialPct > 0}
+                <div class="bg-info transition-[width] duration-200" style={`width: ${settlementBreakdown.partialPct}%`}></div>
               {/if}
               {#if settlementBreakdown.unpaid > 0}
-                <span class="inline-flex items-center gap-1">
-                  <span class="h-2 w-2 rounded-full bg-warning"></span>
-                  Menunggu <strong class="num">{settlementBreakdown.unpaid}</strong>
-                </span>
+                <div class="bg-warning/75 flex-1"></div>
               {/if}
             </div>
-            <span class="num font-medium">
-              Kas Grup: <strong class="text-success">{formatRupiah(data.kas_balance)}</strong>
-            </span>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/70">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="h-2 w-2 rounded-full bg-success"></span>
+                  Lunas <strong class="num text-base-content">{settlementBreakdown.paid}</strong>
+                </span>
+                {#if settlementBreakdown.partial > 0}
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="h-2 w-2 rounded-full bg-info"></span>
+                    Cicilan <strong class="num text-base-content">{settlementBreakdown.partial}</strong>
+                  </span>
+                {/if}
+                {#if settlementBreakdown.unpaid > 0}
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="h-2 w-2 rounded-full bg-warning"></span>
+                    Menunggu <strong class="num text-base-content">{settlementBreakdown.unpaid}</strong>
+                  </span>
+                {/if}
+              </div>
+              <span class="num text-xs text-base-content/65">
+                {settlementBreakdown.paid} dari {settlementBreakdown.total} peserta lunas
+              </span>
+            </div>
           </div>
-        </div>
-      {/if}
+        {/if}
 
-      <!-- Kartu Target Budget Adaptif (bisa diatur, diubah, atau dihapus) -->
-      {#if editingBudget}
-        <form
-          class="rounded-field bg-base-200/70 p-3 flex flex-wrap items-end gap-2"
-          onsubmit={saveTargetBudget}
-        >
-          <label class="flex flex-1 min-w-[180px] flex-col gap-1 text-xs">
-            <span class="font-medium text-base-content/80">Target Budget Sesi (Rp)</span>
-            <input
-              type="number"
-              inputmode="numeric"
-              min="0"
-              step="1"
-              class="input input-sm num w-full bg-base-100"
-              placeholder="Mis. 3700000 (kosongkan untuk hapus)"
-              bind:value={budgetInput}
-            />
-          </label>
-          <div class="flex items-center gap-1.5">
-            <button type="submit" class="btn btn-sm btn-primary" disabled={savingBudget}>
-              {savingBudget ? 'Menyimpan…' : 'Simpan'}
-            </button>
-            {#if data.session.target_budget && data.session.target_budget > 0}
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost text-error"
-                disabled={savingBudget}
-                onclick={clearTargetBudget}
-              >
-                Hapus
+        <!-- Target Budget Adaptif (bisa diatur, diubah, atau dihapus) -->
+        {#if editingBudget}
+          <form
+            class="rounded-xl bg-base-200/70 p-3 flex flex-wrap items-end gap-2"
+            onsubmit={saveTargetBudget}
+          >
+            <label class="flex flex-1 min-w-[180px] flex-col gap-1 text-xs">
+              <span class="font-medium text-base-content/80">Target Budget Sesi (Rp)</span>
+              <input
+                type="number"
+                inputmode="numeric"
+                min="0"
+                step="1"
+                class="input num min-h-11 w-full bg-base-100"
+                placeholder="Mis. 3700000 (kosongkan untuk hapus)"
+                bind:value={budgetInput}
+              />
+            </label>
+            <div class="flex items-center gap-1.5">
+              <button type="submit" class="btn btn-primary min-h-11 rounded-xl" disabled={savingBudget}>
+                {savingBudget ? 'Menyimpan…' : 'Simpan'}
               </button>
-            {/if}
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost"
-              disabled={savingBudget}
-              onclick={() => (editingBudget = false)}
-            >
-              Batal
-            </button>
-          </div>
-        </form>
-      {:else if data.session.target_budget && data.session.target_budget > 0}
-        <div class="rounded-field bg-base-200/70 p-3 flex flex-col gap-1.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2">
-              <span>Target Budget: <strong class="num">{formatRupiah(data.session.target_budget)}</strong></span>
+              {#if data.session.target_budget && data.session.target_budget > 0}
+                <button
+                  type="button"
+                  class="btn btn-ghost min-h-11 text-error"
+                  disabled={savingBudget}
+                  onclick={clearTargetBudget}
+                >
+                  Hapus
+                </button>
+              {/if}
               <button
                 type="button"
-                class="btn btn-ghost btn-xs h-6 min-h-0 px-2 gap-1 text-primary"
-                onclick={openBudgetEditor}
+                class="btn btn-ghost min-h-11"
+                disabled={savingBudget}
+                onclick={() => (editingBudget = false)}
               >
-                <Icon name="sliders" size={11} />
-                <span>Ubah</span>
+                Batal
               </button>
             </div>
-            <span>
-              Sisa:
-              <strong class={data.session.target_budget - data.total_cost < 0 ? 'num text-error' : 'num text-success'}>
-                {formatRupiah(data.session.target_budget - data.total_cost)}
-              </strong>
-              (<span class="num">{budgetPercent}%</span>)
-            </span>
+          </form>
+        {:else if data.session.target_budget && data.session.target_budget > 0}
+          <div class="rounded-xl bg-base-200/60 p-3 flex flex-col gap-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span>Target Budget: <strong class="num">{formatRupiah(data.session.target_budget)}</strong></span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs h-7 min-h-0 px-2 gap-1 text-primary"
+                  onclick={openBudgetEditor}
+                >
+                  <Icon name="sliders" size={11} />
+                  <span>Ubah Target</span>
+                </button>
+              </div>
+              <span>
+                Sisa:
+                <strong class={data.session.target_budget - data.total_cost < 0 ? 'num text-error' : 'num text-success'}>
+                  {formatRupiah(data.session.target_budget - data.total_cost)}
+                </strong>
+                (<span class="num">{budgetPercent}%</span>)
+              </span>
+            </div>
+            <progress class={budgetProgressClass} value={budgetPercent} max="100"></progress>
           </div>
-          <progress class={budgetProgressClass} value={budgetPercent} max="100"></progress>
-        </div>
-      {:else}
-        <div>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs gap-1 text-base-content/70 hover:text-primary px-2"
-            onclick={openBudgetEditor}
-          >
-            <Icon name="plus" size={12} />
-            <span>Atur Target Budget</span>
-          </button>
-        </div>
-      {/if}
+        {:else}
+          <div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs gap-1 text-base-content/70 hover:text-primary px-2"
+              onclick={openBudgetEditor}
+            >
+              <Icon name="plus" size={12} />
+              <span>Atur Target Budget</span>
+            </button>
+          </div>
+        {/if}
 
-      <!-- Rekap per Kategori -->
-      {#if Object.keys(data.category_totals).length > 0}
-        <div class="flex flex-wrap gap-1.5 text-xs">
-          {#each Object.entries(data.category_totals) as [cat, amt]}
-            <span class="badge badge-ghost badge-sm num">
-              {cat}: {formatRupiah(amt)}
-            </span>
-          {/each}
-        </div>
-      {/if}
+        <!-- Rekap per Kategori -->
+        {#if Object.keys(data.category_totals).length > 0}
+          <div class="flex flex-wrap gap-1.5 text-xs">
+            {#each Object.entries(data.category_totals) as [cat, amt]}
+              <span class="badge badge-ghost badge-sm num">
+                {cat}: {formatRupiah(amt)}
+              </span>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </div>
 
     {#if actionMsg}
@@ -1017,12 +1160,12 @@
       </div>
     {/if}
 
-    <div role="tablist" class="tabs tabs-box overflow-x-auto">
+    <div role="tablist" class="pt-segmented overflow-x-auto max-w-full self-start">
       <button
         type="button"
         role="tab"
         aria-selected={tab === 'summary'}
-        class={tab === 'summary' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'summary')}
       >
         {data.session.status === 'draft' ? 'Pratinjau & Tagih' : 'Ringkasan'}
@@ -1031,7 +1174,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'costs'}
-        class={tab === 'costs' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'costs')}
       >
         Biaya ({data.cost_items.length})
@@ -1040,7 +1183,7 @@
         type="button"
         role="tab"
         aria-selected={tab === 'participants'}
-        class={tab === 'participants' ? 'tab tab-active' : 'tab'}
+        class="pt-seg-btn"
         onclick={() => (tab = 'participants')}
       >
         Peserta ({data.participants.filter((p) => p.is_billed).length})
@@ -1050,7 +1193,7 @@
           type="button"
           role="tab"
           aria-selected={tab === 'payments'}
-          class={tab === 'payments' ? 'tab tab-active' : 'tab'}
+          class="pt-seg-btn"
           onclick={() => (tab = 'payments')}
         >
           Pemasukan ({activePaymentsCount})
@@ -1129,218 +1272,330 @@
           </div>
         </div>
       {:else}
-        <!-- Grid 2 Kolom Ringkasan Settlement (PP-PAY-02): Perlu Diganti vs Tagihan Patungan -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <!-- Kolom 1: Perlu Diganti / Kredit Penalang -->
-          <div class="card card-border bg-base-100">
-            <div class="card-body gap-3">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="card-title text-base">Perlu Diganti / Kredit</h2>
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs text-primary gap-1"
-                    aria-expanded={showTalanganGuide}
-                    onclick={() => (showTalanganGuide = !showTalanganGuide)}
-                  >
-                    <Icon name="info" size={12} />
-                    <span>Cara kerja</span>
-                  </button>
-                  <span class="badge badge-success badge-soft badge-sm">
-                    {data.credit_members.length} orang
-                  </span>
-                </div>
-              </div>
-              <p class="text-xs text-base-content/65">
-                Anggota yang menalangi biaya atau punya saldo lebih. Ganti balik dari <strong>Dana di Bendahara</strong> (hasil setoran peserta lain), lalu klik <strong>Catat Penggantian</strong>.
-              </p>
-
-              {#if showTalanganGuide}
-                <div
-                  class="rounded-field border border-primary/25 bg-primary/5 p-3 text-xs text-base-content/85 flex flex-col gap-1.5"
-                  transition:drawerReveal
-                >
-                  <p class="font-semibold text-primary">Cara memecah &amp; mengganti dana talangan:</p>
-                  <p>
-                    1. <strong>Talangan sebelum tagihan terbit:</strong> otomatis memotong bagian patungan penalang. Kelebihannya muncul di kotak ini sebagai saldo <strong>Perlu Diganti</strong>.
-                  </p>
-                  <p>
-                    2. <strong>Sudah lunas di awal, lalu menalangi belanja di jalan:</strong> klik tombol <strong>+ Buat Sesi Biaya Tambahan</strong> di bawah. Masukkan pos belanja di jalan + pilih siapa penalangnya → kelebihannya otomatis masuk <strong>Perlu Diganti</strong> (atau otomatis memotong sisa tunggakan sesi ini lewat FIFO).
-                  </p>
-                  <p>
-                    3. <strong>Saat mengembalikan uang ke penalang:</strong> transfer/berikan tunai dari uang setoran peserta lain, lalu klik <strong>Catat Penggantian</strong> (bisa dicicil atau sekaligus).
+        <!-- Asymmetric Decision Grid (Apple Inset Surfaces + Swipe-to-Pay): Tagihan Patungan vs Perlu Diganti -->
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-[1.42fr_0.95fr] items-start">
+          <!-- Kolom Utama (Kiri): Tagihan Patungan dengan Filter, Search, Swipe-to-Pay & Disclosure Lunas -->
+          <div class="pt-inset-group overflow-hidden">
+            <div class="p-4 sm:p-5 flex flex-col gap-3 border-b border-base-300/70">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold text-base-content">Tagihan Patungan</h2>
+                  <p class="text-xs text-base-content/65">
+                    Geser baris ke kanan untuk Tandai Lunas cepat, atau pilih metode pembayaran.
                   </p>
                 </div>
-              {/if}
-
-              {#if data.credit_members.length === 0}
-                <p class="flex items-center gap-1.5 rounded-field bg-base-200/70 p-3 text-xs text-base-content/65">
-                  <Icon name="check-circle" size={14} class="text-success" />
-                  <span>Tidak ada talangan yang perlu diganti saat ini.</span>
-                </p>
-              {:else}
-                <div class="flex flex-col gap-2">
-                  {#each data.credit_members as cm (cm.member_id)}
-                    {@const fronted = memberFrontedInSession(cm.member_id)}
-                    {@const share = memberShareInSession(cm.member_id)}
-                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-box border border-base-300 p-3">
-                      <div>
-                        <p class="font-medium text-sm">{cm.display_name}</p>
-                        {#if fronted > 0}
-                          <p class="text-[11px] text-base-content/65 num">
-                            Talangan sesi ini {formatRupiah(fronted)}{share !== null ? ` − Porsi ${formatRupiah(share)}` : ''}
-                          </p>
-                        {/if}
-                        <p class="text-xs text-success font-semibold num">
-                          Perlu diganti +{formatRupiah(cm.balance)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        class="btn btn-xs btn-outline btn-success"
-                        onclick={() => openReimburseModal(cm)}
-                      >
-                        Catat Penggantian
-                      </button>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
-
-              <div class="mt-auto rounded-box bg-base-200/50 p-2.5 text-xs flex justify-between">
-                <span class="text-base-content/70">Dana di Bendahara saat ini</span>
-                <strong class={data.treasury_balance < 0 ? 'text-warning' : ''}>
-                  {formatRupiah(data.treasury_balance)}
-                </strong>
-              </div>
-            </div>
-          </div>
-
-          <!-- Kolom 2: Tagihan Patungan (dengan progress bar cicilan, 1-klik Lunas, Cicilan, Link & WA) -->
-          <div class="card card-border bg-base-100">
-            <div class="card-body gap-3">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="card-title text-base">Tagihan Patungan</h2>
-                <span class="badge badge-neutral badge-soft badge-sm">
-                  Lunas {data.bills.filter((b) => b.status === 'paid').length}/{data.bills.length}
+                <span class="badge badge-neutral badge-soft badge-sm num">
+                  Lunas {paidBillsCount}/{data.bills.length}
                 </span>
               </div>
 
-              <div class="flex flex-col gap-2.5">
-                {#each data.bills as b (b.id)}
+              <!-- Toolbar Filter & Search -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="pt-segmented" role="group" aria-label="Filter status tagihan">
+                  <button
+                    type="button"
+                    class="pt-seg-btn !min-h-9 !text-xs"
+                    aria-pressed={billFilter === 'all'}
+                    onclick={() => (billFilter = 'all')}
+                  >
+                    Semua ({data.bills.length})
+                  </button>
+                  <button
+                    type="button"
+                    class="pt-seg-btn !min-h-9 !text-xs"
+                    aria-pressed={billFilter === 'unpaid'}
+                    onclick={() => (billFilter = 'unpaid')}
+                  >
+                    Belum ({openBillsCount})
+                  </button>
+                  <button
+                    type="button"
+                    class="pt-seg-btn !min-h-9 !text-xs"
+                    aria-pressed={billFilter === 'paid'}
+                    onclick={() => (billFilter = 'paid')}
+                  >
+                    Lunas ({paidBillsCount})
+                  </button>
+                </div>
+                <label class="input input-sm flex items-center gap-1.5 min-h-10 w-full sm:w-48 rounded-xl bg-base-200/60">
+                  <Icon name="search" size={14} class="text-base-content/55 shrink-0" />
+                  <input
+                    type="search"
+                    class="grow bg-transparent text-xs outline-none"
+                    placeholder="Cari nama peserta…"
+                    aria-label="Cari nama peserta"
+                    bind:value={billSearch}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <!-- Daftar Tagihan Belum Lunas (Swipe-to-Pay aktif) -->
+            {#if filteredOpenBills.length > 0}
+              <div class="divide-y divide-base-300/70">
+                {#each filteredOpenBills as b (b.id)}
                   {@const covered = b.paid_amount + b.fifo_credit_applied}
                   {@const pct = b.amount_due > 0 ? Math.min(100, Math.round((covered / b.amount_due) * 100)) : 100}
-                  <div class="rounded-box border border-base-300 p-3 flex flex-col gap-2">
-                    <div class="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div class="flex flex-wrap items-center gap-1.5">
-                          <span class="font-semibold text-sm">{b.display_name}</span>
-                          {#if b.status === 'paid'}
-                            <span class="badge badge-success badge-soft badge-xs gap-1">
-                              <Icon name="check" size={10} />
-                              Lunas
-                            </span>
-                          {:else if b.status === 'partial'}
-                            <span class="badge badge-info badge-soft badge-xs gap-1">
-                              <Icon name="clock" size={10} />
-                              Cicilan
-                            </span>
-                          {:else}
-                            <span class="badge badge-warning badge-soft badge-xs gap-1">
-                              <Icon name="circle-dot" size={10} />
-                              Menunggu
-                            </span>
-                          {/if}
+                  <SwipeBillRow
+                    enabled={b.status !== 'paid' && b.remaining_due > 0}
+                    revealText={`Lepas untuk Lunas (${formatRupiah(b.remaining_due)})`}
+                    onSwipeCommit={() => openPaymentModal(b, 'full')}
+                  >
+                    <div class="p-4 flex flex-col gap-2.5 bg-base-100">
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="font-semibold text-sm text-base-content">{b.display_name}</span>
+                            {#if b.status === 'partial'}
+                              <span class="badge badge-info badge-soft badge-xs gap-1">
+                                <Icon name="clock" size={10} />
+                                Cicilan
+                              </span>
+                            {:else}
+                              <span class="badge badge-warning badge-soft badge-xs gap-1">
+                                <Icon name="circle-dot" size={10} />
+                                Menunggu
+                              </span>
+                            {/if}
+                          </div>
+                          <p class="text-xs text-base-content/65 num">
+                            Bagian {formatRupiah(b.share)}
+                            {b.credit_applied > 0 ? ` · Kredit ${formatRupiah(b.credit_applied)}` : ''}
+                            {b.fifo_credit_applied > 0 ? ` · FIFO ${formatRupiah(b.fifo_credit_applied)}` : ''}
+                          </p>
                         </div>
-                        <p class="text-xs text-base-content/65">
-                          Bagian {formatRupiah(b.share)}
-                          {b.credit_applied > 0 ? ` · Kredit ${formatRupiah(b.credit_applied)}` : ''}
-                          {b.fifo_credit_applied > 0 ? ` · FIFO ${formatRupiah(b.fifo_credit_applied)}` : ''}
-                        </p>
-                      </div>
-                      <div class="text-right">
-                        <p class="text-xs text-base-content/65">Sisa Tagihan</p>
-                        <p class="font-bold text-sm">{formatRupiah(b.remaining_due)}</p>
-                      </div>
-                    </div>
-
-                    {#if b.amount_due > 0}
-                      <div class="flex flex-col gap-1">
-                        <div class="flex justify-between text-[11px] text-base-content/65">
-                          <span>Terbayar {formatRupiah(covered)} dari {formatRupiah(b.amount_due)}</span>
-                          <span>{pct}%</span>
+                        <div class="text-right">
+                          <p class="text-[11px] text-base-content/60">Sisa Tagihan</p>
+                          <p class="font-bold text-base num text-base-content">{formatRupiah(b.remaining_due)}</p>
                         </div>
-                        <progress
-                          class={b.status === 'paid' ? 'progress progress-success w-full h-1.5' : 'progress progress-primary w-full h-1.5'}
-                          value={pct}
-                          max="100"
-                        ></progress>
                       </div>
-                    {/if}
 
-                    <div class="flex flex-wrap gap-1.5">
-                      {#if b.status !== 'paid' && b.remaining_due > 0}
+                      {#if b.amount_due > 0 && covered > 0}
+                        <div class="flex flex-col gap-1">
+                          <div class="flex justify-between text-[11px] text-base-content/65 num">
+                            <span>Terbayar {formatRupiah(covered)} dari {formatRupiah(b.amount_due)}</span>
+                            <span>{pct}%</span>
+                          </div>
+                          <progress class="progress progress-primary w-full h-1.5" value={pct} max="100"></progress>
+                        </div>
+                      {/if}
+
+                      <div class="flex flex-wrap items-center gap-2 pt-0.5">
                         <button
                           type="button"
-                          class="btn btn-xs btn-success gap-1"
+                          class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
                           onclick={() => openPaymentModal(b, 'full')}
                         >
-                          <Icon name="check" size={12} />
+                          <Icon name="check" size={14} />
                           <span>Lunas</span>
                         </button>
                         <button
                           type="button"
-                          class="btn btn-xs btn-outline btn-primary gap-1"
+                          class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs gap-1.5"
                           onclick={() => openPaymentModal(b, 'partial')}
                         >
-                          <Icon name="plus" size={12} />
+                          <Icon name="plus" size={14} />
                           <span>Cicilan</span>
                         </button>
                         <a
                           href={buildBillWaHref(b)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          class="btn btn-xs btn-outline gap-1"
+                          class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs gap-1.5"
                         >
-                          <Icon name="message" size={12} />
+                          <Icon name="message" size={14} />
                           <span>Ingatkan WA</span>
                         </a>
-                      {/if}
-                      <button
-                        type="button"
-                        class="btn btn-xs btn-ghost gap-1"
-                        onclick={() => copyBillLink(b)}
-                      >
-                        <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={12} />
-                        <span>{copiedBillId === b.id ? 'Disalin' : 'Bill Link'}</span>
-                      </button>
+                        <button
+                          type="button"
+                          class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs gap-1.5 ml-auto"
+                          onclick={() => copyBillLink(b)}
+                        >
+                          <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={13} />
+                          <span>{copiedBillId === b.id ? 'Disalin' : 'Link'}</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  </SwipeBillRow>
                 {/each}
               </div>
-            </div>
-          </div>
-        </div>
+            {:else if billFilter !== 'paid' && filteredPaidBills.length === 0}
+              <div class="p-6 text-center text-xs text-base-content/65">
+                Tidak ada peserta yang cocok dengan pencarian "{billSearch}".
+              </div>
+            {:else if billFilter === 'unpaid'}
+              <div class="p-6 flex items-center justify-center gap-2 text-xs text-success font-medium">
+                <Icon name="check-circle" size={16} />
+                <span>Semua tagihan peserta sudah lunas.</span>
+              </div>
+            {/if}
 
-        <!-- Pintasan Biaya Tambahan / Talangan di Jalan saat sesi sudah terbit -->
-        <div class="card card-border border-primary/30 bg-primary/5">
-          <div class="card-body flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
-            <div class="flex flex-col gap-0.5">
-              <h3 class="text-sm font-semibold text-base-content">
-                Ada biaya tambahan atau talangan baru di jalan?
-              </h3>
-              <p class="text-xs text-base-content/75">
-                Sesi ini sudah terkunci karena tagihan telah terbit. Buat <strong>Sesi Biaya Tambahan</strong> di grup ini — peserta yang sudah lunas lalu menalangi di jalan otomatis mendapat kredit <strong>Perlu Diganti</strong>, dan yang masih punya tunggakan otomatis terpotong lewat FIFO.
-              </p>
+            <!-- Kelompok Sudah Lunas (Collapsible Disclosure untuk hemat ruang) -->
+            {#if filteredPaidBills.length > 0}
+              <div class="border-t border-base-300/70 bg-base-200/35">
+                {#if billFilter === 'all' && billSearch.trim().length === 0 && openBillsCount > 0}
+                  <button
+                    type="button"
+                    class="w-full px-4 py-3 min-h-11 flex items-center justify-between text-xs font-semibold text-base-content/75 hover:text-base-content"
+                    aria-expanded={shouldExpandPaidBills}
+                    onclick={() => (showPaidBills = !showPaidBills)}
+                  >
+                    <span class="inline-flex items-center gap-2">
+                      <Icon name="check-circle" size={14} class="text-success" />
+                      <span>Sudah Lunas ({filteredPaidBills.length} peserta)</span>
+                    </span>
+                    <Icon
+                      name="chevron-down"
+                      size={14}
+                      class={shouldExpandPaidBills ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                    />
+                  </button>
+                {/if}
+
+                {#if shouldExpandPaidBills}
+                  <div class="divide-y divide-base-300/60" transition:drawerReveal>
+                    {#each filteredPaidBills as b (b.id)}
+                      <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-base-100/70">
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="font-medium text-sm text-base-content/90">{b.display_name}</span>
+                            <span class="badge badge-success badge-soft badge-xs gap-1">
+                              <Icon name="check" size={10} />
+                              Lunas
+                            </span>
+                          </div>
+                          <p class="text-[11px] text-base-content/60 num">
+                            Bagian {formatRupiah(b.share)}
+                            {b.credit_applied > 0 ? ` · Kredit ${formatRupiah(b.credit_applied)}` : ''}
+                            {b.fifo_credit_applied > 0 ? ` · FIFO ${formatRupiah(b.fifo_credit_applied)}` : ''}
+                          </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <span class="text-xs font-semibold text-success num">Rp 0</span>
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-xs min-h-9 gap-1"
+                            onclick={() => copyBillLink(b)}
+                          >
+                            <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={12} />
+                            <span>{copiedBillId === b.id ? 'Disalin' : 'Link'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          </div>
+
+          <!-- Kolom Sekunder (Kanan): Perlu Diganti / Kredit Penalang + Pintasan Biaya di Jalan -->
+          <div class="flex flex-col gap-4">
+            <div class="pt-inset-group overflow-hidden">
+              <div class="p-4 sm:p-5 flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
+                  <h2 class="text-base font-bold text-base-content">Perlu Diganti</h2>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs text-primary gap-1"
+                      aria-expanded={showTalanganGuide}
+                      onclick={() => (showTalanganGuide = !showTalanganGuide)}
+                    >
+                      <Icon name="info" size={12} />
+                      <span>Cara kerja</span>
+                    </button>
+                    <span class="badge badge-success badge-soft badge-sm num">
+                      {data.credit_members.length} orang
+                    </span>
+                  </div>
+                </div>
+                <p class="text-xs text-base-content/65">
+                  Anggota yang menalangi biaya atau punya saldo lebih. Ganti balik dari <strong>Dana di Bendahara</strong>, lalu catat di sini.
+                </p>
+
+                {#if showTalanganGuide}
+                  <div
+                    class="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs text-base-content/85 flex flex-col gap-1.5"
+                    transition:drawerReveal
+                  >
+                    <p class="font-semibold text-primary">Cara memecah &amp; mengganti dana talangan:</p>
+                    <p>
+                      1. <strong>Talangan sebelum tagihan terbit:</strong> otomatis memotong bagian patungan penalang. Kelebihannya muncul di sini sebagai saldo <strong>Perlu Diganti</strong>.
+                    </p>
+                    <p>
+                      2. <strong>Sudah lunas di awal, lalu menalangi di jalan:</strong> klik <strong>+ Buat Sesi Biaya Tambahan</strong> di bawah. Masukkan pos belanja + penalangnya, maka kelebihannya otomatis masuk <strong>Perlu Diganti</strong> (atau memotong sisa tunggakan via FIFO).
+                    </p>
+                    <p>
+                      3. <strong>Saat mengembalikan uang:</strong> transfer/berikan tunai dari setoran peserta lain, lalu klik <strong>Ganti</strong> (bisa dicicil atau sekaligus).
+                    </p>
+                  </div>
+                {/if}
+              </div>
+
+              {#if data.credit_members.length === 0}
+                <div class="px-4 pb-4">
+                  <p class="flex items-center gap-1.5 rounded-xl bg-base-200/70 p-3 text-xs text-base-content/65">
+                    <Icon name="check-circle" size={14} class="text-success shrink-0" />
+                    <span>Tidak ada talangan yang perlu diganti saat ini.</span>
+                  </p>
+                </div>
+              {:else}
+                <div class="divide-y divide-base-300/70 border-t border-base-300/70">
+                  {#each data.credit_members as cm (cm.member_id)}
+                    {@const fronted = memberFrontedInSession(cm.member_id)}
+                    {@const share = memberShareInSession(cm.member_id)}
+                    <div class="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="font-semibold text-sm text-base-content">{cm.display_name}</p>
+                        {#if fronted > 0}
+                          <p class="text-[11px] text-base-content/65 num">
+                            Talangan sesi ini {formatRupiah(fronted)}{share !== null ? ` minus Porsi ${formatRupiah(share)}` : ''}
+                          </p>
+                        {/if}
+                        <p class="text-xs text-success font-bold num mt-0.5">
+                          +{formatRupiah(cm.balance)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-outline btn-success min-h-11 rounded-xl px-4 text-xs font-semibold"
+                        onclick={() => openReimburseModal(cm)}
+                      >
+                        Ganti
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+
+              <div class="border-t border-base-300/70 bg-base-200/45 px-4 py-3 text-xs flex justify-between items-center">
+                <span class="text-base-content/70">Dana di Bendahara saat ini</span>
+                <strong class="num {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
+                  {formatRupiah(data.treasury_balance)}
+                </strong>
+              </div>
             </div>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm shrink-0 gap-1.5"
-              onclick={openFollowupSessionModal}
-            >
-              <Icon name="plus" size={14} />
-              <span>Buat Sesi Biaya Tambahan</span>
-            </button>
+
+            <!-- Pintasan Biaya Tambahan / Talangan di Jalan saat sesi sudah terbit -->
+            <div class="pt-inset-group border-primary/30 bg-primary/5 p-4 flex flex-col gap-3">
+              <div class="flex flex-col gap-1">
+                <h3 class="text-sm font-bold text-base-content">
+                  Ada belanjaan baru di jalan?
+                </h3>
+                <p class="text-xs text-base-content/75">
+                  Sesi ini sudah terkunci karena tagihan telah terbit. Buat <strong>Sesi Biaya Tambahan</strong> di grup ini: peserta yang sudah lunas lalu menalangi di jalan otomatis mendapat kredit <strong>Perlu Diganti</strong>, dan yang masih punya tunggakan otomatis terpotong lewat FIFO.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary min-h-11 rounded-xl w-full gap-1.5"
+                onclick={openFollowupSessionModal}
+              >
+                <Icon name="plus" size={15} />
+                <span>Buat Sesi Biaya Tambahan</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1726,7 +1981,7 @@
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-lg font-bold">
-            {payModalMode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'} — {payModalBill.display_name}
+            {payModalMode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'}: {payModalBill.display_name}
           </h3>
           <p class="mt-1 text-xs text-base-content/70">
             Sisa tagihan saat ini: <strong class="num">{formatRupiah(payModalBill.remaining_due)}</strong>
@@ -1789,11 +2044,11 @@
               <button
                 type="button"
                 class={payMethod === m
-                  ? 'btn btn-sm btn-primary justify-start gap-2'
-                  : 'btn btn-sm btn-outline border-base-300 justify-start gap-2 font-normal'}
+                  ? 'btn btn-primary min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold'
+                  : 'btn btn-outline border-base-300 min-h-11 rounded-xl justify-start gap-2 text-xs font-normal'}
                 onclick={() => (payMethod = m)}
               >
-                <Icon name={payMethod === m ? 'check-circle' : 'wallet'} size={14} />
+                <Icon name={payMethod === m ? 'check-circle' : 'wallet'} size={15} />
                 <span>{PAYMENT_METHOD_LABELS[m]}</span>
               </button>
             {/each}
@@ -1813,12 +2068,12 @@
           />
         </label>
         <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onclick={() => (payModalBill = null)}>
+          <button type="button" class="btn btn-ghost min-h-11 rounded-xl" onclick={() => (payModalBill = null)}>
             Batal
           </button>
           <button
             type="submit"
-            class={payModalMode === 'full' ? 'btn btn-success' : 'btn btn-primary'}
+            class={payModalMode === 'full' ? 'btn btn-success min-h-11 rounded-xl' : 'btn btn-primary min-h-11 rounded-xl'}
             disabled={paySaving}
           >
             {#if paySaving}
@@ -1866,7 +2121,7 @@
   <!-- Modal Catat Penggantian Penalang (PP-PAY-03) -->
   <Modal open={Boolean(reimbMember)} label="Catat penggantian" onClose={() => (reimbMember = null)}>
     {#if reimbMember}
-      <h3 class="text-lg font-bold">Catat Penggantian — {reimbMember.display_name}</h3>
+      <h3 class="text-lg font-bold">Catat Penggantian: {reimbMember.display_name}</h3>
       <p class="mt-1 text-xs text-base-content/70">
         Saldo kredit / talangan tersedia: <strong class="num text-success">{formatRupiah(reimbMember.balance)}</strong>.
         Penggantian tetap dapat dicatat meskipun belum semua anggota melunasi tagihan.
@@ -1974,5 +2229,9 @@
     {/if}
   </Modal>
 
-  <Toast message={toastText} />
+  <Toast
+    message={toastText}
+    undoLabel={undoingPayment ? 'Mengurungkan…' : 'Urungkan'}
+    onUndo={undoPayment && !undoingPayment ? handleUndoLastPayment : null}
+  />
 </section>

@@ -1,0 +1,2148 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prototipe Refactor UI/UX Petepete (Kas Lapangan)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    /* =====================================================================
+       Petepete "Kas Lapangan" Refactored Token System (from DESIGN.md)
+       2 Core Colors (#0B6B53 Court Emerald, #F5F3EE/#FFFFFF/#151C19 Neutral)
+       + 1 Deliberate Accent (#C86A1B Court Terracotta, key moments only)
+       ===================================================================== */
+    :root {
+      --bg-page: #F5F3EE;
+      --bg-sheet: #FFFFFF;
+      --bg-subtle: #EDEAE2;
+      --border: #DDD8CC;
+      --border-strong: #C6BFB0;
+
+      --ink: #151C19;
+      --ink-secondary: #43504A;
+      --ink-muted: #5C6963; /* > 5.4:1 on #FFFFFF and > 4.9:1 on #F5F3EE */
+
+      --emerald: #0B6B53;
+      --emerald-hover: #085542;
+      --emerald-ink: #F6FBF9;
+      --emerald-tint: #E6F2EE;
+
+      --terracotta: #9F4B0C; /* 5.3:1 on #FDF1E7 and 5.9:1 on #FFFFFF */
+      --terracotta-tint: #FDF1E7;
+
+      --success: #146C34; /* >= 6.1:1 on white */
+      --success-tint: #E7F5EC;
+      --info: #0B5E75; /* >= 6.9:1 on white */
+      --info-tint: #E6F4F8;
+      --error: #A61B1B; /* >= 6.8:1 on white */
+      --error-tint: #FCECEC;
+
+      --radius-sheet: 14px;
+      --radius-field: 10px;
+      --radius-pill: 9999px;
+
+      --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --shadow-lift: 0 18px 42px rgba(21, 28, 25, 0.14);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      font-family: var(--font-sans);
+      background: var(--bg-page);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      line-height: 1.5;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: clip;
+    }
+
+    h1, h2, h3, .font-display {
+      font-family: var(--font-display);
+      letter-spacing: -0.025em;
+      margin: 0;
+      text-wrap: balance;
+    }
+
+    p { margin: 0; }
+
+    .num {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* R-39: Unified pointer & disabled affordances */
+    a[href], button:not(:disabled), select:not(:disabled), summary, label[for],
+    input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled) {
+      cursor: pointer;
+    }
+
+    button:disabled, input:disabled, select:disabled {
+      cursor: not-allowed;
+      opacity: 0.52;
+    }
+
+    /* R-32: High-visibility focus ring */
+    :focus-visible {
+      outline: 2.5px solid var(--emerald);
+      outline-offset: 2px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .skip-link:focus {
+      position: fixed;
+      left: 12px;
+      top: 12px;
+      z-index: 100;
+      width: auto;
+      height: auto;
+      clip: auto;
+      background: var(--bg-sheet);
+      color: var(--emerald);
+      border: 2px solid var(--emerald);
+      border-radius: var(--radius-field);
+      padding: 10px 14px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    /* =====================================================================
+       Prototype Review Dock (Honest Prototype Switcher Bar)
+       ===================================================================== */
+    .proto-bar {
+      background: #1C2622;
+      color: #F4F7F5;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      font-size: 13px;
+    }
+    .proto-bar-inner {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .proto-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      color: #A7F3D0;
+      font-size: 12px;
+    }
+    .proto-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .proto-btn {
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: transparent;
+      color: #E5ECE9;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out);
+    }
+    .proto-btn:hover {
+      background: rgba(255,255,255,0.1);
+    }
+    .proto-btn[aria-pressed="true"] {
+      background: #FFFFFF;
+      color: #151C19;
+      border-color: #FFFFFF;
+    }
+    .proto-select {
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.28);
+      background: #273530;
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    /* =====================================================================
+       App Top Shell: Committed Court Emerald Band (Identity Motif #1)
+       ===================================================================== */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--emerald);
+      color: var(--emerald-ink);
+      border-bottom: 1px solid rgba(255,255,255,0.14);
+    }
+    .app-header-inner {
+      max-width: 1060px;
+      margin: 0 auto;
+      min-height: 60px;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 4px 8px 4px 2px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      border-radius: var(--radius-field);
+      text-align: left;
+    }
+    .brand-btn:hover { background: rgba(255,255,255,0.1); }
+    .brand-name {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 19px;
+      letter-spacing: -0.025em;
+    }
+    .nav-pills {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .nav-link {
+      min-height: 44px;
+      padding: 8px 13px;
+      border-radius: var(--radius-field);
+      border: 0;
+      background: transparent;
+      color: rgba(246,251,249,0.88);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: background 140ms var(--ease-out), color 140ms var(--ease-out);
+    }
+    .nav-link:hover {
+      background: rgba(255,255,255,0.12);
+      color: #FFFFFF;
+    }
+    .nav-link[aria-current="page"] {
+      background: rgba(255,255,255,0.18);
+      color: #FFFFFF;
+      box-shadow: inset 0 -2px 0 #FFFFFF;
+    }
+    .mobile-menu-trigger {
+      display: none;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
+      border-radius: var(--radius-field);
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(255,255,255,0.1);
+      color: #FFFFFF;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 13px;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .public-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: rgba(255,255,255,0.16);
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    /* Mobile navigation drawer */
+    .mobile-drawer {
+      display: none;
+      background: #085542;
+      border-top: 1px solid rgba(255,255,255,0.14);
+      padding: 10px 16px 14px;
+    }
+    .mobile-drawer.open { display: block; }
+    .mobile-drawer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 1060px;
+      margin: 0 auto;
+    }
+    .mobile-drawer-list .nav-link {
+      width: 100%;
+      justify-content: flex-start;
+    }
+
+    /* =====================================================================
+       Main Layout & Flattened Ledger Sheet Surface (Anti Nested-Boxes)
+       ===================================================================== */
+    main {
+      width: 100%;
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 24px 16px 64px;
+      flex: 1;
+    }
+
+    .sheet {
+      background: var(--bg-sheet);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sheet);
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .sheet-section {
+      padding: 20px 24px;
+    }
+    .sheet-section + .sheet-section {
+      border-top: 1px solid var(--border);
+    }
+
+    /* Breadcrumb / Top Context Strip */
+    .context-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .crumb-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 6px 10px 6px 4px;
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: var(--radius-field);
+    }
+    .crumb-btn:hover { color: var(--emerald); background: rgba(11,107,83,0.06); }
+
+    /* =====================================================================
+       Buttons (Strict >= 44px Touch Targets on Primary/Interactive Actions)
+       ===================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 16px;
+      border-radius: var(--radius-field);
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out),
+                  color 140ms var(--ease-out), transform 120ms var(--ease-out);
+    }
+    .btn:not(:disabled):active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--emerald);
+      color: var(--emerald-ink);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--emerald-hover); }
+
+    .btn-accent {
+      background: var(--terracotta);
+      color: #FFFFFF;
+    }
+    .btn-accent:hover:not(:disabled) { background: #9B4B0D; }
+
+    .btn-outline {
+      background: var(--bg-sheet);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn-outline:hover:not(:disabled) {
+      border-color: var(--emerald);
+      color: var(--emerald);
+      background: var(--emerald-tint);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink-secondary);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      color: var(--ink);
+    }
+
+    .btn-danger-ghost {
+      background: transparent;
+      color: var(--error);
+    }
+    .btn-danger-ghost:hover:not(:disabled) {
+      background: var(--error-tint);
+    }
+
+    .btn-compact {
+      min-height: 44px;
+      padding: 0 13px;
+      font-size: 13.5px;
+    }
+
+    /* Status tags: icon/shape + text (never dot without state, never color alone) */
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .status-paid { background: var(--success-tint); color: var(--success); }
+    .status-partial { background: var(--info-tint); color: var(--info); }
+    .status-unpaid { background: var(--terracotta-tint); color: var(--terracotta); }
+    .status-draft { background: var(--bg-subtle); color: var(--ink-secondary); }
+
+    /* =====================================================================
+       Identity Motif #2: Split Ledger Bar + 3-Account Cash Ribbon
+       ===================================================================== */
+    .session-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .session-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .session-title {
+      font-size: clamp(1.45rem, 2.5vw, 1.9rem);
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .session-meta {
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      align-items: center;
+    }
+
+    .cash-ribbon {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: #FAF8F4;
+    }
+    .cash-cell {
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .cash-cell + .cash-cell {
+      border-left: 1px solid var(--border);
+    }
+    .cash-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+    .cash-value {
+      font-family: var(--font-display);
+      font-size: clamp(16.5px, 4.2vw, 22px);
+      font-weight: 800;
+      line-height: 1.15;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .cash-value.is-emerald { color: var(--emerald); }
+    .cash-value.is-success { color: var(--success); }
+    .cash-value.is-accent { color: var(--terracotta); }
+    .cash-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .ledger-progress-wrap {
+      padding: 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ledger-progress-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .progress-track {
+      height: 10px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-subtle);
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+    }
+    .progress-seg-paid { background: var(--success); transition: width 260ms var(--ease-out); }
+    .progress-seg-partial { background: var(--info); transition: width 260ms var(--ease-out); }
+    .progress-seg-unpaid { background: #E3BD99; transition: width 260ms var(--ease-out); }
+
+    /* Budget Inline Strip */
+    .budget-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 24px;
+      background: #FBF9F5;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .budget-edit-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+
+    /* =====================================================================
+       Asymmetric Decision Workspace (Main Action Column + Talangan Rail)
+       ===================================================================== */
+    .workspace-grid {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .workspace-grid > * {
+      min-width: 0;
+    }
+
+    /* Flattened Ledger Table Rows (NO nested card boxes!) */
+    .list-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .filter-group {
+      display: inline-flex;
+      background: var(--bg-page);
+      padding: 3px;
+      border-radius: var(--radius-field);
+      border: 1px solid var(--border);
+    }
+    .filter-tab {
+      min-height: 38px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .filter-tab[aria-pressed="true"] {
+      background: var(--bg-sheet);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(21,28,25,0.08);
+    }
+
+    .search-input, .field-input, .field-select {
+      min-height: 44px;
+      padding: 0 13px;
+      border-radius: var(--radius-field);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-sheet);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14px;
+    }
+    .search-input:focus, .field-input:focus, .field-select:focus {
+      border-color: var(--emerald);
+    }
+
+    .ledger-row {
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 16px;
+      transition: background 120ms var(--ease-out);
+    }
+    .ledger-row + .ledger-row {
+      border-top: 1px solid var(--border);
+    }
+    .ledger-row:hover {
+      background: #FAF9F6;
+    }
+    .ledger-row-main {
+      min-width: 0;
+      flex: 1 1 200px;
+    }
+    .ledger-name {
+      font-weight: 700;
+      font-size: 15.5px;
+      color: var(--ink);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .ledger-sub {
+      margin-top: 3px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+    .ledger-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .ledger-amount {
+      text-align: right;
+      min-width: 108px;
+    }
+    .ledger-amount-num {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 17px;
+      color: var(--ink);
+    }
+    .ledger-amount-label {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+
+    /* Collapsible Paid Section */
+    .paid-toggle {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 20px;
+      border: 0;
+      border-top: 1px solid var(--border);
+      background: #FAF8F4;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+    }
+    .paid-toggle:hover { background: var(--bg-subtle); color: var(--ink); }
+
+    /* Right Rail: Talangan & Road Expense Callout */
+    .rail-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .road-expense-banner {
+      background: var(--emerald-tint);
+      border: 1px solid rgba(11,107,83,0.28);
+      border-radius: var(--radius-sheet);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Draft Cost Form */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-group.span-2 { grid-column: span 2; }
+    .field-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .field-hint {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .cat-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .cat-chip {
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-sheet);
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .cat-chip[aria-pressed="true"] {
+      background: var(--emerald);
+      color: #FFFFFF;
+      border-color: var(--emerald);
+    }
+
+    /* Public Mobile Bill Preview Shell */
+    .public-bill-shell {
+      max-width: 460px;
+      margin: 0 auto;
+    }
+    .account-copy-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: var(--radius-field);
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+    }
+
+    /* States: Empty / Loading / Error (R-27) */
+    .state-panel {
+      padding: 40px 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .skeleton-block {
+      border-radius: 8px;
+      background: linear-gradient(90deg, #E8E4DB 25%, #F2EFE8 50%, #E8E4DB 75%);
+      background-size: 200% 100%;
+    }
+
+    /* =====================================================================
+       Modal Dialog (Single Elevated Layer with Shadow, Escape + Focus Trap)
+       ===================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(21, 28, 25, 0.48);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-dialog {
+      width: 100%;
+      max-width: 460px;
+      background: var(--bg-sheet);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sheet);
+      box-shadow: var(--shadow-lift);
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .method-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .method-opt {
+      min-height: 46px;
+      padding: 0 12px;
+      border-radius: var(--radius-field);
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-sheet);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+    }
+    .method-opt[aria-pressed="true"] {
+      border-color: var(--emerald);
+      background: var(--emerald-tint);
+      color: var(--emerald);
+      font-weight: 700;
+    }
+
+    /* Live Feedback Banner */
+    .toast-region {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      z-index: 80;
+      pointer-events: none;
+    }
+    .toast-pill {
+      background: #151C19;
+      color: #FFFFFF;
+      padding: 11px 18px;
+      border-radius: var(--radius-pill);
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(21,28,25,0.22);
+      display: none;
+    }
+    .toast-pill.show { display: inline-flex; align-items: center; gap: 8px; }
+
+    /* Footer */
+    .app-footer {
+      border-top: 1px solid var(--border);
+      background: var(--bg-sheet);
+      padding: 18px 16px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+    .app-footer-inner {
+      max-width: 1060px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* =====================================================================
+       Mobile Breakpoints (R-03: Zero horizontal overflow, >= 44px targets)
+       ===================================================================== */
+    @media (max-width: 860px) {
+      .workspace-grid {
+        grid-template-columns: 1fr;
+      }
+      .cash-ribbon {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .cash-cell:nth-child(3) {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
+      .cash-cell:nth-child(4) {
+        border-top: 1px solid var(--border);
+      }
+    }
+
+    @media (max-width: 680px) {
+      .nav-pills { display: none; }
+      .mobile-menu-trigger { display: inline-flex; }
+      main { padding: 16px 12px 48px; }
+      .sheet-section { padding: 16px; }
+      .cash-cell { padding: 12px 14px; }
+      .ledger-progress-wrap, .budget-strip { padding-left: 16px; padding-right: 16px; }
+      .list-toolbar, .ledger-row { padding-left: 16px; padding-right: 16px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .field-group.span-2 { grid-column: span 1; }
+      .ledger-right { width: 100%; justify-content: space-between; }
+      .ledger-amount { text-align: left; }
+      .search-input { width: 100% !important; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main-content" class="sr-only skip-link">Lewati ke konten utama</a>
+
+  <!-- Honest Prototype Switcher Bar -->
+  <div class="proto-bar" role="region" aria-label="Kontrol prototipe">
+    <div class="proto-bar-inner">
+      <div class="proto-tag">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="16" height="16" rx="4" stroke="#A7F3D0" stroke-width="1.8" />
+          <path d="M10 5v10M10 10l4.5-2.6" stroke="#A7F3D0" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <span>PROTOTIPE REFACTOR UI/UX PETEPETE (DATA SIMULASI)</span>
+      </div>
+      <div class="proto-controls">
+        <label for="ui-state-select" class="sr-only">Pilih kondisi UI</label>
+        <select id="ui-state-select" class="proto-select" aria-label="Simulasi state UI">
+          <option value="ready">State: Data Aktif</option>
+          <option value="empty">State: Kosong</option>
+          <option value="loading">State: Memuat</option>
+          <option value="error">State: Error Jaringan</option>
+        </select>
+        <button type="button" class="proto-btn" id="reset-demo-btn">Reset Simulasi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Committed Court Emerald Top Shell -->
+  <header class="app-header">
+    <div class="app-header-inner">
+      <button type="button" class="brand-btn" data-screen="session-billed" aria-label="Petepete beranda sesi">
+        <svg width="32" height="32" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="#FFFFFF" />
+          <circle cx="20" cy="20" r="10.5" stroke="#0B6B53" stroke-width="2.5" />
+          <path d="M20 9.5V30.5" stroke="#0B6B53" stroke-width="2.5" stroke-linecap="round" />
+          <path d="M20 20L29 14.8" stroke="#0B6B53" stroke-width="2.3" stroke-linecap="round" />
+          <circle cx="25.5" cy="24.5" r="3" fill="#B85A12" />
+        </svg>
+        <span class="brand-name">Petepete</span>
+      </button>
+
+      <nav class="nav-pills" aria-label="Navigasi layar prototipe">
+        <button type="button" class="nav-link" data-screen="session-billed" aria-current="page">Sesi Ditagih</button>
+        <button type="button" class="nav-link" data-screen="session-draft">Sesi Draf (Input Biaya)</button>
+        <button type="button" class="nav-link" data-screen="group-ledger">Grup &amp; Buku Kas</button>
+        <button type="button" class="nav-link" data-screen="public-bill">Tautan Publik (/bill)</button>
+      </nav>
+
+      <button
+        type="button"
+        class="mobile-menu-trigger"
+        id="mobile-menu-btn"
+        aria-expanded="false"
+        aria-controls="mobile-drawer"
+      >
+        <span>Menu</span>
+      </button>
+    </div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <nav class="mobile-drawer-list" aria-label="Navigasi seluler">
+        <button type="button" class="nav-link" data-screen="session-billed" aria-current="page">Sesi Ditagih</button>
+        <button type="button" class="nav-link" data-screen="session-draft">Sesi Draf (Input Biaya)</button>
+        <button type="button" class="nav-link" data-screen="group-ledger">Grup &amp; Buku Kas</button>
+        <button type="button" class="nav-link" data-screen="public-bill">Tautan Publik (/bill)</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1"></main>
+
+  <footer class="app-footer">
+    <div class="app-footer-inner">
+      <span>Petepete · Kas Lapangan · Domain produksi: <strong>petepete.zaycho.id</strong></span>
+      <span>Prototipe interaktif untuk tinjauan sebelum migrasi ke komponen Svelte.</span>
+    </div>
+  </footer>
+
+  <!-- Modal Pembayaran: Lunas / Cicilan dengan Pilihan Metode Cepat -->
+  <div class="modal-backdrop" id="pay-modal" role="dialog" aria-modal="true" aria-labelledby="pay-modal-title">
+    <div class="modal-dialog">
+      <div>
+        <h2 id="pay-modal-title" style="font-size: 20px;">Tandai Lunas</h2>
+        <p id="pay-modal-sub" style="margin-top: 4px; font-size: 13px; color: var(--ink-muted);"></p>
+      </div>
+
+      <form id="pay-form" style="display: flex; flex-direction: column; gap: 14px;">
+        <div id="pay-full-box" style="padding: 12px 14px; border-radius: 10px; background: var(--success-tint); display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+          <div>
+            <div style="font-size: 12px; color: var(--success); font-weight: 700;">Pelunasan Penuh</div>
+            <div id="pay-full-amount" class="num font-display" style="font-size: 22px; font-weight: 800; color: var(--success);"></div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-compact" id="switch-to-partial-btn">Ubah jadi cicilan</button>
+        </div>
+
+        <div id="pay-partial-box" class="field-group" style="display: none;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <label for="pay-amount-input" class="field-label">Nominal Cicilan (Rp)</label>
+            <button type="button" class="btn btn-ghost" id="switch-to-full-btn" style="min-height: 36px; padding: 0 8px; font-size: 12.5px; color: var(--success);">Lunasi penuh</button>
+          </div>
+          <input id="pay-amount-input" type="number" inputmode="numeric" min="1" step="1" class="field-input num" required />
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Metode Pembayaran</span>
+          <div class="method-grid" role="group" aria-label="Pilih metode pembayaran">
+            <button type="button" class="method-opt" data-method="bank_transfer" aria-pressed="true">Transfer Bank</button>
+            <button type="button" class="method-opt" data-method="ewallet_qris" aria-pressed="false">E-Wallet / QRIS</button>
+            <button type="button" class="method-opt" data-method="cash" aria-pressed="false">Tunai</button>
+            <button type="button" class="method-opt" data-method="other" aria-pressed="false">Lainnya</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="pay-notes-input" class="field-label">Catatan (opsional)</label>
+          <input id="pay-notes-input" type="text" class="field-input" placeholder="Contoh: Transfer BCA atau tunai di lokasi" maxlength="120" />
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+          <button type="button" class="btn btn-ghost" data-close-modal="pay-modal">Batal</button>
+          <button type="submit" class="btn btn-primary" id="pay-submit-btn">Konfirmasi Lunas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Penggantian Penalang -->
+  <div class="modal-backdrop" id="reimb-modal" role="dialog" aria-modal="true" aria-labelledby="reimb-modal-title">
+    <div class="modal-dialog">
+      <div>
+        <h2 id="reimb-modal-title" style="font-size: 20px;">Catat Penggantian Penalang</h2>
+        <p id="reimb-modal-sub" style="margin-top: 4px; font-size: 13px; color: var(--ink-muted);"></p>
+      </div>
+      <form id="reimb-form" style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="field-group">
+          <label for="reimb-amount-input" class="field-label">Nominal Penggantian (Rp)</label>
+          <input id="reimb-amount-input" type="number" inputmode="numeric" min="1" step="1" class="field-input num" required />
+          <span class="field-hint">Boleh dicatat bertahap atau langsung penuh dari Dana di Bendahara.</span>
+        </div>
+        <div class="field-group">
+          <label for="reimb-notes-input" class="field-label">Catatan (opsional)</label>
+          <input id="reimb-notes-input" type="text" class="field-input" placeholder="Contoh: Transfer balik DP vila" maxlength="120" />
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-ghost" data-close-modal="reimb-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Penggantian</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Buat Sesi Biaya Tambahan / Talangan di Jalan -->
+  <div class="modal-backdrop" id="road-modal" role="dialog" aria-modal="true" aria-labelledby="road-modal-title">
+    <div class="modal-dialog">
+      <div>
+        <h2 id="road-modal-title" style="font-size: 20px;">Buat Sesi Biaya Tambahan</h2>
+        <p style="margin-top: 4px; font-size: 13px; color: var(--ink-muted);">
+          Catat belanjaan atau talangan di jalan tanpa mengubah kwitansi peserta yang sudah lunas. Kelebihan talangan otomatis masuk Perlu Diganti atau memotong tunggakan sesi ini lewat FIFO.
+        </p>
+      </div>
+      <form id="road-form" style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="field-group">
+          <label for="road-title-input" class="field-label">Judul Sesi Tambahan</label>
+          <input id="road-title-input" type="text" class="field-input" value="Biaya di Jalan: Outing Vila" maxlength="80" required />
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-ghost" data-close-modal="road-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Buat &amp; Input Biaya</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-region" aria-live="polite" aria-atomic="true">
+    <div id="toast" class="toast-pill"></div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const METHOD_LABELS = {
+        bank_transfer: 'Transfer Bank',
+        ewallet_qris: 'E-Wallet / QRIS',
+        cash: 'Tunai',
+        other: 'Lainnya',
+      };
+
+      const rp = (n) => {
+        const sign = n < 0 ? '-' : '';
+        return `${sign}Rp ${Math.abs(Math.round(n)).toLocaleString('id-ID')}`;
+      };
+
+      function initialState() {
+        return {
+          screen: 'session-billed',
+          uiState: 'ready', // ready | empty | loading | error
+          billFilter: 'all', // all | unpaid | paid
+          billQuery: '',
+          showPaidList: false,
+          editingBudget: false,
+          showTalanganGuide: false,
+          ledgerFilter: 'all', // all | payment | credit | kas
+          showH1Drawer: false,
+          session: {
+            title: 'Outing Vila (Contoh Simulasi)',
+            dateRange: '12 Des 2026 - 13 Des 2026',
+            roundingUnit: 1000,
+            targetBudget: 3700000,
+            totalCost: 3449500,
+            kasBalance: 2500,
+            treasuryBalance: 2000000,
+          },
+          bills: [
+            { id: 'b1', name: 'Peserta A (Keluarga)', share: 449500, amountDue: 449500, paid: 0, status: 'unpaid', method: null, note: '' },
+            { id: 'b2', name: 'Peserta B', share: 250000, amountDue: 250000, paid: 0, status: 'unpaid', method: null, note: '' },
+            { id: 'b3', name: 'Peserta C (Keluarga)', share: 500000, amountDue: 500000, paid: 150000, status: 'partial', method: 'ewallet_qris', note: 'DP tahap 1' },
+            { id: 'b4', name: 'Peserta D', share: 250000, amountDue: 250000, paid: 250000, status: 'paid', method: 'bank_transfer', note: 'Lunas awal' },
+            { id: 'b5', name: 'Peserta E (Keluarga)', share: 500000, amountDue: 500000, paid: 500000, status: 'paid', method: 'cash', note: 'Tunai di titik kumpul' },
+            { id: 'b6', name: 'Peserta F (Keluarga)', share: 500000, amountDue: 500000, paid: 500000, status: 'paid', method: 'bank_transfer', note: 'Transfer BCA' },
+          ],
+          credits: [
+            { id: 'c1', name: 'Penalang Vila (Anggota G)', fronted: 2400000, share: 500000, balance: 1900000 },
+            { id: 'c2', name: 'Penalang Konsumsi (Anggota H)', fronted: 639500, share: 500000, balance: 139500 },
+          ],
+          draftTitle: 'Biaya di Jalan: Outing Vila',
+          draftCategory: 'Konsumsi',
+          draftScope: 'all',
+          draftCosts: [
+            { id: 'dc1', category: 'Konsumsi', label: 'Belanja Minimarket & Es', amount: 139500, payer: 'Peserta D (Sudah Lunas)', scope: 'all' },
+            { id: 'dc2', category: 'Transport', label: 'Parkir & Tol', amount: 65000, payer: 'Peserta A', scope: 'all' },
+          ],
+          draftMembers: ['Peserta A', 'Peserta B', 'Peserta C', 'Peserta D', 'Peserta E', 'Peserta F'],
+          ledgerEntries: [
+            { id: 'l1', kind: 'payment', date: '15 Des, 14:20', summary: 'Peserta F bayar Rp 500.000 (Transfer Bank)', account: 'Bendahara +Rp 500.000' },
+            { id: 'l2', kind: 'payment', date: '15 Des, 13:55', summary: 'Peserta E bayar Rp 500.000 (Tunai)', account: 'Bendahara +Rp 500.000' },
+            { id: 'l3', kind: 'credit', date: '14 Des, 20:10', summary: 'Penerbitan tagihan: kredit Penalang Vila tercatat', account: 'Penalang +Rp 1.900.000' },
+            { id: 'l4', kind: 'kas', date: '14 Des, 20:10', summary: 'Surplus pembulatan sesi masuk Kas Grup', account: 'Kas Grup +Rp 2.500' },
+          ],
+          copiedKey: null,
+        };
+      }
+
+      let state = initialState();
+      let activeModalTrigger = null;
+      let payModalBillId = null;
+      let payModalMode = 'full';
+      let payModalMethod = 'bank_transfer';
+      let reimbCreditId = null;
+      let toastTimer = null;
+
+      const mainEl = document.getElementById('main-content');
+      const toastEl = document.getElementById('toast');
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function setActiveNav() {
+        document.querySelectorAll('.nav-link[data-screen]').forEach((btn) => {
+          const isCur = btn.getAttribute('data-screen') === state.screen;
+          if (isCur) btn.setAttribute('aria-current', 'page');
+          else btn.removeAttribute('aria-current');
+        });
+      }
+
+      function closeMobileDrawer() {
+        const drawer = document.getElementById('mobile-drawer');
+        const trigger = document.getElementById('mobile-menu-btn');
+        drawer.classList.remove('open');
+        trigger.setAttribute('aria-expanded', 'false');
+      }
+
+      function openModal(id, triggerEl) {
+        activeModalTrigger = triggerEl || document.activeElement;
+        const modal = document.getElementById(id);
+        modal.classList.add('open');
+        const firstFocusable = modal.querySelector('input, button:not([data-close-modal])');
+        if (firstFocusable) firstFocusable.focus();
+      }
+
+      function closeModal(id) {
+        const modal = document.getElementById(id);
+        if (!modal) return;
+        modal.classList.remove('open');
+        if (activeModalTrigger && typeof activeModalTrigger.focus === 'function') {
+          activeModalTrigger.focus();
+        }
+        activeModalTrigger = null;
+      }
+
+      /* ---------------- Render: Non-Ideal UI States (R-27) ---------------- */
+      function renderSystemState() {
+        if (state.uiState === 'loading') {
+          return `
+            <div class="sheet sheet-section" aria-busy="true" aria-label="Memuat data ruang kerja">
+              <div style="display:flex; flex-direction:column; gap:14px;">
+                <p style="font-size:13.5px; color:var(--ink-muted); font-weight:600;">Memuat data sesi dan buku kas grup...</p>
+                <div class="skeleton-block" style="height:28px; width:48%;"></div>
+                <div class="skeleton-block" style="height:76px; width:100%;"></div>
+                <div class="skeleton-block" style="height:56px; width:100%;"></div>
+                <div class="skeleton-block" style="height:56px; width:92%;"></div>
+              </div>
+            </div>
+          `;
+        }
+        if (state.uiState === 'empty') {
+          return `
+            <div class="sheet state-panel">
+              <h1 style="font-size:22px;">Belum ada tagihan pada sesi ini</h1>
+              <p style="max-width:46ch; font-size:14.5px; color:var(--ink-muted);">
+                Catat minimal satu pos biaya pada mode Draf agar Petepete dapat menghitung bagian tiap peserta secara otomatis.
+              </p>
+              <button type="button" class="btn btn-primary" data-action="go-draft">Input Pos Biaya Pertama</button>
+            </div>
+          `;
+        }
+        if (state.uiState === 'error') {
+          return `
+            <div class="sheet state-panel" role="alert">
+              <h1 style="font-size:22px; color:var(--error);">Gagal memuat data dari server</h1>
+              <p style="max-width:46ch; font-size:14.5px; color:var(--ink-muted);">
+                Koneksi terputus saat mengambil saldo buku kas terbaru. Data lokal Anda aman dan tidak berubah.
+              </p>
+              <button type="button" class="btn btn-primary" data-action="retry-load">Muat Ulang Data</button>
+            </div>
+          `;
+        }
+        return null;
+      }
+
+      /* ---------------- Screen 1: Refactored Session Workspace (Billed) ---------------- */
+      function renderSessionBilled() {
+        const paidBills = state.bills.filter((b) => b.status === 'paid');
+        const openBills = state.bills.filter((b) => b.status !== 'paid');
+        const totalOpenDue = openBills.reduce((s, b) => s + Math.max(0, b.amountDue - b.paid), 0);
+        const totalToReimburse = state.credits.reduce((s, c) => s + c.balance, 0);
+
+        const totalBills = state.bills.length || 1;
+        const paidPct = Math.round((paidBills.length / totalBills) * 100);
+        const partialCount = state.bills.filter((b) => b.status === 'partial').length;
+        const partialPct = Math.round((partialCount / totalBills) * 100);
+        const unpaidPct = Math.max(0, 100 - paidPct - partialPct);
+
+        const q = state.billQuery.trim().toLowerCase();
+        const matchesQuery = (b) => !q || b.name.toLowerCase().includes(q) || (b.note && b.note.toLowerCase().includes(q));
+
+        const visibleOpen = (state.billFilter === 'paid' ? [] : openBills).filter(matchesQuery);
+        const visiblePaid = (state.billFilter === 'unpaid' ? [] : paidBills).filter(matchesQuery);
+        const shouldExpandPaid = state.billFilter === 'paid' || state.showPaidList || q.length > 0;
+
+        const budget = state.session.targetBudget;
+        const budgetRem = budget ? budget - state.session.totalCost : 0;
+        const budgetPct = budget ? Math.min(100, Math.round((state.session.totalCost / budget) * 100)) : 0;
+        const isSettled = openBills.length === 0;
+
+        return `
+          <div class="context-strip">
+            <button type="button" class="crumb-btn" data-screen="group-ledger">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M12.5 5L7.5 10l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Kembali ke Grup &amp; Buku Kas</span>
+            </button>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <button type="button" class="btn btn-outline btn-compact" data-action="copy-wa-summary">Salin Rekap WA</button>
+              <button type="button" class="btn btn-outline btn-compact" data-screen="public-bill">Lihat Tampilan Peserta</button>
+            </div>
+          </div>
+
+          <!-- Flattened Primary Ledger Header Sheet (Single Border Layer) -->
+          <section class="sheet" aria-labelledby="session-heading">
+            <div class="sheet-section">
+              <div class="session-head">
+                <div>
+                  <div class="session-title-row">
+                    <h1 id="session-heading" class="session-title">${escapeHtml(state.session.title)}</h1>
+                    <span class="status-tag ${isSettled ? 'status-paid' : 'status-unpaid'}">
+                      ${isSettled ? 'Selesai (100% Lunas)' : `Ditagih (${openBills.length} belum lunas)`}
+                    </span>
+                  </div>
+                  <div class="session-meta">
+                    <span>${escapeHtml(state.session.dateRange)}</span>
+                    <span>Pembulatan <strong class="num">${rp(state.session.roundingUnit)}</strong></span>
+                    <span>Total Biaya <strong class="num">${rp(state.session.totalCost)}</strong></span>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-primary" data-action="open-road-modal">
+                  + Biaya di Jalan
+                </button>
+              </div>
+            </div>
+
+            <!-- 3-Account Live Cash Ribbon (No Separate Stat Cards) -->
+            <div class="cash-ribbon" aria-label="Ringkasan 3 akun buku kas">
+              <div class="cash-cell">
+                <span class="cash-label">Sisa Tagihan Terbuka</span>
+                <span class="cash-value num ${totalOpenDue > 0 ? 'is-accent' : 'is-success'}">${rp(totalOpenDue)}</span>
+                <span class="cash-sub">${openBills.length} peserta belum lunas</span>
+              </div>
+              <div class="cash-cell">
+                <span class="cash-label">Dana di Bendahara</span>
+                <span class="cash-value num is-emerald">${rp(state.session.treasuryBalance)}</span>
+                <span class="cash-sub">Uang setoran yang dipegang</span>
+              </div>
+              <div class="cash-cell">
+                <span class="cash-label">Perlu Diganti (Talangan)</span>
+                <span class="cash-value num">${rp(totalToReimburse)}</span>
+                <span class="cash-sub">${state.credits.length} penalang menunggu</span>
+              </div>
+              <div class="cash-cell">
+                <span class="cash-label">Kas Grup</span>
+                <span class="cash-value num is-success">${rp(state.session.kasBalance)}</span>
+                <span class="cash-sub">Surplus pembulatan aktif</span>
+              </div>
+            </div>
+
+            <!-- Signature Split Ledger Proportion Bar -->
+            <div class="ledger-progress-wrap">
+              <div class="ledger-progress-top">
+                <span style="font-weight:700;">Progres Pelunasan Sesi</span>
+                <span class="num" style="color:var(--ink-secondary);">
+                  <strong style="color:var(--success);">${paidBills.length} Lunas</strong> ·
+                  <strong style="color:var(--info);">${partialCount} Cicilan</strong> ·
+                  <strong style="color:var(--terracotta);">${openBills.length - partialCount} Menunggu</strong>
+                </span>
+              </div>
+              <div class="progress-track" role="img" aria-label="Progres pelunasan ${paidPct} persen lunas">
+                <div class="progress-seg-paid" style="width:${paidPct}%"></div>
+                <div class="progress-seg-partial" style="width:${partialPct}%"></div>
+                <div class="progress-seg-unpaid" style="width:${unpaidPct}%"></div>
+              </div>
+            </div>
+
+            <!-- Inline Editable Target Budget Strip -->
+            <div class="budget-strip">
+              ${state.editingBudget ? `
+                <form id="budget-edit-form" class="budget-edit-form">
+                  <label for="budget-input" style="font-weight:700;">Target Budget (Rp):</label>
+                  <input id="budget-input" type="number" inputmode="numeric" min="0" step="1" class="field-input num" value="${budget || ''}" placeholder="Kosongkan untuk hapus" style="width:180px;" />
+                  <button type="submit" class="btn btn-primary btn-compact">Simpan</button>
+                  <button type="button" class="btn btn-ghost btn-compact" data-action="cancel-budget">Batal</button>
+                </form>
+              ` : budget > 0 ? `
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+                  <span>Target Budget: <strong class="num">${rp(budget)}</strong></span>
+                  <span style="color:var(--ink-muted);">Terpakai <strong class="num">${budgetPct}%</strong> (Sisa <strong class="num" style="color:${budgetRem < 0 ? 'var(--error)' : 'var(--success)'};">${rp(budgetRem)}</strong>)</span>
+                </div>
+                <button type="button" class="btn btn-ghost btn-compact" data-action="edit-budget" style="color:var(--emerald);">Ubah Target</button>
+              ` : `
+                <span style="color:var(--ink-muted);">Belum ada Target Budget untuk sesi ini.</span>
+                <button type="button" class="btn btn-ghost btn-compact" data-action="edit-budget" style="color:var(--emerald);">+ Atur Target Budget</button>
+              `}
+            </div>
+          </section>
+
+          <!-- Asymmetric Decision Grid: Actionable Bills (Left) + Talangan Rail (Right) -->
+          <div class="workspace-grid">
+            <!-- Left Column: Tagihan Patungan (Decision First) -->
+            <section class="sheet" aria-labelledby="bills-heading">
+              <div class="list-toolbar">
+                <div>
+                  <h2 id="bills-heading" style="font-size:18px;">Tagihan Patungan</h2>
+                  <p style="font-size:12.5px; color:var(--ink-muted);">Tandai lunas (dengan pilihan metode) atau catat cicilan.</p>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                  <div class="filter-group" role="group" aria-label="Filter status tagihan">
+                    <button type="button" class="filter-tab" data-bill-filter="all" aria-pressed="${state.billFilter === 'all'}">Semua</button>
+                    <button type="button" class="filter-tab" data-bill-filter="unpaid" aria-pressed="${state.billFilter === 'unpaid'}">Belum (${openBills.length})</button>
+                    <button type="button" class="filter-tab" data-bill-filter="paid" aria-pressed="${state.billFilter === 'paid'}">Lunas (${paidBills.length})</button>
+                  </div>
+                  <label for="bill-search" class="sr-only">Cari peserta</label>
+                  <input id="bill-search" type="search" class="search-input" value="${escapeHtml(state.billQuery)}" placeholder="Cari nama..." style="width:160px;" />
+                </div>
+              </div>
+
+              ${visibleOpen.length === 0 && visiblePaid.length === 0 ? `
+                <div class="state-panel">
+                  <p style="font-weight:700;">Tidak ada peserta yang cocok dengan filter ini.</p>
+                  <button type="button" class="btn btn-outline btn-compact" data-action="clear-bill-filter">Tampilkan Semua</button>
+                </div>
+              ` : ''}
+
+              ${visibleOpen.length > 0 ? `
+                <div>
+                  ${visibleOpen.map((b) => {
+                    const rem = Math.max(0, b.amountDue - b.paid);
+                    return `
+                      <div class="ledger-row">
+                        <div class="ledger-row-main">
+                          <div class="ledger-name">
+                            <span>${escapeHtml(b.name)}</span>
+                            <span class="status-tag ${b.status === 'partial' ? 'status-partial' : 'status-unpaid'}">
+                              ${b.status === 'partial' ? 'Cicilan' : 'Menunggu'}
+                            </span>
+                          </div>
+                          <p class="ledger-sub num">
+                            Porsi ${rp(b.share)}${b.paid > 0 ? ` · Sudah masuk ${rp(b.paid)} (${METHOD_LABELS[b.method] || 'Manual'})` : ''}
+                          </p>
+                        </div>
+                        <div class="ledger-right">
+                          <div class="ledger-amount">
+                            <div class="ledger-amount-label">Sisa Tagihan</div>
+                            <div class="ledger-amount-num num">${rp(rem)}</div>
+                          </div>
+                          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-primary btn-compact" data-pay-full="${b.id}">Tandai Lunas</button>
+                            <button type="button" class="btn btn-outline btn-compact" data-pay-partial="${b.id}">Cicil</button>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : state.billFilter !== 'paid' && openBills.length === 0 ? `
+                <div class="sheet-section" style="background:var(--success-tint); color:var(--success); font-weight:700; font-size:14px;">
+                  Seluruh tagihan pada sesi ini sudah lunas 100%.
+                </div>
+              ` : ''}
+
+              ${visiblePaid.length > 0 ? `
+                <button type="button" class="paid-toggle" data-action="toggle-paid-list" aria-expanded="${shouldExpandPaid}">
+                  <span>Sudah Lunas (${visiblePaid.length} peserta)</span>
+                  <span>${shouldExpandPaid ? 'Sembunyikan' : 'Lihat daftar'}</span>
+                </button>
+                ${shouldExpandPaid ? `
+                  <div>
+                    ${visiblePaid.map((b) => `
+                      <div class="ledger-row" style="background:#FCFBF9;">
+                        <div class="ledger-row-main">
+                          <div class="ledger-name">
+                            <span>${escapeHtml(b.name)}</span>
+                            <span class="status-tag status-paid">Lunas</span>
+                          </div>
+                          <p class="ledger-sub">
+                            ${METHOD_LABELS[b.method] || 'Transfer Bank'}${b.note ? ` · ${escapeHtml(b.note)}` : ''}
+                          </p>
+                        </div>
+                        <div class="ledger-amount">
+                          <div class="ledger-amount-label">Terbayar</div>
+                          <div class="ledger-amount-num num" style="color:var(--success);">${rp(b.paid)}</div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              ` : ''}
+            </section>
+
+            <!-- Right Rail: Perlu Diganti (Talangan) + Road Expense Guide -->
+            <aside class="rail-stack" aria-label="Dana talangan dan biaya tambahan">
+              <section class="sheet" aria-labelledby="talangan-heading">
+                <div class="sheet-section" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                  <div>
+                    <h2 id="talangan-heading" style="font-size:17px;">Perlu Diganti (Penalang)</h2>
+                    <p style="font-size:12.5px; color:var(--ink-muted); margin-top:2px;">Ambil dari Dana di Bendahara saat mengembalikan.</p>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-compact" data-action="toggle-talangan-guide" aria-expanded="${state.showTalanganGuide}" style="color:var(--emerald);">
+                    ${state.showTalanganGuide ? 'Tutup' : 'Cara pecah'}
+                  </button>
+                </div>
+
+                ${state.showTalanganGuide ? `
+                  <div class="sheet-section" style="background:#FAF8F4; font-size:13px; color:var(--ink-secondary); display:flex; flex-direction:column; gap:8px;">
+                    <p><strong>1. Talangan awal:</strong> porsi penalang langsung dipotong dari uang yang ditalangi; sisanya tampil di bawah.</p>
+                    <p><strong>2. Sudah lunas lalu nalangi di jalan:</strong> klik <strong>+ Biaya di Jalan</strong> agar sesi lama tetap rapi dan kelebihan talangan baru otomatis masuk saldo Perlu Diganti.</p>
+                    <p><strong>3. Pengembalian:</strong> transfer atau kasih tunai dari <strong>Dana di Bendahara</strong>, lalu klik <strong>Ganti</strong> (boleh bertahap).</p>
+                  </div>
+                ` : ''}
+
+                ${state.credits.length === 0 ? `
+                  <div class="sheet-section" style="font-size:13.5px; color:var(--success); font-weight:600;">
+                    Semua dana talangan sudah selesai diganti.
+                  </div>
+                ` : state.credits.map((c) => `
+                  <div class="ledger-row">
+                    <div class="ledger-row-main">
+                      <div style="font-weight:700; font-size:14.5px;">${escapeHtml(c.name)}</div>
+                      <p class="ledger-sub num">Talangan ${rp(c.fronted)} minus porsi ${rp(c.share)}</p>
+                      <p class="num" style="margin-top:4px; font-weight:800; font-size:15.5px; color:var(--success);">+${rp(c.balance)}</p>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-compact" data-reimb-id="${c.id}">Ganti</button>
+                  </div>
+                `).join('')}
+              </section>
+
+              <div class="road-expense-banner">
+                <h3 style="font-size:15.5px; color:var(--emerald);">Ada belanjaan atau talangan baru di jalan?</h3>
+                <p style="font-size:13px; color:var(--ink-secondary);">
+                  Sesi ini sudah terkunci karena sebagian peserta sudah lunas. Pisahkan belanja di jalan ke sesi tambahan agar histori kwitansi awal tidak berantakan dan saldo FIFO terhitung otomatis.
+                </p>
+                <div>
+                  <button type="button" class="btn btn-primary btn-compact" data-action="open-road-modal">+ Buat Sesi Biaya Tambahan</button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        `;
+      }
+
+      /* ---------------- Screen 2: Draft Cost Entry (<= 3 Taps + Live Split) ---------------- */
+      function renderSessionDraft() {
+        const total = state.draftCosts.reduce((s, c) => s + c.amount, 0);
+        const count = state.draftMembers.length;
+        const unit = 1000;
+        const perPerson = count > 0 ? Math.ceil(total / count / unit) * unit : 0;
+        const billed = perPerson * count;
+        const kasDelta = Math.max(0, billed - total);
+
+        return `
+          <div class="context-strip">
+            <button type="button" class="crumb-btn" data-screen="session-billed">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M12.5 5L7.5 10l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Kembali ke Sesi Utama</span>
+            </button>
+            <span class="status-tag status-draft">Mode Draf (Belum Diterbitkan)</span>
+          </div>
+
+          <div class="workspace-grid">
+            <!-- Left: Quick Cost Entry Form -->
+            <section class="sheet" aria-labelledby="draft-heading">
+              <div class="sheet-section">
+                <h1 id="draft-heading" style="font-size:22px;">${escapeHtml(state.draftTitle)}</h1>
+                <p style="font-size:13.5px; color:var(--ink-muted); margin-top:4px;">
+                  Catat nominal eksak (mendukung angka non-bulat seperti 139500). Pembulatan otomatis masuk Kas Grup saat diterbitkan.
+                </p>
+              </div>
+
+              <form id="draft-cost-form" class="sheet-section" style="display:flex; flex-direction:column; gap:14px;">
+                <div class="field-group">
+                  <span class="field-label">Kategori</span>
+                  <div class="cat-chips" role="group" aria-label="Pilih kategori biaya">
+                    ${['Konsumsi', 'Transport', 'Vila', 'Perlengkapan', 'Lainnya'].map((cat) => `
+                      <button type="button" class="cat-chip" data-draft-cat="${cat}" aria-pressed="${state.draftCategory === cat}">${cat}</button>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <div class="form-grid">
+                  <div class="field-group">
+                    <label for="draft-label-input" class="field-label">Nama Pos Biaya</label>
+                    <input id="draft-label-input" type="text" class="field-input" placeholder="Contoh: Arang BBQ & Air Galon" required />
+                  </div>
+                  <div class="field-group">
+                    <label for="draft-amount-input" class="field-label">Nominal Eksak (Rp)</label>
+                    <input id="draft-amount-input" type="number" inputmode="numeric" min="1" step="1" class="field-input num" placeholder="Contoh: 139500" required />
+                  </div>
+                  <div class="field-group">
+                    <label for="draft-payer-select" class="field-label">Ditalangi oleh (Penalang)</label>
+                    <select id="draft-payer-select" class="field-select">
+                      <option value="Peserta D (Sudah Lunas)">Peserta D (Sudah Lunas di Sesi 1)</option>
+                      <option value="Peserta A">Peserta A (Masih Punya Tagihan Sesi 1)</option>
+                      <option value="Host / Bendahara">Host / Bendahara</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="draft-scope-select" class="field-label">Dibagi ke</label>
+                    <select id="draft-scope-select" class="field-select">
+                      <option value="all">Semua peserta (${count} orang)</option>
+                      <option value="subset">Sebagian peserta (Subset 4 orang)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end;">
+                  <button type="submit" class="btn btn-primary">+ Tambah Pos Biaya</button>
+                </div>
+              </form>
+
+              <div>
+                ${state.draftCosts.map((c) => `
+                  <div class="ledger-row">
+                    <div class="ledger-row-main">
+                      <div class="ledger-name">
+                        <span>${escapeHtml(c.label)}</span>
+                        <span class="status-tag status-draft">${escapeHtml(c.category)}</span>
+                      </div>
+                      <p class="ledger-sub">Penalang: ${escapeHtml(c.payer)} · ${c.scope === 'subset' ? 'Subset' : 'Semua peserta'}</p>
+                    </div>
+                    <div class="ledger-right">
+                      <span class="ledger-amount-num num">${rp(c.amount)}</span>
+                      <button type="button" class="btn btn-danger-ghost btn-compact" data-del-cost="${c.id}" aria-label="Hapus ${escapeHtml(c.label)}">Hapus</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- Right: Live Deterministic Preview -->
+            <aside class="sheet" aria-labelledby="preview-heading">
+              <div class="sheet-section">
+                <h2 id="preview-heading" style="font-size:18px;">Pratinjau Kalkulasi Live</h2>
+                <p style="font-size:13px; color:var(--ink-muted); margin-top:4px;">Berubah langsung setiap pos biaya ditambahkan.</p>
+              </div>
+              <div class="sheet-section" style="display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="color:var(--ink-muted);">Total Biaya Tambahan</span>
+                  <strong class="num">${rp(total)}</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="color:var(--ink-muted);">Estimasi per Peserta (${count} org)</span>
+                  <strong class="num" style="color:var(--emerald); font-size:18px;">${rp(perPerson)}</strong>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="color:var(--ink-muted);">Surplus Pembulatan ke Kas</span>
+                  <strong class="num" style="color:var(--success);">+${rp(kasDelta)}</strong>
+                </div>
+              </div>
+              <div class="sheet-section" style="background:#FAF8F4; font-size:13px; color:var(--ink-secondary);">
+                Jika <strong>Peserta D</strong> menalangi ${rp(state.draftCosts.filter((c) => c.payer.includes('Peserta D')).reduce((a, b) => a + b.amount, 0))}, porsinya (${rp(perPerson)}) langsung dipotong dan sisanya otomatis masuk akun <strong>Perlu Diganti</strong>.
+              </div>
+              <div class="sheet-section">
+                <button type="button" class="btn btn-primary" style="width:100%;" data-action="simulate-issue">Terbitkan Tagihan Tambahan</button>
+              </div>
+            </aside>
+          </div>
+        `;
+      }
+
+      /* ---------------- Screen 3: Group & 3-Account Ledger ---------------- */
+      function renderGroupLedger() {
+        const filteredLedger = state.ledgerFilter === 'all'
+          ? state.ledgerEntries
+          : state.ledgerEntries.filter((e) => e.kind === state.ledgerFilter);
+        const unpaidList = state.bills.filter((b) => b.status !== 'paid');
+
+        return `
+          <section class="sheet" aria-labelledby="group-heading">
+            <div class="sheet-section session-head">
+              <div>
+                <h1 id="group-heading" class="session-title">Grup Outing Vila (Contoh Simulasi)</h1>
+                <p class="session-meta">
+                  <span>Mode: Acara Sekali Jalan</span>
+                  <span>6 peserta aktif</span>
+                  <span>Buku Kas 3-Akun Seimbang (Audit = Rp 0)</span>
+                </p>
+              </div>
+              <button type="button" class="btn btn-outline btn-compact" data-action="copy-share-link">Salin Share Link Publik</button>
+            </div>
+
+            ${unpaidList.length > 0 ? `
+              <div class="sheet-section" style="background:var(--terracotta-tint); display:flex; flex-direction:column; gap:10px;">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                  <div>
+                    <strong style="color:var(--terracotta); font-size:14.5px;">Ingatkan ${unpaidList.length} orang yang masih belum lunas</strong>
+                    <p style="font-size:13px; color:var(--ink-secondary);">Pengingat santai siap kirim ke WhatsApp tanpa membuat canggung.</p>
+                  </div>
+                  <button type="button" class="btn btn-accent btn-compact" data-action="toggle-h1" aria-expanded="${state.showH1Drawer}">
+                    ${state.showH1Drawer ? 'Tutup Daftar' : 'Lihat Daftar'}
+                  </button>
+                </div>
+                ${state.showH1Drawer ? `
+                  <div style="background:var(--bg-sheet); border:1px solid var(--border); border-radius:10px;">
+                    ${unpaidList.map((u) => `
+                      <div class="ledger-row" style="padding:12px 14px;">
+                        <span style="font-weight:700; font-size:14px;">${escapeHtml(u.name)} · <span class="num">${rp(u.amountDue - u.paid)}</span></span>
+                        <button type="button" class="btn btn-outline btn-compact" data-action="copy-remind-one" data-name="${escapeHtml(u.name)}" data-rem="${u.amountDue - u.paid}">Salin Pesan WA</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+
+            <div class="list-toolbar">
+              <h2 style="font-size:18px;">Riwayat Buku Kas 3-Akun (Append-Only)</h2>
+              <div class="filter-group" role="group" aria-label="Filter jenis transaksi buku kas">
+                <button type="button" class="filter-tab" data-ledger-filter="all" aria-pressed="${state.ledgerFilter === 'all'}">Semua</button>
+                <button type="button" class="filter-tab" data-ledger-filter="payment" aria-pressed="${state.ledgerFilter === 'payment'}">Pembayaran</button>
+                <button type="button" class="filter-tab" data-ledger-filter="credit" aria-pressed="${state.ledgerFilter === 'credit'}">Talangan</button>
+                <button type="button" class="filter-tab" data-ledger-filter="kas" aria-pressed="${state.ledgerFilter === 'kas'}">Kas</button>
+              </div>
+            </div>
+
+            <div>
+              ${filteredLedger.map((item) => `
+                <div class="ledger-row">
+                  <div class="ledger-row-main">
+                    <div style="font-weight:700; font-size:14.5px;">${escapeHtml(item.summary)}</div>
+                    <p class="ledger-sub">${escapeHtml(item.date)}</p>
+                  </div>
+                  <span class="num" style="font-weight:700; font-size:14px; color:var(--emerald);">${escapeHtml(item.account)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        `;
+      }
+
+      /* ---------------- Screen 4: Public Participant Bill (/bill, Zero Login) ---------------- */
+      function renderPublicBill() {
+        const target = state.bills[0];
+        const rem = Math.max(0, target.amountDue - target.paid);
+        const isPaid = target.status === 'paid';
+
+        return `
+          <div class="public-bill-shell">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+              <span class="status-tag status-draft">Tampilan Peserta (Tanpa Login, Bebas PII)</span>
+              <button type="button" class="btn btn-ghost btn-compact" data-screen="session-billed">Kembali ke Host</button>
+            </div>
+
+            <section class="sheet" aria-labelledby="pub-bill-heading">
+              <div class="sheet-section">
+                <p style="font-size:13px; font-weight:700; color:var(--emerald);">Grup Outing Vila (Simulasi)</p>
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-top:4px;">
+                  <h1 id="pub-bill-heading" style="font-size:24px;">${escapeHtml(target.name)}</h1>
+                  <span class="status-tag ${isPaid ? 'status-paid' : 'status-unpaid'}">${isPaid ? 'Lunas' : 'Menunggu'}</span>
+                </div>
+                <div style="margin-top:16px; padding:16px; border-radius:10px; background:#FAF8F4; border:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                  <div>
+                    <div style="font-size:12px; color:var(--ink-muted);">Sisa yang Perlu Dibayar</div>
+                    <div class="font-display num" style="font-size:30px; font-weight:800; color:var(--emerald);">${rp(rem)}</div>
+                  </div>
+                  ${rem > 0 ? `
+                    <button type="button" class="btn btn-outline btn-compact" data-copy-val="${rem}" data-copy-key="pub-amt">
+                      ${state.copiedKey === 'pub-amt' ? 'Tersalin' : 'Salin Nominal'}
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+
+              <div class="sheet-section" style="display:flex; flex-direction:column; gap:12px;">
+                <h2 style="font-size:16px;">Instruksi Transfer Manual</h2>
+                <div class="account-copy-row">
+                  <div>
+                    <div style="font-size:12px; color:var(--ink-muted);">Bank BCA · a.n. Bendahara Grup</div>
+                    <div class="mono" style="font-size:17px; font-weight:700; margin-top:2px;">1234 5678 90</div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-compact" data-copy-val="1234567890" data-copy-key="pub-rek">
+                    ${state.copiedKey === 'pub-rek' ? 'Tersalin' : 'Salin Rekening'}
+                  </button>
+                </div>
+                <p style="font-size:12.5px; color:var(--ink-muted);">
+                  Catatan: tulis nama Anda pada berita transfer, lalu konfirmasi ke bendahara agar status diperbarui menjadi Lunas.
+                </p>
+              </div>
+            </section>
+          </div>
+        `;
+      }
+
+      /* ---------------- Master Render ---------------- */
+      function render() {
+        setActiveNav();
+        const sysView = renderSystemState();
+        if (sysView) {
+          mainEl.innerHTML = sysView;
+          return;
+        }
+        if (state.screen === 'session-billed') mainEl.innerHTML = renderSessionBilled();
+        else if (state.screen === 'session-draft') mainEl.innerHTML = renderSessionDraft();
+        else if (state.screen === 'group-ledger') mainEl.innerHTML = renderGroupLedger();
+        else if (state.screen === 'public-bill') mainEl.innerHTML = renderPublicBill();
+      }
+
+      /* ---------------- Pay Modal Helper ---------------- */
+      function syncPayModalUI() {
+        const bill = state.bills.find((b) => b.id === payModalBillId);
+        if (!bill) return;
+        const rem = Math.max(0, bill.amountDue - bill.paid);
+        document.getElementById('pay-modal-title').textContent =
+          payModalMode === 'full' ? `Tandai Lunas: ${bill.name}` : `Catat Cicilan: ${bill.name}`;
+        document.getElementById('pay-modal-sub').textContent = `Sisa tagihan saat ini: ${rp(rem)}`;
+        document.getElementById('pay-full-amount').textContent = rp(rem);
+        document.getElementById('pay-full-box').style.display = payModalMode === 'full' ? 'flex' : 'none';
+        document.getElementById('pay-partial-box').style.display = payModalMode === 'partial' ? 'flex' : 'none';
+        const amtInput = document.getElementById('pay-amount-input');
+        amtInput.max = String(rem);
+        amtInput.value = String(rem);
+        amtInput.required = payModalMode === 'partial';
+        document.getElementById('pay-submit-btn').textContent =
+          payModalMode === 'full' ? `Konfirmasi Lunas (${rp(rem)})` : 'Simpan Cicilan';
+        document.querySelectorAll('.method-opt').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.getAttribute('data-method') === payModalMethod));
+        });
+      }
+
+      /* ---------------- Event Delegation ---------------- */
+      document.addEventListener('click', async (e) => {
+        const el = e.target.closest('button, a');
+        if (!el) return;
+
+        // Screen navigation
+        const screenTarget = el.getAttribute('data-screen');
+        if (screenTarget) {
+          state.screen = screenTarget;
+          state.uiState = 'ready';
+          document.getElementById('ui-state-select').value = 'ready';
+          closeMobileDrawer();
+          render();
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          return;
+        }
+
+        // Close modal
+        const closeId = el.getAttribute('data-close-modal');
+        if (closeId) {
+          closeModal(closeId);
+          return;
+        }
+
+        // Method picker inside pay modal
+        const m = el.getAttribute('data-method');
+        if (m) {
+          payModalMethod = m;
+          syncPayModalUI();
+          return;
+        }
+
+        // Bill filters
+        const bf = el.getAttribute('data-bill-filter');
+        if (bf) {
+          state.billFilter = bf;
+          render();
+          return;
+        }
+
+        // Ledger filters
+        const lf = el.getAttribute('data-ledger-filter');
+        if (lf) {
+          state.ledgerFilter = lf;
+          render();
+          return;
+        }
+
+        // Draft category chips
+        const dc = el.getAttribute('data-draft-cat');
+        if (dc) {
+          state.draftCategory = dc;
+          render();
+          return;
+        }
+
+        // Delete draft cost item
+        const delCostId = el.getAttribute('data-del-cost');
+        if (delCostId) {
+          state.draftCosts = state.draftCosts.filter((c) => c.id !== delCostId);
+          render();
+          showToast('Pos biaya dihapus dari draf.');
+          return;
+        }
+
+        // Open pay modal (full or partial)
+        const payFullId = el.getAttribute('data-pay-full');
+        const payPartialId = el.getAttribute('data-pay-partial');
+        if (payFullId || payPartialId) {
+          payModalBillId = payFullId || payPartialId;
+          payModalMode = payFullId ? 'full' : 'partial';
+          payModalMethod = 'bank_transfer';
+          document.getElementById('pay-notes-input').value = '';
+          syncPayModalUI();
+          openModal('pay-modal', el);
+          return;
+        }
+
+        // Open reimburse modal
+        const reimbId = el.getAttribute('data-reimb-id');
+        if (reimbId) {
+          const c = state.credits.find((x) => x.id === reimbId);
+          if (!c) return;
+          reimbCreditId = c.id;
+          document.getElementById('reimb-modal-title').textContent = `Catat Penggantian: ${c.name}`;
+          document.getElementById('reimb-modal-sub').textContent = `Saldo talangan tersedia: ${rp(c.balance)}`;
+          const input = document.getElementById('reimb-amount-input');
+          input.max = String(c.balance);
+          input.value = String(c.balance);
+          document.getElementById('reimb-notes-input').value = '';
+          openModal('reimb-modal', el);
+          return;
+        }
+
+        // Copy actions
+        const copyVal = el.getAttribute('data-copy-val');
+        if (copyVal) {
+          const key = el.getAttribute('data-copy-key');
+          try { await navigator.clipboard?.writeText(copyVal); } catch {}
+          state.copiedKey = key;
+          render();
+          showToast(`Disalin: ${copyVal}`);
+          setTimeout(() => {
+            if (state.copiedKey === key) { state.copiedKey = null; render(); }
+          }, 1800);
+          return;
+        }
+
+        const action = el.getAttribute('data-action');
+        if (action === 'edit-budget') {
+          state.editingBudget = true;
+          render();
+          document.getElementById('budget-input')?.focus();
+        } else if (action === 'cancel-budget') {
+          state.editingBudget = false;
+          render();
+        } else if (action === 'toggle-paid-list') {
+          state.showPaidList = !state.showPaidList;
+          render();
+        } else if (action === 'toggle-talangan-guide') {
+          state.showTalanganGuide = !state.showTalanganGuide;
+          render();
+        } else if (action === 'open-road-modal') {
+          openModal('road-modal', el);
+        } else if (action === 'clear-bill-filter') {
+          state.billFilter = 'all';
+          state.billQuery = '';
+          render();
+        } else if (action === 'toggle-h1') {
+          state.showH1Drawer = !state.showH1Drawer;
+          render();
+        } else if (action === 'go-draft') {
+          state.uiState = 'ready';
+          document.getElementById('ui-state-select').value = 'ready';
+          state.screen = 'session-draft';
+          render();
+        } else if (action === 'retry-load') {
+          state.uiState = 'ready';
+          document.getElementById('ui-state-select').value = 'ready';
+          render();
+          showToast('Data berhasil dimuat ulang.');
+        } else if (action === 'copy-wa-summary' || action === 'copy-share-link' || action === 'copy-remind-one') {
+          const text = action === 'copy-share-link'
+            ? 'https://petepete.zaycho.id/share/contoh-vila'
+            : action === 'copy-remind-one'
+              ? `Halo ${el.getAttribute('data-name')}, pengingat santai sisa patungan ${rp(Number(el.getAttribute('data-rem')))} ya. Cek di https://petepete.zaycho.id`
+              : `Rekap ${state.session.title} di https://petepete.zaycho.id`;
+          try { await navigator.clipboard?.writeText(text); } catch {}
+          showToast('Teks disalin ke papan klip.');
+        } else if (action === 'simulate-issue') {
+          const totalDraft = state.draftCosts.reduce((s, c) => s + c.amount, 0);
+          if (totalDraft <= 0) {
+            showToast('Tambahkan minimal 1 pos biaya sebelum menerbitkan.');
+            return;
+          }
+          const perHead = Math.ceil(totalDraft / state.draftMembers.length / 1000) * 1000;
+          const dFronted = state.draftCosts.filter((c) => c.payer.includes('Peserta D')).reduce((a, b) => a + b.amount, 0);
+          if (dFronted > perHead) {
+            state.credits.unshift({
+              id: `c_${Date.now()}`,
+              name: 'Peserta D (Talangan di Jalan)',
+              fronted: dFronted,
+              share: perHead,
+              balance: dFronted - perHead,
+            });
+          }
+          state.ledgerEntries.unshift({
+            id: `l_${Date.now()}`,
+            kind: 'credit',
+            date: 'Baru saja',
+            summary: `Sesi tambahan "${state.draftTitle}" diterbitkan (${rp(totalDraft)})`,
+            account: `Kas +${rp(Math.max(0, perHead * state.draftMembers.length - totalDraft))}`,
+          });
+          state.screen = 'session-billed';
+          render();
+          showToast('Tagihan biaya tambahan diterbitkan dan terhubung ke Buku Kas!');
+        }
+      });
+
+      // Live search input
+      document.addEventListener('input', (e) => {
+        if (e.target && e.target.id === 'bill-search') {
+          state.billQuery = e.target.value;
+          const pos = e.target.selectionStart;
+          render();
+          const nextInput = document.getElementById('bill-search');
+          if (nextInput) {
+            nextInput.focus();
+            nextInput.setSelectionRange(pos, pos);
+          }
+        }
+      });
+
+      // Form submissions
+      document.addEventListener('submit', (e) => {
+        if (e.target.id === 'budget-edit-form') {
+          e.preventDefault();
+          const raw = document.getElementById('budget-input').value.trim();
+          const val = raw === '' ? 0 : Math.max(0, Math.trunc(Number(raw)));
+          state.session.targetBudget = Number.isFinite(val) ? val : 0;
+          state.editingBudget = false;
+          render();
+          showToast(state.session.targetBudget > 0 ? `Target budget diubah ke ${rp(state.session.targetBudget)}.` : 'Target budget dihapus.');
+        } else if (e.target.id === 'draft-cost-form') {
+          e.preventDefault();
+          const label = document.getElementById('draft-label-input').value.trim();
+          const amount = Math.trunc(Number(document.getElementById('draft-amount-input').value));
+          const payer = document.getElementById('draft-payer-select').value;
+          const scope = document.getElementById('draft-scope-select').value;
+          if (!label || !Number.isFinite(amount) || amount <= 0) return;
+          state.draftCosts.push({
+            id: `dc_${Date.now()}`,
+            category: state.draftCategory,
+            label,
+            amount,
+            payer,
+            scope,
+          });
+          render();
+          showToast(`Pos "${label}" (${rp(amount)}) ditambahkan.`);
+        }
+      });
+
+      // Pay modal submit & mode switch
+      document.getElementById('switch-to-partial-btn').addEventListener('click', () => {
+        payModalMode = 'partial';
+        syncPayModalUI();
+        document.getElementById('pay-amount-input').focus();
+      });
+      document.getElementById('switch-to-full-btn').addEventListener('click', () => {
+        payModalMode = 'full';
+        syncPayModalUI();
+      });
+      document.getElementById('pay-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const bill = state.bills.find((b) => b.id === payModalBillId);
+        if (!bill) return;
+        const rem = Math.max(0, bill.amountDue - bill.paid);
+        const amt = payModalMode === 'full' ? rem : Math.trunc(Number(document.getElementById('pay-amount-input').value));
+        if (!Number.isFinite(amt) || amt <= 0 || amt > rem) return;
+        const note = document.getElementById('pay-notes-input').value.trim();
+        bill.paid += amt;
+        bill.method = payModalMethod;
+        bill.note = note || (payModalMode === 'full' ? 'Pelunasan penuh' : 'Cicilan');
+        bill.status = bill.paid >= bill.amountDue ? 'paid' : 'partial';
+        state.session.treasuryBalance += amt;
+        state.ledgerEntries.unshift({
+          id: `l_${Date.now()}`,
+          kind: 'payment',
+          date: 'Baru saja',
+          summary: `${bill.name} bayar ${rp(amt)} (${METHOD_LABELS[payModalMethod]})`,
+          account: `Bendahara +${rp(amt)}`,
+        });
+        closeModal('pay-modal');
+        render();
+        showToast(`${bill.name} dicatat ${bill.status === 'paid' ? 'Lunas' : 'Cicilan'} via ${METHOD_LABELS[payModalMethod]}.`);
+      });
+
+      // Reimburse modal submit
+      document.getElementById('reimb-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const c = state.credits.find((x) => x.id === reimbCreditId);
+        if (!c) return;
+        const amt = Math.trunc(Number(document.getElementById('reimb-amount-input').value));
+        if (!Number.isFinite(amt) || amt <= 0 || amt > c.balance) return;
+        c.balance -= amt;
+        state.session.treasuryBalance -= amt;
+        if (c.balance <= 0) state.credits = state.credits.filter((x) => x.id !== c.id);
+        state.ledgerEntries.unshift({
+          id: `l_${Date.now()}`,
+          kind: 'credit',
+          date: 'Baru saja',
+          summary: `Penggantian talangan ke ${c.name} sebesar ${rp(amt)}`,
+          account: `Bendahara -${rp(amt)}`,
+        });
+        closeModal('reimb-modal');
+        render();
+        showToast(`Penggantian ${rp(amt)} ke ${c.name} tercatat.`);
+      });
+
+      // Road expense modal submit
+      document.getElementById('road-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('road-title-input').value.trim();
+        if (!title) return;
+        state.draftTitle = title;
+        closeModal('road-modal');
+        state.screen = 'session-draft';
+        render();
+        showToast(`Membuka draf "${title}".`);
+      });
+
+      // Prototype bar state selector & reset
+      document.getElementById('ui-state-select').addEventListener('change', (e) => {
+        state.uiState = e.target.value;
+        render();
+      });
+      document.getElementById('reset-demo-btn').addEventListener('click', () => {
+        state = initialState();
+        document.getElementById('ui-state-select').value = 'ready';
+        render();
+        showToast('Data simulasi dikembalikan ke awal.');
+      });
+
+      // Mobile menu toggle
+      document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+        const drawer = document.getElementById('mobile-drawer');
+        const btn = document.getElementById('mobile-menu-btn');
+        const isOpen = drawer.classList.toggle('open');
+        btn.setAttribute('aria-expanded', String(isOpen));
+      });
+
+      // Escape key closes open modals & mobile drawer (R-32)
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        ['pay-modal', 'reimb-modal', 'road-modal'].forEach((id) => {
+          if (document.getElementById(id).classList.contains('open')) closeModal(id);
+        });
+        closeMobileDrawer();
+      });
+
+      // Backdrop click closes modal
+      document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+        backdrop.addEventListener('click', (e) => {
+          if (e.target === backdrop) closeModal(backdrop.id);
+        });
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

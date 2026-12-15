@@ -338,7 +338,7 @@
           </div>
 
           <p class="text-[11px] text-base-content/55">
-            Contoh simulasi interaktif — surplus pembulatan otomatis masuk akun Kas Grup sehingga saldo double-entry selalu seimbang (Rp 0).
+            Contoh simulasi interaktif: surplus pembulatan otomatis masuk akun Kas Grup sehingga saldo double-entry selalu seimbang (Rp 0).
           </p>
         </div>
       </div>
@@ -426,12 +426,12 @@
       <form class="flex flex-col gap-4 p-5" onsubmit={handleCreateGroup}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-base font-bold text-base-content">Buat Grup atau Acara Baru</h2>
-          <div role="tablist" class="tabs tabs-box tabs-sm">
+          <div role="tablist" class="pt-segmented">
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'recurring'}
-              class={mode === 'recurring' ? 'tab tab-active' : 'tab'}
+              class="pt-seg-btn !min-h-9 !text-xs"
               onclick={() => selectMode('recurring')}
             >
               Grup Rutin
@@ -440,7 +440,7 @@
               type="button"
               role="tab"
               aria-selected={mode === 'one_off'}
-              class={mode === 'one_off' ? 'tab tab-active' : 'tab'}
+              class="pt-seg-btn !min-h-9 !text-xs"
               onclick={() => selectMode('one_off')}
             >
               Acara Sekali Jalan

@@ -4,22 +4,33 @@
 
   interface Props {
     message: string | null;
+    undoLabel?: string;
+    onUndo?: (() => void) | null;
   }
 
-  let { message }: Props = $props();
+  let { message, undoLabel = 'Urungkan', onUndo = null }: Props = $props();
 </script>
 
 {#if message}
-  <div class="toast toast-bottom toast-end z-50 pointer-events-none">
+  <div class="fixed inset-x-0 bottom-5 z-50 flex justify-center px-4 pointer-events-none pb-[env(safe-area-inset-bottom)]">
     <div
       role="status"
       aria-live="polite"
-      class="alert alert-success text-sm gap-2 pointer-events-auto"
+      class="pointer-events-auto inline-flex items-center gap-3 rounded-full bg-neutral px-4 py-2.5 text-sm font-medium text-neutral-content shadow-lg border border-base-content/15"
       in:toastMotion={{ mode: 'in' }}
       out:toastMotion={{ mode: 'out' }}
     >
-      <Icon name="check-circle" size={16} />
+      <Icon name="check-circle" size={16} class="text-success shrink-0" />
       <span>{message}</span>
+      {#if onUndo}
+        <button
+          type="button"
+          class="btn btn-xs btn-primary rounded-full px-3 font-bold"
+          onclick={onUndo}
+        >
+          {undoLabel}
+        </button>
+      {/if}
     </div>
   </div>
 {/if}
