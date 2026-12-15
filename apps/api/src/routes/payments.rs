@@ -271,7 +271,12 @@ pub async fn record_bill_payment(
 
     if should_settle_session {
         stmts.push(
-            db.prepare("UPDATE sessions SET status = 'settled' WHERE id = ?1")
+            db.prepare("UPDATE sessions SET status = 'settled', rsvp_version = rsvp_version + 1 WHERE id = ?1")
+                .bind(&[bill.session_id.clone().into()])?,
+        );
+    } else {
+        stmts.push(
+            db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE id = ?1")
                 .bind(&[bill.session_id.clone().into()])?,
         );
     }
@@ -426,6 +431,10 @@ pub async fn record_reimbursement(
         db.prepare("UPDATE ledger_txns SET sealed = 1 WHERE id = ?1")
             .bind(&[txn_id.clone().into()])?,
     );
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE group_id = ?1")
+            .bind(&[gid.clone().into()])?,
+    );
 
     db.batch(stmts).await?;
 
@@ -573,6 +582,10 @@ pub async fn record_kas_expense(
     stmts.push(
         db.prepare("UPDATE ledger_txns SET sealed = 1 WHERE id = ?1")
             .bind(&[txn_id.clone().into()])?,
+    );
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE group_id = ?1")
+            .bind(&[gid.clone().into()])?,
     );
 
     db.batch(stmts).await?;

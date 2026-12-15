@@ -447,6 +447,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   const res = await fetch(path, {
     ...init,
     credentials: 'same-origin',
+    cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
       ...(init?.headers ?? {}),
@@ -532,6 +533,7 @@ export async function apiRequestWithEtag<T>(
   if (etag) headers['If-None-Match'] = etag;
   const res = await fetch(path, {
     credentials: 'same-origin',
+    cache: 'no-store',
     headers,
   });
   if (res.status === 304) {

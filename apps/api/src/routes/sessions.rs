@@ -517,6 +517,10 @@ pub async fn get_session(
             let mut resp = StatusCode::NOT_MODIFIED.into_response();
             resp.headers_mut()
                 .insert(header::ETAG, HeaderValue::from_str(&etag).unwrap());
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            );
             return Ok(resp);
         }
     }
@@ -644,6 +648,10 @@ pub async fn get_session(
     let mut resp = (StatusCode::OK, ok_json(payload)).into_response();
     resp.headers_mut()
         .insert(header::ETAG, HeaderValue::from_str(&etag).unwrap());
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
     Ok(resp)
 }
 

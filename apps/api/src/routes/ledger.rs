@@ -757,6 +757,11 @@ pub async fn reverse_ledger_txn(
         }
     }
 
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE group_id = ?1")
+            .bind(&[gid.clone().into()])?,
+    );
+
     db.batch(stmts).await?;
 
     Ok(ok_json(json!({

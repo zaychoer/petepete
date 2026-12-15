@@ -504,6 +504,9 @@
       await loadSession(false);
     } catch (err) {
       actionErr = err instanceof ApiClientError ? err.message : 'Gagal menandai lunas.';
+      if (err instanceof ApiClientError && err.code === 'BILL_ALREADY_PAID') {
+        await loadSession(false);
+      }
     } finally {
       quickPayingBillId = null;
     }
