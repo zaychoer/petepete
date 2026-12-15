@@ -68,13 +68,19 @@
     }, 2400);
   }
 
-  // Modal Catat Pembayaran / Cicilan (PP-PAY-01)
+  // Modal Catat Pembayaran / Lunas / Cicilan (PP-PAY-01)
   let payModalBill = $state<BillItem | null>(null);
+  let payModalMode = $state<'full' | 'partial'>('full');
   let payAmount = $state('');
   let payMethod = $state<PaymentMethod>('bank_transfer');
   let payNotes = $state('');
   let paySaving = $state(false);
-  let quickPayingBillId = $state<string | null>(null);
+
+  // Modal Buat Sesi Biaya Tambahan / Talangan di Jalan
+  let showFollowupModal = $state(false);
+  let followupTitle = $state('');
+  let creatingFollowup = $state(false);
+  let showTalanganGuide = $state(false);
 
   // Modal Catat Penggantian Penalang (PP-PAY-03)
   let reimbMember = $state<CreditMemberSummary | null>(null);
@@ -474,48 +480,67 @@
     showToast('Daftar pengingat H+1 disalin!');
   }
 
-  function openPaymentModal(bill: BillItem) {
+  function openPaymentModal(bill: BillItem, mode: 'full' | 'partial' = 'partial') {
     payModalBill = bill;
+    payModalMode = mode;
     payAmount = String(bill.remaining_due);
     payMethod = 'bank_transfer';
     payNotes = '';
     actionErr = null;
   }
 
-  async function quickMarkPaid(bill: BillItem) {
-    if (bill.remaining_due <= 0) return;
-    quickPayingBillId = bill.id;
-    actionMsg = null;
+  function openFollowupSessionModal() {
+    if (!data) return;
+    followupTitle = `Biaya Tambahan — ${data.session.title}`.slice(0, 80);
+    showFollowupModal = true;
     actionErr = null;
-    treasuryInfo = null;
+  }
+
+  async function createFollowupSession(e: SubmitEvent) {
+    e.preventDefault();
+    if (!data) return;
+    const title = followupTitle.trim();
+    if (!title) {
+      actionErr = 'Judul sesi biaya tambahan wajib diisi.';
+      return;
+    }
+    creatingFollowup = true;
+    actionErr = null;
     try {
-      const res = await apiRequest<{ session_settled: boolean }>(`/api/bills/${bill.id}/payments`, {
+      const created = await apiRequest<{ id: string }>(`/api/groups/${groupId}/sessions`, {
         method: 'POST',
-        headers: { 'Idempotency-Key': newIdempotencyKey() },
         body: JSON.stringify({
-          amount: bill.remaining_due,
-          method: 'bank_transfer',
-          notes: 'Pelunasan 1-klik',
+          title,
+          starts_at: new Date().toISOString(),
         }),
       });
-      actionMsg = res.session_settled
-        ? `${bill.display_name} ditandai Lunas — seluruh tagihan sesi ini sudah Selesai!`
-        : `${bill.display_name} ditandai Lunas (${formatRupiah(bill.remaining_due)}).`;
-      await loadSession(false);
+      showFollowupModal = false;
+      onNavigate(`/g/${groupId}/s/${created.id}`);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal menandai lunas.';
-      if (err instanceof ApiClientError && err.code === 'BILL_ALREADY_PAID') {
-        await loadSession(false);
-      }
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal membuat sesi biaya tambahan.';
     } finally {
-      quickPayingBillId = null;
+      creatingFollowup = false;
     }
+  }
+
+  function memberFrontedInSession(memberId: string): number {
+    if (!data) return 0;
+    return data.cost_items
+      .filter((c) => c.paid_by_member_id === memberId)
+      .reduce((sum, c) => sum + c.total_amount, 0);
+  }
+
+  function memberShareInSession(memberId: string): number | null {
+    if (!data) return null;
+    const bill = data.bills.find((b) => b.member_id === memberId);
+    return bill ? bill.share : null;
   }
 
   async function submitInstallment(e: Event) {
     e.preventDefault();
     if (!payModalBill) return;
-    const amt = parseRupiahInput(payAmount);
+    const amt =
+      payModalMode === 'full' ? payModalBill.remaining_due : parseRupiahInput(payAmount);
     if (amt === null || amt <= 0) {
       actionErr = 'Nominal pembayaran harus lebih dari Rp0.';
       return;
@@ -533,18 +558,25 @@
           body: JSON.stringify({
             amount: amt,
             method: payMethod,
-            notes: payNotes.trim() || null,
+            notes:
+              payNotes.trim() ||
+              (payModalMode === 'full' ? 'Pelunasan penuh' : null),
           }),
         },
       );
       const memberName = payModalBill.display_name;
+      const methodLabel = PAYMENT_METHOD_LABELS[payMethod] ?? payMethod;
       payModalBill = null;
       actionMsg = res.session_settled
-        ? `Pembayaran ${memberName} (${formatRupiah(amt)}) tercatat — sesi kini Selesai!`
-        : `Pembayaran ${memberName} sebesar ${formatRupiah(amt)} tercatat (${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'}).`;
+        ? `${memberName} ditandai Lunas (${formatRupiah(amt)} via ${methodLabel}) — seluruh tagihan sesi ini sudah Selesai!`
+        : `Pembayaran ${memberName} sebesar ${formatRupiah(amt)} via ${methodLabel} tercatat (${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'}).`;
       await loadSession(false);
     } catch (err) {
       actionErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pembayaran.';
+      if (err instanceof ApiClientError && err.code === 'BILL_ALREADY_PAID') {
+        payModalBill = null;
+        await loadSession(false);
+      }
     } finally {
       paySaving = false;
     }
@@ -1104,13 +1136,42 @@
             <div class="card-body gap-3">
               <div class="flex items-center justify-between gap-2">
                 <h2 class="card-title text-base">Perlu Diganti / Kredit</h2>
-                <span class="badge badge-success badge-soft badge-sm">
-                  {data.credit_members.length} orang
-                </span>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs text-primary gap-1"
+                    aria-expanded={showTalanganGuide}
+                    onclick={() => (showTalanganGuide = !showTalanganGuide)}
+                  >
+                    <Icon name="info" size={12} />
+                    <span>Cara kerja</span>
+                  </button>
+                  <span class="badge badge-success badge-soft badge-sm">
+                    {data.credit_members.length} orang
+                  </span>
+                </div>
               </div>
               <p class="text-xs text-base-content/65">
-                Anggota yang menalangi biaya atau punya saldo lebih. Bisa diganti sekarang atau dibiarkan otomatis memotong sesi berikutnya.
+                Anggota yang menalangi biaya atau punya saldo lebih. Ganti balik dari <strong>Dana di Bendahara</strong> (hasil setoran peserta lain), lalu klik <strong>Catat Penggantian</strong>.
               </p>
+
+              {#if showTalanganGuide}
+                <div
+                  class="rounded-field border border-primary/25 bg-primary/5 p-3 text-xs text-base-content/85 flex flex-col gap-1.5"
+                  transition:drawerReveal
+                >
+                  <p class="font-semibold text-primary">Cara memecah &amp; mengganti dana talangan:</p>
+                  <p>
+                    1. <strong>Talangan sebelum tagihan terbit:</strong> otomatis memotong bagian patungan penalang. Kelebihannya muncul di kotak ini sebagai saldo <strong>Perlu Diganti</strong>.
+                  </p>
+                  <p>
+                    2. <strong>Sudah lunas di awal, lalu menalangi belanja di jalan:</strong> klik tombol <strong>+ Buat Sesi Biaya Tambahan</strong> di bawah. Masukkan pos belanja di jalan + pilih siapa penalangnya → kelebihannya otomatis masuk <strong>Perlu Diganti</strong> (atau otomatis memotong sisa tunggakan sesi ini lewat FIFO).
+                  </p>
+                  <p>
+                    3. <strong>Saat mengembalikan uang ke penalang:</strong> transfer/berikan tunai dari uang setoran peserta lain, lalu klik <strong>Catat Penggantian</strong> (bisa dicicil atau sekaligus).
+                  </p>
+                </div>
+              {/if}
 
               {#if data.credit_members.length === 0}
                 <p class="flex items-center gap-1.5 rounded-field bg-base-200/70 p-3 text-xs text-base-content/65">
@@ -1120,11 +1181,18 @@
               {:else}
                 <div class="flex flex-col gap-2">
                   {#each data.credit_members as cm (cm.member_id)}
+                    {@const fronted = memberFrontedInSession(cm.member_id)}
+                    {@const share = memberShareInSession(cm.member_id)}
                     <div class="flex flex-wrap items-center justify-between gap-2 rounded-box border border-base-300 p-3">
                       <div>
                         <p class="font-medium text-sm">{cm.display_name}</p>
-                        <p class="text-xs text-success font-semibold">
-                          +{formatRupiah(cm.balance)}
+                        {#if fronted > 0}
+                          <p class="text-[11px] text-base-content/65 num">
+                            Talangan sesi ini {formatRupiah(fronted)}{share !== null ? ` − Porsi ${formatRupiah(share)}` : ''}
+                          </p>
+                        {/if}
+                        <p class="text-xs text-success font-semibold num">
+                          Perlu diganti +{formatRupiah(cm.balance)}
                         </p>
                       </div>
                       <button
@@ -1215,16 +1283,15 @@
                         <button
                           type="button"
                           class="btn btn-xs btn-success gap-1"
-                          disabled={quickPayingBillId === b.id}
-                          onclick={() => quickMarkPaid(b)}
+                          onclick={() => openPaymentModal(b, 'full')}
                         >
                           <Icon name="check" size={12} />
-                          <span>{quickPayingBillId === b.id ? '…' : 'Lunas'}</span>
+                          <span>Lunas</span>
                         </button>
                         <button
                           type="button"
                           class="btn btn-xs btn-outline btn-primary gap-1"
-                          onclick={() => openPaymentModal(b)}
+                          onclick={() => openPaymentModal(b, 'partial')}
                         >
                           <Icon name="plus" size={12} />
                           <span>Cicilan</span>
@@ -1252,6 +1319,28 @@
                 {/each}
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Pintasan Biaya Tambahan / Talangan di Jalan saat sesi sudah terbit -->
+        <div class="card card-border border-primary/30 bg-primary/5">
+          <div class="card-body flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
+            <div class="flex flex-col gap-0.5">
+              <h3 class="text-sm font-semibold text-base-content">
+                Ada biaya tambahan atau talangan baru di jalan?
+              </h3>
+              <p class="text-xs text-base-content/75">
+                Sesi ini sudah terkunci karena tagihan telah terbit. Buat <strong>Sesi Biaya Tambahan</strong> di grup ini — peserta yang sudah lunas lalu menalangi di jalan otomatis mendapat kredit <strong>Perlu Diganti</strong>, dan yang masih punya tunggakan otomatis terpotong lewat FIFO.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm shrink-0 gap-1.5"
+              onclick={openFollowupSessionModal}
+            >
+              <Icon name="plus" size={14} />
+              <span>Buat Sesi Biaya Tambahan</span>
+            </button>
           </div>
         </div>
 
@@ -1394,6 +1483,23 @@
               <button type="submit" class="btn btn-primary btn-sm">Simpan Pos Biaya</button>
             </div>
           </form>
+        </div>
+      {:else}
+        <div class="rounded-box border border-primary/30 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex items-start gap-2 max-w-xl">
+            <Icon name="info" size={16} class="text-primary mt-0.5 shrink-0" />
+            <p class="text-base-content/80">
+              Pos biaya sesi ini sudah dikunci karena tagihan sudah diterbitkan. Jika ada belanjaan atau <strong>talangan baru di jalan</strong> (meski sebagian peserta sudah lunas), catat di <strong>Sesi Biaya Tambahan</strong> agar buku kas tetap rapi &amp; terhubung otomatis.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-primary btn-xs gap-1"
+            onclick={openFollowupSessionModal}
+          >
+            <Icon name="plus" size={12} />
+            <span>Buat Sesi Biaya Tambahan</span>
+          </button>
         </div>
       {/if}
 
@@ -1614,42 +1720,94 @@
     {/if}
   {/if}
 
-  <!-- Modal Catat Pembayaran / Cicilan (PP-PAY-01) -->
+  <!-- Modal Catat Pembayaran / Lunas / Cicilan (PP-PAY-01) -->
   <Modal open={Boolean(payModalBill)} label="Catat pembayaran" onClose={() => (payModalBill = null)}>
     {#if payModalBill}
-      <h3 class="text-lg font-bold">Catat Bayar / Cicilan — {payModalBill.display_name}</h3>
-      <p class="mt-1 text-xs text-base-content/70">
-        Sisa tagihan saat ini: <strong class="num">{formatRupiah(payModalBill.remaining_due)}</strong>
-      </p>
-      <form class="mt-4 flex flex-col gap-3" onsubmit={submitInstallment}>
-        <label class="flex flex-col gap-1 text-sm">
-          <span class="font-medium">Nominal (Rp)</span>
-          <input
-            type="number"
-            inputmode="numeric"
-            min="1"
-            max={payModalBill.remaining_due}
-            step="1"
-            class="input num w-full"
-            bind:value={payAmount}
-            required
-          />
-        </label>
-        <label class="flex flex-col gap-1 text-sm">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-bold">
+            {payModalMode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'} — {payModalBill.display_name}
+          </h3>
+          <p class="mt-1 text-xs text-base-content/70">
+            Sisa tagihan saat ini: <strong class="num">{formatRupiah(payModalBill.remaining_due)}</strong>
+          </p>
+        </div>
+      </div>
+
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitInstallment}>
+        {#if payModalMode === 'full'}
+          <div class="rounded-field border border-success/30 bg-success/8 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <p class="text-xs text-base-content/70">Nominal Pelunasan Penuh</p>
+              <p class="text-lg font-bold text-success num">
+                {formatRupiah(payModalBill.remaining_due)}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost text-primary"
+              onclick={() => {
+                payModalMode = 'partial';
+                payAmount = String(payModalBill?.remaining_due ?? '');
+              }}
+            >
+              Ubah jadi cicilan
+            </button>
+          </div>
+        {:else}
+          <label class="flex flex-col gap-1 text-sm">
+            <div class="flex items-center justify-between">
+              <span class="font-medium">Nominal Cicilan (Rp)</span>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost text-success h-5 min-h-0 px-1.5"
+                onclick={() => {
+                  payModalMode = 'full';
+                  payAmount = String(payModalBill?.remaining_due ?? '');
+                }}
+              >
+                Lunasi penuh
+              </button>
+            </div>
+            <input
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max={payModalBill.remaining_due}
+              step="1"
+              class="input num w-full"
+              bind:value={payAmount}
+              required
+            />
+          </label>
+        {/if}
+
+        <div class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Metode Pembayaran</span>
-          <select class="select w-full" bind:value={payMethod}>
-            <option value="bank_transfer">Transfer Bank</option>
-            <option value="ewallet_qris">E-Wallet / QRIS</option>
-            <option value="cash">Tunai</option>
-            <option value="other">Lainnya</option>
-          </select>
-        </label>
+          <div class="grid grid-cols-2 gap-2">
+            {#each (['bank_transfer', 'ewallet_qris', 'cash', 'other'] as PaymentMethod[]) as m}
+              <button
+                type="button"
+                class={payMethod === m
+                  ? 'btn btn-sm btn-primary justify-start gap-2'
+                  : 'btn btn-sm btn-outline border-base-300 justify-start gap-2 font-normal'}
+                onclick={() => (payMethod = m)}
+              >
+                <Icon name={payMethod === m ? 'check-circle' : 'wallet'} size={14} />
+                <span>{PAYMENT_METHOD_LABELS[m]}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+
         <label class="flex flex-col gap-1 text-sm">
           <span class="font-medium">Catatan (opsional)</span>
           <input
             type="text"
             class="input w-full"
-            placeholder="Mis. DP tahap 1 via BCA"
+            placeholder={payModalMode === 'full'
+              ? 'Mis. Transfer BCA / Bayar tunai di lokasi'
+              : 'Mis. DP tahap 1 via BCA'}
             bind:value={payNotes}
             maxlength="200"
           />
@@ -1658,12 +1816,51 @@
           <button type="button" class="btn btn-ghost" onclick={() => (payModalBill = null)}>
             Batal
           </button>
-          <button type="submit" class="btn btn-primary" disabled={paySaving}>
-            {paySaving ? 'Menyimpan…' : 'Simpan Pembayaran'}
+          <button
+            type="submit"
+            class={payModalMode === 'full' ? 'btn btn-success' : 'btn btn-primary'}
+            disabled={paySaving}
+          >
+            {#if paySaving}
+              Menyimpan…
+            {:else if payModalMode === 'full'}
+              Konfirmasi Lunas ({formatRupiah(payModalBill.remaining_due)})
+            {:else}
+              Simpan Cicilan
+            {/if}
           </button>
         </div>
       </form>
     {/if}
+  </Modal>
+
+  <!-- Modal Buat Sesi Biaya Tambahan / Talangan di Jalan -->
+  <Modal open={showFollowupModal} label="Buat sesi biaya tambahan" onClose={() => (showFollowupModal = false)}>
+    <h3 class="text-lg font-bold">Buat Sesi Biaya Tambahan</h3>
+    <p class="mt-1 text-xs text-base-content/70">
+      Cocok untuk mencatat belanjaan atau <strong>talangan di jalan</strong> setelah tagihan utama sudah terbit &amp; sebagian peserta sudah lunas. Seluruh anggota aktif grup otomatis dimasukkan ke sesi baru ini dan terhubung ke Buku Kas 3-Akun grup yang sama.
+    </p>
+    <form class="mt-4 flex flex-col gap-3" onsubmit={createFollowupSession}>
+      <label class="flex flex-col gap-1 text-sm">
+        <span class="font-medium">Judul Sesi Tambahan</span>
+        <input
+          type="text"
+          class="input w-full"
+          placeholder="Mis. Biaya di Jalan & Konsumsi Vila"
+          bind:value={followupTitle}
+          maxlength="80"
+          required
+        />
+      </label>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick={() => (showFollowupModal = false)}>
+          Batal
+        </button>
+        <button type="submit" class="btn btn-primary" disabled={creatingFollowup}>
+          {creatingFollowup ? 'Membuat…' : 'Buat & Input Biaya'}
+        </button>
+      </div>
+    </form>
   </Modal>
 
   <!-- Modal Catat Penggantian Penalang (PP-PAY-03) -->
