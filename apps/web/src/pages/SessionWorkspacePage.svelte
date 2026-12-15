@@ -106,6 +106,70 @@
   let cancelReason = $state('');
   let cancelling = $state(false);
 
+  // Edit Target Budget Sesi
+  let editingBudget = $state(false);
+  let budgetInput = $state('');
+  let savingBudget = $state(false);
+
+  function openBudgetEditor() {
+    budgetInput =
+      data?.session.target_budget && data.session.target_budget > 0
+        ? String(data.session.target_budget)
+        : '';
+    editingBudget = true;
+    actionErr = null;
+  }
+
+  async function saveTargetBudget(e: SubmitEvent) {
+    e.preventDefault();
+    if (!data) return;
+    const raw = String(budgetInput ?? '').trim();
+    const parsed = raw === '' ? 0 : parseRupiahInput(raw);
+    if (parsed === null || parsed < 0) {
+      actionErr = 'Nominal target budget harus berupa angka Rupiah yang valid.';
+      return;
+    }
+    savingBudget = true;
+    actionErr = null;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(
+          parsed > 0 ? { target_budget: parsed } : { clear_target_budget: true },
+        ),
+      });
+      editingBudget = false;
+      actionMsg =
+        parsed > 0
+          ? `Target budget diperbarui menjadi ${formatRupiah(parsed)}.`
+          : 'Target budget dihapus.';
+      await loadSession(false);
+    } catch (err) {
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui target budget.';
+    } finally {
+      savingBudget = false;
+    }
+  }
+
+  async function clearTargetBudget() {
+    if (!data) return;
+    savingBudget = true;
+    actionErr = null;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ clear_target_budget: true }),
+      });
+      editingBudget = false;
+      actionMsg = 'Target budget dihapus.';
+      await loadSession(false);
+    } catch (err) {
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal menghapus target budget.';
+    } finally {
+      savingBudget = false;
+    }
+  }
+
   async function loadSession(isPoll = false) {
     try {
       const res = await apiRequestWithEtag<SessionWorkspacePayload>(
@@ -749,11 +813,62 @@
         </div>
       {/if}
 
-      <!-- Kartu Target Budget Adaptif (hanya tampil bila target_budget > 0) -->
-      {#if data.session.target_budget && data.session.target_budget > 0}
+      <!-- Kartu Target Budget Adaptif (bisa diatur, diubah, atau dihapus) -->
+      {#if editingBudget}
+        <form
+          class="rounded-field bg-base-200/70 p-3 flex flex-wrap items-end gap-2"
+          onsubmit={saveTargetBudget}
+        >
+          <label class="flex flex-1 min-w-[180px] flex-col gap-1 text-xs">
+            <span class="font-medium text-base-content/80">Target Budget Sesi (Rp)</span>
+            <input
+              type="number"
+              inputmode="numeric"
+              min="0"
+              step="1"
+              class="input input-sm num w-full bg-base-100"
+              placeholder="Mis. 3700000 (kosongkan untuk hapus)"
+              bind:value={budgetInput}
+            />
+          </label>
+          <div class="flex items-center gap-1.5">
+            <button type="submit" class="btn btn-sm btn-primary" disabled={savingBudget}>
+              {savingBudget ? 'Menyimpan…' : 'Simpan'}
+            </button>
+            {#if data.session.target_budget && data.session.target_budget > 0}
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost text-error"
+                disabled={savingBudget}
+                onclick={clearTargetBudget}
+              >
+                Hapus
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost"
+              disabled={savingBudget}
+              onclick={() => (editingBudget = false)}
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      {:else if data.session.target_budget && data.session.target_budget > 0}
         <div class="rounded-field bg-base-200/70 p-3 flex flex-col gap-1.5">
-          <div class="flex flex-wrap justify-between text-xs">
-            <span>Target Budget: <strong class="num">{formatRupiah(data.session.target_budget)}</strong></span>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span>Target Budget: <strong class="num">{formatRupiah(data.session.target_budget)}</strong></span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs h-6 min-h-0 px-2 gap-1 text-primary"
+                onclick={openBudgetEditor}
+              >
+                <Icon name="sliders" size={11} />
+                <span>Ubah</span>
+              </button>
+            </div>
             <span>
               Sisa:
               <strong class={data.session.target_budget - data.total_cost < 0 ? 'num text-error' : 'num text-success'}>
@@ -763,6 +878,17 @@
             </span>
           </div>
           <progress class={budgetProgressClass} value={budgetPercent} max="100"></progress>
+        </div>
+      {:else}
+        <div>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs gap-1 text-base-content/70 hover:text-primary px-2"
+            onclick={openBudgetEditor}
+          >
+            <Icon name="plus" size={12} />
+            <span>Atur Target Budget</span>
+          </button>
         </div>
       {/if}
 
