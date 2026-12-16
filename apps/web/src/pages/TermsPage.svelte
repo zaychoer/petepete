@@ -75,11 +75,11 @@
       </p>
       <div class="flex flex-wrap items-center gap-2 pt-0.5">
         <a
-          href="mailto:halo@petepete.zaycho.id"
+          href="mailto:petepete@zaycho.id"
           class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-base-300 bg-base-200/70 px-4 text-sm font-semibold text-primary hover:bg-base-300/60"
         >
           <Icon name="mail" size={16} />
-          <span>halo@petepete.zaycho.id</span>
+          <span>petepete@zaycho.id</span>
         </a>
         <button
           type="button"
