@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import {
     apiRequest,
     ApiClientError,
@@ -41,7 +41,59 @@
   }
   let { groupId, onNavigate, onGroupsChanged }: Props = $props();
 
-  let tab = $state<'sessions' | 'ledger' | 'members' | 'schedules' | 'settings'>('sessions');
+  type TabId = 'sessions' | 'ledger' | 'members' | 'schedules' | 'settings';
+  const TAB_ORDER: TabId[] = ['sessions', 'ledger', 'members', 'schedules', 'settings'];
+
+  function readInitialTab(): TabId {
+    if (typeof window === 'undefined') return 'sessions';
+    const q = new URLSearchParams(window.location.search).get('tab');
+    return TAB_ORDER.includes(q as TabId) ? (q as TabId) : 'sessions';
+  }
+
+  function todayLocalIso(): string {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  const DAY_LABELS: Record<string, string> = {
+    MO: 'Senin',
+    TU: 'Selasa',
+    WE: 'Rabu',
+    TH: 'Kamis',
+    FR: 'Jumat',
+    SA: 'Sabtu',
+    SU: 'Minggu',
+  };
+
+  function formatRruleId(rrule: string): string {
+    const parts = Object.fromEntries(
+      rrule.split(';').map((seg) => {
+        const [k, v] = seg.split('=');
+        return [k?.toUpperCase(), v];
+      }),
+    );
+    if (parts.FREQ === 'MONTHLY' && parts.BYMONTHDAY) {
+      return `Setiap tanggal ${parts.BYMONTHDAY}`;
+    }
+    if (parts.FREQ === 'WEEKLY') {
+      const day = DAY_LABELS[parts.BYDAY ?? ''] ?? parts.BYDAY ?? '';
+      if (parts.INTERVAL === '2') {
+        return day ? `Setiap 2 minggu (${day})` : 'Setiap 2 minggu';
+      }
+      return day ? `Setiap ${day}` : 'Setiap minggu';
+    }
+    return 'Jadwal rutin';
+  }
+
+  function formatEntryLabel(amount: number, accountLabel: string): string {
+    const sign = amount > 0 ? '+' : '';
+    return `${accountLabel} ${sign}${formatRupiah(amount)}`;
+  }
+
+  let tab = $state<TabId>(readInitialTab());
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let group = $state<GroupSummary | null>(null);
@@ -52,7 +104,11 @@
   let reminders = $state<OverdueBillReminder[]>([]);
   let metrics = $state<GroupMetricsPayload | null>(null);
   let showRemindersDrawer = $state(false);
+  let showGroupStats = $state(false);
   let toastText = $state<string | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let copiedShareTimer: ReturnType<typeof setTimeout> | null = null;
+
   let ledgerItems = $state<LedgerTxnItem[]>([]);
   let ledgerNextCursor = $state<string | null>(null);
   let ledgerFilterMember = $state('');
@@ -62,36 +118,59 @@
   let ledgerInfo = $state<string | null>(null);
   let ledgerErr = $state<string | null>(null);
 
+  // Fluid Sheets untuk form pembuatan (dilipat bila data sudah ada)
+  let showCreateSessionSheet = $state(false);
+  let showAddMemberSheet = $state(false);
+  let showCreateScheduleSheet = $state(false);
+
+  // Fluid Sheet Konfirmasi Bersama untuk 4 Aksi Destruktif
+  type ConfirmActionState = {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'error' | 'warning';
+    run: () => Promise<void>;
+  };
+  let confirmAction = $state<ConfirmActionState | null>(null);
+  let confirmBusy = $state(false);
+  let confirmErr = $state<string | null>(null);
+
   // Modal Pengeluaran Kas (PP-LDG-02)
   let showKasModal = $state(false);
   let kasAmount = $state('');
   let kasReason = $state('');
   let kasSaving = $state(false);
+  let kasModalErr = $state<string | null>(null);
 
   // Modal Catat Penggantian Penalang (PP-PAY-03)
   let reimbTarget = $state<MemberBalanceSummary | null>(null);
   let reimbAmount = $state('');
   let reimbNotes = $state('');
   let reimbSaving = $state(false);
+  let reimbModalErr = $state<string | null>(null);
 
   // Modal Koreksi / Reversal Transaksi Ledger (PP-LDG-02)
   let reverseTarget = $state<LedgerTxnItem | null>(null);
   let reverseReason = $state('');
   let reversing = $state(false);
+  let reverseModalErr = $state<string | null>(null);
 
   // Form buat sesi baru (PP-SES-02)
   let newSessTitle = $state('');
-  let newSessStart = $state(new Date().toISOString().slice(0, 10));
+  let newSessStart = $state(todayLocalIso());
   let newSessEnd = $state('');
   let newSessBudget = $state('');
-  let sessNotice = $state<string | null>(null);
+  let creatingSession = $state(false);
+  let sessError = $state<string | null>(null);
 
   // Form tambah anggota/tamu (PP-GRP-02)
   let newMemberName = $state('');
   let newMemberPhone = $state('');
   let newMemberRole = $state<'member' | 'guest'>('member');
   let newMemberWeight = $state(100);
+  let addingMember = $state(false);
   let memberNotice = $state<string | null>(null);
+  let memberError = $state<string | null>(null);
 
   // Form jadwal rutin (PP-GRP-04)
   let scName = $state('');
@@ -104,7 +183,11 @@
   let tplCat = $state('Lapangan');
   let tplLabel = $state('');
   let tplPrice = $state('');
+  let tplError = $state<string | null>(null);
+  let creatingSchedule = $state(false);
+  let togglingScheduleId = $state<string | null>(null);
   let scheduleNotice = $state<string | null>(null);
+  let scheduleError = $state<string | null>(null);
 
   // Form pengaturan grup (PP-GRP-03)
   let editName = $state('');
@@ -112,9 +195,70 @@
   let editAccounts = $state<PaymentAccountInfo[]>([]);
   let editHostWa = $state('');
   let editNote = $state('');
+  let savingSettings = $state(false);
   let settingsNotice = $state<string | null>(null);
   let settingsError = $state<string | null>(null);
   let copiedShare = $state(false);
+
+  const sortedSessions = $derived.by(() => {
+    const rank: Record<SessionListItem['status'], number> = {
+      draft: 0,
+      billed: 1,
+      settled: 2,
+    };
+    return [...sessions].sort((a, b) => rank[a.status] - rank[b.status]);
+  });
+
+  function clearTabFeedback() {
+    sessError = null;
+    memberNotice = null;
+    memberError = null;
+    scheduleNotice = null;
+    scheduleError = null;
+    settingsNotice = null;
+    settingsError = null;
+    ledgerMsg = null;
+    ledgerInfo = null;
+    ledgerErr = null;
+  }
+
+  function switchTab(next: TabId) {
+    if (tab !== next) {
+      clearTabFeedback();
+      tab = next;
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', next);
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+    }
+  }
+
+  function handleTabKeydown(e: KeyboardEvent, idx: number) {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TAB_ORDER.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = TAB_ORDER.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = TAB_ORDER[nextIdx];
+    switchTab(nextTab);
+    document.getElementById(`gd-tab-${nextTab}`)?.focus();
+  }
+
+  function showToast(msg: string) {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastText = msg;
+    toastTimer = setTimeout(() => {
+      if (toastText === msg) toastText = null;
+    }, 2600);
+  }
+
+  onDestroy(() => {
+    if (toastTimer) clearTimeout(toastTimer);
+    if (copiedShareTimer) clearTimeout(copiedShareTimer);
+  });
 
   async function loadLedger(append = false) {
     const params = new URLSearchParams();
@@ -132,20 +276,22 @@
     ledgerNextCursor = res.next_cursor;
   }
 
-  async function loadAll() {
-    loading = true;
+  async function loadAll(preserveSettingsForm = false) {
+    const reqGroupId = groupId;
+    loading = !group;
     loadError = null;
     try {
       const [g, ses, m, s, bal, ldg, rem, met] = await Promise.all([
-        apiRequest<GroupSummary>(`/api/groups/${groupId}`),
-        apiRequest<SessionListItem[]>(`/api/groups/${groupId}/sessions`),
-        apiRequest<MemberItem[]>(`/api/groups/${groupId}/members`),
-        apiRequest<ScheduleItem[]>(`/api/groups/${groupId}/schedules`),
-        apiRequest<GroupBalancesPayload>(`/api/groups/${groupId}/balances`),
-        apiRequest<LedgerHistoryPayload>(`/api/groups/${groupId}/ledger?limit=25`),
-        apiRequest<OverdueBillReminder[]>(`/api/groups/${groupId}/reminders`),
-        apiRequest<GroupMetricsPayload>(`/api/groups/${groupId}/metrics`),
+        apiRequest<GroupSummary>(`/api/groups/${reqGroupId}`),
+        apiRequest<SessionListItem[]>(`/api/groups/${reqGroupId}/sessions`),
+        apiRequest<MemberItem[]>(`/api/groups/${reqGroupId}/members`),
+        apiRequest<ScheduleItem[]>(`/api/groups/${reqGroupId}/schedules`),
+        apiRequest<GroupBalancesPayload>(`/api/groups/${reqGroupId}/balances`),
+        apiRequest<LedgerHistoryPayload>(`/api/groups/${reqGroupId}/ledger?limit=25`),
+        apiRequest<OverdueBillReminder[]>(`/api/groups/${reqGroupId}/reminders`),
+        apiRequest<GroupMetricsPayload>(`/api/groups/${reqGroupId}/metrics`),
       ]);
+      if (reqGroupId !== groupId) return;
       group = g;
       sessions = ses;
       members = m;
@@ -155,18 +301,48 @@
       metrics = met;
       ledgerItems = ldg.items;
       ledgerNextCursor = ldg.next_cursor;
-      editName = g.name;
-      editRounding = g.rounding_unit;
-      editAccounts = g.payment_instructions?.accounts ? [...g.payment_instructions.accounts] : [];
-      editHostWa = g.payment_instructions?.host_wa_opt_in ?? '';
-      editNote = g.payment_instructions?.note ?? '';
-      if (g.suggested_categories.length > 0) {
+      if (!preserveSettingsForm) {
+        editName = g.name;
+        editRounding = g.rounding_unit;
+        editAccounts = g.payment_instructions?.accounts ? [...g.payment_instructions.accounts] : [];
+        editHostWa = g.payment_instructions?.host_wa_opt_in ?? '';
+        editNote = g.payment_instructions?.note ?? '';
+      }
+      if (g.suggested_categories.length > 0 && !g.suggested_categories.includes(tplCat)) {
         tplCat = g.suggested_categories[0];
       }
     } catch (err) {
-      loadError = err instanceof ApiClientError ? err.message : 'Gagal memuat data grup.';
+      if (reqGroupId !== groupId) return;
+      loadError = err instanceof ApiClientError ? err.message : 'Gagal memuat data grup. Periksa koneksi Anda.';
     } finally {
-      loading = false;
+      if (reqGroupId === groupId) {
+        loading = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    // Reaktif bila prop groupId berubah tanpa unmount; untrack agar baca `group` tidak memicu loop
+    const currentId = groupId;
+    if (currentId) {
+      untrack(() => {
+        group = null;
+        void loadAll(false);
+      });
+    }
+  });
+
+  async function runConfirmedAction() {
+    if (!confirmAction || confirmBusy) return;
+    confirmBusy = true;
+    confirmErr = null;
+    try {
+      await confirmAction.run();
+      confirmAction = null;
+    } catch (err) {
+      confirmErr = err instanceof ApiClientError ? err.message : 'Aksi gagal diproses. Silakan coba lagi.';
+    } finally {
+      confirmBusy = false;
     }
   }
 
@@ -182,37 +358,56 @@
   async function loadMoreLedger() {
     if (!ledgerNextCursor || ledgerLoadingMore) return;
     ledgerLoadingMore = true;
+    ledgerErr = null;
     try {
       await loadLedger(true);
+    } catch (err) {
+      ledgerErr = err instanceof ApiClientError ? err.message : 'Gagal memuat transaksi berikutnya.';
     } finally {
       ledgerLoadingMore = false;
     }
   }
 
+  function openKasExpenseModal() {
+    kasAmount = '';
+    kasReason = '';
+    kasModalErr = null;
+    showKasModal = true;
+  }
+
   async function submitKasExpense(e: Event) {
     e.preventDefault();
+    kasModalErr = null;
     const amt = parseRupiahInput(kasAmount);
     if (amt === null || amt <= 0) {
-      ledgerErr = 'Nominal pengeluaran kas harus lebih dari Rp0.';
+      kasModalErr = `Nominal pengeluaran kas harus lebih dari ${formatRupiah(0)}.`;
+      return;
+    }
+    if (balances && amt > balances.kas_balance) {
+      kasModalErr = `Nominal melebihi saldo Kas Grup tersedia (${formatRupiah(balances.kas_balance)}).`;
+      return;
+    }
+    if (!kasReason.trim()) {
+      kasModalErr = 'Keterangan pengeluaran wajib diisi.';
       return;
     }
     kasSaving = true;
     ledgerMsg = null;
     ledgerInfo = null;
-    ledgerErr = null;
     try {
       await apiRequest(`/api/groups/${groupId}/kas-expenses`, {
         method: 'POST',
         headers: { 'Idempotency-Key': newIdempotencyKey() },
-        body: JSON.stringify({ amount: amt, reason: kasReason }),
+        body: JSON.stringify({ amount: amt, reason: kasReason.trim() }),
       });
       showKasModal = false;
       kasAmount = '';
       kasReason = '';
       ledgerMsg = `Pengeluaran kas sebesar ${formatRupiah(amt)} tercatat di buku kas.`;
-      await loadAll();
+      showToast(`Pengeluaran kas ${formatRupiah(amt)} tercatat.`);
+      await loadAll(true);
     } catch (err) {
-      ledgerErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pengeluaran kas.';
+      kasModalErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pengeluaran kas.';
     } finally {
       kasSaving = false;
     }
@@ -222,21 +417,25 @@
     reimbTarget = m;
     reimbAmount = String(m.balance);
     reimbNotes = '';
-    ledgerErr = null;
+    reimbModalErr = null;
   }
 
   async function submitReimbursement(e: Event) {
     e.preventDefault();
     if (!reimbTarget) return;
+    reimbModalErr = null;
     const amt = parseRupiahInput(reimbAmount);
     if (amt === null || amt <= 0) {
-      ledgerErr = 'Nominal penggantian harus lebih dari Rp0.';
+      reimbModalErr = `Nominal penggantian harus lebih dari ${formatRupiah(0)}.`;
+      return;
+    }
+    if (amt > reimbTarget.balance) {
+      reimbModalErr = `Nominal melebihi hak ganti ${reimbTarget.display_name} (${formatRupiah(reimbTarget.balance)}).`;
       return;
     }
     reimbSaving = true;
     ledgerMsg = null;
     ledgerInfo = null;
-    ledgerErr = null;
     try {
       const res = await apiRequest<{ treasury_notice: string | null }>(
         `/api/groups/${groupId}/reimbursements`,
@@ -254,32 +453,44 @@
       reimbTarget = null;
       ledgerMsg = `Penggantian talangan ke ${name} sebesar ${formatRupiah(amt)} berhasil dicatat.`;
       ledgerInfo = res.treasury_notice;
-      await loadAll();
+      showToast(`Penggantian ke ${name} tercatat.`);
+      await loadAll(true);
     } catch (err) {
-      ledgerErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat penggantian.';
+      reimbModalErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat penggantian.';
     } finally {
       reimbSaving = false;
     }
   }
 
+  function openReverseModal(txn: LedgerTxnItem) {
+    reverseTarget = txn;
+    reverseReason = '';
+    reverseModalErr = null;
+  }
+
   async function submitReverseTxn(e: Event) {
     e.preventDefault();
     if (!reverseTarget) return;
+    reverseModalErr = null;
+    if (!reverseReason.trim()) {
+      reverseModalErr = 'Alasan koreksi wajib diisi.';
+      return;
+    }
     reversing = true;
     ledgerMsg = null;
     ledgerInfo = null;
-    ledgerErr = null;
     try {
       await apiRequest(`/api/groups/${groupId}/ledger/${reverseTarget.id}/reverse`, {
         method: 'POST',
-        body: JSON.stringify({ reason: reverseReason }),
+        body: JSON.stringify({ reason: reverseReason.trim() }),
       });
       reverseTarget = null;
       reverseReason = '';
-      ledgerMsg = 'Transaksi berhasil dikoreksi / dibatalkan (entri reversal ditambahkan ke buku kas).';
-      await loadAll();
+      ledgerMsg = 'Transaksi berhasil dikoreksi melalui jurnal pembalik di buku kas.';
+      showToast('Transaksi berhasil dikoreksi.');
+      await loadAll(true);
     } catch (err) {
-      ledgerErr = err instanceof ApiClientError ? err.message : 'Gagal melakukan koreksi transaksi.';
+      reverseModalErr = err instanceof ApiClientError ? err.message : 'Gagal melakukan koreksi transaksi.';
     } finally {
       reversing = false;
     }
@@ -293,19 +504,32 @@
     reversal: { label: 'Koreksi', cls: 'badge-error badge-soft' },
   };
 
-  onMount(() => {
-    void loadAll();
-  });
-
   async function createSession(e: Event) {
     e.preventDefault();
-    sessNotice = null;
+    if (creatingSession) return;
+    sessError = null;
+
+    const trimmedTitle = newSessTitle.trim();
+    if (!trimmedTitle) {
+      sessError = 'Judul sesi atau acara wajib diisi.';
+      return;
+    }
+    if (!newSessStart.trim()) {
+      sessError = 'Tanggal mulai sesi wajib diisi.';
+      return;
+    }
+    if (newSessEnd.trim() && newSessEnd < newSessStart) {
+      sessError = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+      return;
+    }
+
+    creatingSession = true;
     try {
       const parsedBudget = parseRupiahInput(newSessBudget);
       const res = await apiRequest<{ id: string }>(`/api/groups/${groupId}/sessions`, {
         method: 'POST',
         body: JSON.stringify({
-          title: newSessTitle,
+          title: trimmedTitle,
           starts_at: `${newSessStart}T12:00:00Z`,
           ends_at: newSessEnd.trim() ? `${newSessEnd}T12:00:00Z` : null,
           target_budget: parsedBudget && parsedBudget > 0 ? parsedBudget : null,
@@ -314,20 +538,33 @@
       newSessTitle = '';
       newSessEnd = '';
       newSessBudget = '';
+      showCreateSessionSheet = false;
       onNavigate(`/g/${groupId}/s/${res.id}`);
     } catch (err) {
-      sessNotice = err instanceof ApiClientError ? err.message : 'Gagal membuat sesi.';
+      sessError = err instanceof ApiClientError ? err.message : 'Gagal membuat sesi baru.';
+    } finally {
+      creatingSession = false;
     }
   }
 
   async function addMember(e: Event) {
     e.preventDefault();
+    if (addingMember) return;
     memberNotice = null;
+    memberError = null;
+
+    const trimmedName = newMemberName.trim();
+    if (!trimmedName) {
+      memberError = 'Nama tampilan anggota atau tamu wajib diisi.';
+      return;
+    }
+
+    addingMember = true;
     try {
       await apiRequest(`/api/groups/${groupId}/members`, {
         method: 'POST',
         body: JSON.stringify({
-          display_name: newMemberName,
+          display_name: trimmedName,
           phone: newMemberPhone.trim() || null,
           role: newMemberRole,
           default_weight_centi: newMemberWeight,
@@ -336,21 +573,45 @@
       newMemberName = '';
       newMemberPhone = '';
       newMemberWeight = 100;
-      memberNotice = 'Anggota/tamu berhasil ditambahkan.';
-      await loadAll();
+      showAddMemberSheet = false;
+      memberNotice = `${trimmedName} berhasil ditambahkan ke grup.`;
+      showToast(`${trimmedName} ditambahkan.`);
+      await loadAll(true);
     } catch (err) {
-      memberNotice = err instanceof ApiClientError ? err.message : 'Gagal menambah anggota.';
+      memberError = err instanceof ApiClientError ? err.message : 'Gagal menambah anggota.';
+    } finally {
+      addingMember = false;
     }
   }
 
-  async function removeMember(mid: string) {
-    await apiRequest(`/api/groups/${groupId}/members/${mid}`, { method: 'DELETE' });
-    await loadAll();
+  function requestRemoveMember(m: MemberItem) {
+    confirmErr = null;
+    confirmAction = {
+      title: `Hapus ${m.display_name}?`,
+      description:
+        'Anggota akan dinonaktifkan dari sesi baru. Riwayat buku kas dan saldo yang sudah tercatat tetap aman dan tidak hilang.',
+      confirmLabel: 'Ya, Nonaktifkan',
+      tone: 'error',
+      run: async () => {
+        await apiRequest(`/api/groups/${groupId}/members/${m.id}`, { method: 'DELETE' });
+        memberNotice = `${m.display_name} dinonaktifkan dari daftar anggota aktif.`;
+        showToast(`${m.display_name} dinonaktifkan.`);
+        await loadAll(true);
+      },
+    };
   }
 
   function addTemplateCost() {
+    tplError = null;
     const price = parseRupiahInput(tplPrice);
-    if (!tplLabel.trim() || price === null || price < 0) return;
+    if (!tplLabel.trim()) {
+      tplError = 'Isi nama pos biaya bawaan terlebih dahulu.';
+      return;
+    }
+    if (price === null || price < 0) {
+      tplError = 'Masukkan nominal Rupiah yang valid untuk pos biaya.';
+      return;
+    }
     scCostItems = [
       ...scCostItems,
       { category: tplCat, label: tplLabel.trim(), quantity: 1, unit_price: price },
@@ -361,18 +622,34 @@
 
   async function createSchedule(e: Event) {
     e.preventDefault();
+    if (creatingSchedule) return;
     scheduleNotice = null;
+    scheduleError = null;
+    tplError = null;
+
+    const trimmedName = scName.trim();
+    if (!trimmedName) {
+      scheduleError = 'Nama jadwal rutin wajib diisi.';
+      return;
+    }
+    if (!scTime.trim()) {
+      scheduleError = 'Jam mulai wajib diisi.';
+      return;
+    }
+
     const rrule =
       scFreq === 'weekly'
         ? `FREQ=WEEKLY;BYDAY=${scDay}`
         : scFreq === 'biweekly'
           ? `FREQ=WEEKLY;INTERVAL=2;BYDAY=${scDay}`
           : `FREQ=MONTHLY;BYMONTHDAY=${scMonthDay}`;
+
+    creatingSchedule = true;
     try {
       await apiRequest(`/api/groups/${groupId}/schedules`, {
         method: 'POST',
         body: JSON.stringify({
-          name: scName,
+          name: trimmedName,
           rrule,
           default_start_time: scTime,
           lead_days: scLeadDays,
@@ -381,24 +658,50 @@
       });
       scName = '';
       scCostItems = [];
-      scheduleNotice = 'Jadwal rutin berhasil dibuat (cron otomatis membuat sesi).';
-      await loadAll();
+      showCreateScheduleSheet = false;
+      scheduleNotice = `Jadwal "${trimmedName}" tersimpan. Sesi baru dibuat otomatis sesuai jadwal.`;
+      showToast('Jadwal rutin dibuat.');
+      await loadAll(true);
     } catch (err) {
-      scheduleNotice = err instanceof ApiClientError ? err.message : 'Gagal membuat jadwal.';
+      scheduleError = err instanceof ApiClientError ? err.message : 'Gagal membuat jadwal rutin.';
+    } finally {
+      creatingSchedule = false;
     }
   }
 
   async function toggleSchedule(s: ScheduleItem) {
-    await apiRequest(`/api/groups/${groupId}/schedules/${s.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ active: !s.active }),
-    });
-    await loadAll();
+    if (togglingScheduleId === s.id) return;
+    togglingScheduleId = s.id;
+    scheduleError = null;
+    try {
+      await apiRequest(`/api/groups/${groupId}/schedules/${s.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: !s.active }),
+      });
+      showToast(!s.active ? `Jadwal "${s.name}" diaktifkan.` : `Jadwal "${s.name}" dijeda.`);
+      await loadAll(true);
+    } catch (err) {
+      scheduleError = err instanceof ApiClientError ? err.message : 'Gagal mengubah status jadwal.';
+    } finally {
+      togglingScheduleId = null;
+    }
   }
 
-  async function deleteSchedule(sid: string) {
-    await apiRequest(`/api/groups/${groupId}/schedules/${sid}`, { method: 'DELETE' });
-    await loadAll();
+  function requestDeleteSchedule(s: ScheduleItem) {
+    confirmErr = null;
+    confirmAction = {
+      title: `Hapus jadwal "${s.name}"?`,
+      description:
+        'Jadwal rutin ini akan berhenti membuat sesi otomatis di masa depan. Sesi yang sudah terbentuk tidak ikut terhapus.',
+      confirmLabel: 'Ya, Hapus Jadwal',
+      tone: 'error',
+      run: async () => {
+        await apiRequest(`/api/groups/${groupId}/schedules/${s.id}`, { method: 'DELETE' });
+        scheduleNotice = `Jadwal "${s.name}" berhasil dihapus.`;
+        showToast('Jadwal rutin dihapus.');
+        await loadAll(true);
+      },
+    };
   }
 
   function addPaymentAccount() {
@@ -412,49 +715,109 @@
 
   async function saveSettings(e: Event) {
     e.preventDefault();
+    if (savingSettings) return;
     settingsNotice = null;
     settingsError = null;
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      settingsError = 'Nama grup tidak boleh kosong.';
+      return;
+    }
+    const incompleteAccounts = editAccounts.filter(
+      (a) => (a.label.trim() && !a.number.trim()) || (!a.label.trim() && a.number.trim()),
+    );
+    if (incompleteAccounts.length > 0) {
+      settingsError = 'Lengkapi nama bank/e-wallet dan nomor rekening pada setiap baris, atau hapus baris kosong.';
+      return;
+    }
+
+    savingSettings = true;
     try {
       await apiRequest(`/api/groups/${groupId}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          name: editName,
+          name: trimmedName,
           rounding_unit: editRounding,
           payment_instructions: {
-            accounts: editAccounts.filter((a) => a.label.trim() && a.number.trim()),
+            accounts: editAccounts
+              .filter((a) => a.label.trim() && a.number.trim())
+              .map((a) => ({
+                label: a.label.trim(),
+                number: a.number.trim(),
+                holder: a.holder.trim(),
+              })),
             host_wa_opt_in: editHostWa.trim() || null,
             note: editNote.trim() || null,
           },
         }),
       });
-      settingsNotice = 'Pengaturan grup tersimpan (berlaku untuk sesi yang belum ditagih).';
-      await loadAll();
+      settingsNotice = 'Pengaturan grup tersimpan (pembulatan baru berlaku untuk sesi yang belum ditagih).';
+      showToast('Pengaturan grup disimpan.');
+      await loadAll(false);
       await onGroupsChanged();
     } catch (err) {
-      settingsError = err instanceof ApiClientError ? err.message : 'Gagal menyimpan pengaturan.';
+      settingsError = err instanceof ApiClientError ? err.message : 'Gagal menyimpan pengaturan grup.';
+    } finally {
+      savingSettings = false;
     }
   }
 
-  async function resetShareToken() {
-    await apiRequest(`/api/groups/${groupId}/reset-share-token`, { method: 'POST' });
-    settingsNotice = 'Tautan berbagi grup berhasil diperbarui (tautan lama tidak berlaku lagi).';
-    await loadAll();
+  function requestResetShareToken() {
+    confirmErr = null;
+    confirmAction = {
+      title: 'Perbarui tautan berbagi grup?',
+      description:
+        'Tautan lama yang pernah dibagikan di WhatsApp akan langsung tidak berlaku lagi. Perubahan form pengaturan yang belum disimpan tetap aman.',
+      confirmLabel: 'Ya, Perbarui Tautan',
+      tone: 'warning',
+      run: async () => {
+        await apiRequest(`/api/groups/${groupId}/reset-share-token`, { method: 'POST' });
+        settingsNotice = 'Tautan berbagi grup berhasil diperbarui. Bagikan tautan baru ke grup WhatsApp.';
+        showToast('Share Link grup diperbarui.');
+        await loadAll(true);
+      },
+    };
   }
 
-  function showToast(msg: string) {
-    toastText = msg;
-    setTimeout(() => {
-      if (toastText === msg) toastText = null;
-    }, 2400);
+  function requestToggleArchive() {
+    if (!group) return;
+    const willArchive = group.status === 'active';
+    confirmErr = null;
+    confirmAction = {
+      title: willArchive ? `Arsipkan grup "${group.name}"?` : `Aktifkan kembali "${group.name}"?`,
+      description: willArchive
+        ? 'Jadwal rutin akan dijeda dan tautan berbagi publik dinonaktifkan. Seluruh riwayat buku kas tetap tersimpan.'
+        : 'Grup akan kembali aktif sehingga sesi baru dan tautan berbagi dapat digunakan lagi.',
+      confirmLabel: willArchive ? 'Ya, Arsipkan' : 'Ya, Aktifkan',
+      tone: willArchive ? 'error' : 'warning',
+      run: async () => {
+        const next = willArchive ? 'archived' : 'active';
+        await apiRequest(`/api/groups/${groupId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: next }),
+        });
+        settingsNotice = willArchive ? 'Grup telah diarsipkan.' : 'Grup kembali aktif.';
+        showToast(willArchive ? 'Grup diarsipkan.' : 'Grup diaktifkan.');
+        await loadAll(true);
+        await onGroupsChanged();
+      },
+    };
   }
 
   async function copyShareLink() {
     if (!group || typeof window === 'undefined') return;
     const url = `${window.location.origin}/share/${group.share_token}`;
-    await navigator.clipboard?.writeText(url);
-    copiedShare = true;
-    showToast('Share Link grup disalin!');
-    setTimeout(() => (copiedShare = false), 2000);
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(url);
+      copiedShare = true;
+      showToast('Share Link grup disalin!');
+      if (copiedShareTimer) clearTimeout(copiedShareTimer);
+      copiedShareTimer = setTimeout(() => (copiedShare = false), 2000);
+    } catch {
+      showToast('Gagal menyalin otomatis. Salin tautan dari tombol Bagikan WA.');
+    }
   }
 
   function buildShareGroupWaHref(): string {
@@ -475,40 +838,399 @@
   async function copyBulkReminders() {
     if (!group || typeof window === 'undefined' || reminders.length === 0) return;
     const shareUrl = `${window.location.origin}/share/${group.share_token}`;
-    await navigator.clipboard?.writeText(buildOverdueGroupReminderMessage(group.name, reminders, shareUrl));
-    showToast('Daftar pengingat massal H+1 disalin!');
-  }
-
-  async function toggleArchive() {
-    if (!group) return;
-    const next = group.status === 'active' ? 'archived' : 'active';
-    await apiRequest(`/api/groups/${groupId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: next }),
-    });
-    await loadAll();
-    await onGroupsChanged();
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
+      await navigator.clipboard.writeText(buildOverdueGroupReminderMessage(group.name, reminders, shareUrl));
+      showToast('Daftar pengingat massal H+1 disalin!');
+    } catch {
+      showToast('Gagal menyalin otomatis. Gunakan tombol Ingatkan WA per peserta.');
+    }
   }
 </script>
 
-<section class="mx-auto flex max-w-3xl flex-col gap-5">
+{#snippet createSessionForm(inSheet: boolean)}
+  <form class={inSheet ? 'flex flex-col gap-3.5 pt-1' : 'flex flex-col gap-3.5 p-5'} onsubmit={createSession} novalidate>
+    <h2 class="font-display text-base font-bold text-base-content">Buat Sesi atau Acara Baru</h2>
+    <label class="flex flex-col gap-1.5 text-xs">
+      <span class="font-semibold text-base-content/85">Judul Sesi / Acara</span>
+      <input
+        type="text"
+        name="session_title"
+        data-autofocus
+        class={sessError && !newSessTitle.trim() ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
+        placeholder="Mis. Futsal Kamis 18 Des atau Outing Vila"
+        bind:value={newSessTitle}
+        oninput={() => {
+          if (sessError) sessError = null;
+        }}
+        maxlength="80"
+        aria-invalid={Boolean(sessError && !newSessTitle.trim())}
+        aria-describedby={sessError ? 'gd-sess-error' : undefined}
+        required
+      />
+    </label>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Tanggal Mulai</span>
+        <input
+          type="date"
+          name="session_start"
+          class="input min-h-11 w-full rounded-xl"
+          bind:value={newSessStart}
+          onchange={() => {
+            if (newSessEnd && newSessStart && newSessEnd < newSessStart) newSessEnd = newSessStart;
+            if (sessError) sessError = null;
+          }}
+          required
+        />
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Tanggal Selesai (opsional)</span>
+        <input
+          type="date"
+          name="session_end"
+          min={newSessStart}
+          class="input min-h-11 w-full rounded-xl"
+          bind:value={newSessEnd}
+          onchange={() => {
+            if (sessError) sessError = null;
+          }}
+        />
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Target Budget Rp (opsional)</span>
+        <input
+          type="number"
+          name="session_budget"
+          inputmode="numeric"
+          min="0"
+          step="1"
+          class="input num min-h-11 w-full rounded-xl"
+          placeholder="Mis. 500000"
+          bind:value={newSessBudget}
+        />
+      </label>
+    </div>
+
+    {#if sessError}
+      <div id="gd-sess-error" role="alert" class="alert alert-error alert-soft text-sm">
+        <Icon name="alert" size={16} class="shrink-0" />
+        <span>{sessError}</span>
+      </div>
+    {/if}
+
+    <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+      {#if inSheet}
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={creatingSession}
+          onclick={() => (showCreateSessionSheet = false)}
+        >
+          Batal
+        </button>
+      {/if}
+      <button
+        type="submit"
+        class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold gap-1.5 sm:w-auto"
+        disabled={creatingSession}
+      >
+        <Icon name="plus" size={15} />
+        <span>{creatingSession ? 'Membuat…' : 'Buat Sesi'}</span>
+      </button>
+    </div>
+  </form>
+{/snippet}
+
+{#snippet addMemberForm(inSheet: boolean)}
+  <form class={inSheet ? 'flex flex-col gap-3.5 pt-1' : 'flex flex-col gap-3.5 p-5'} onsubmit={addMember} novalidate>
+    <h2 class="font-display text-base font-bold text-base-content">Tambah Anggota atau Tamu</h2>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Nama Tampilan (wajib)</span>
+        <input
+          type="text"
+          name="member_name"
+          data-autofocus
+          autocomplete="name"
+          class={memberError && !newMemberName.trim() ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
+          placeholder="Mis. Budi Santoso"
+          bind:value={newMemberName}
+          oninput={() => {
+            if (memberError) memberError = null;
+          }}
+          maxlength="60"
+          aria-invalid={Boolean(memberError && !newMemberName.trim())}
+          aria-describedby={memberError ? 'gd-member-error' : undefined}
+          required
+        />
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Nomor WhatsApp (opsional, privat)</span>
+        <input
+          type="tel"
+          name="member_phone"
+          inputmode="tel"
+          autocomplete="tel"
+          spellcheck="false"
+          class="input min-h-11 w-full rounded-xl"
+          placeholder="Mis. 08123456789"
+          bind:value={newMemberPhone}
+        />
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Peran</span>
+        <select name="member_role" class="select min-h-11 w-full rounded-xl" bind:value={newMemberRole}>
+          <option value="member">Anggota tetap</option>
+          <option value="guest">Tamu (cukup nama)</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Bobot Porsi Bawaan</span>
+        <select name="member_weight" class="select min-h-11 w-full rounded-xl" bind:value={newMemberWeight}>
+          <option value={50}>0,5× (anak / separuh porsi)</option>
+          <option value={100}>1× (porsi standar)</option>
+          <option value={120}>1,2× (tarif tamu)</option>
+          <option value={200}>2× (keluarga / 2 orang)</option>
+        </select>
+      </label>
+    </div>
+
+    {#if memberError}
+      <div id="gd-member-error" role="alert" class="alert alert-error alert-soft text-sm">
+        <Icon name="alert" size={16} class="shrink-0" />
+        <span>{memberError}</span>
+      </div>
+    {/if}
+
+    <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+      {#if inSheet}
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={addingMember}
+          onclick={() => (showAddMemberSheet = false)}
+        >
+          Batal
+        </button>
+      {/if}
+      <button
+        type="submit"
+        class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold gap-1.5 sm:w-auto"
+        disabled={addingMember}
+      >
+        <Icon name="plus" size={15} />
+        <span>{addingMember ? 'Menyimpan…' : 'Tambah ke Grup'}</span>
+      </button>
+    </div>
+  </form>
+{/snippet}
+
+{#snippet createScheduleForm(inSheet: boolean)}
+  <form class={inSheet ? 'flex flex-col gap-3.5 pt-1' : 'flex flex-col gap-3.5 p-5'} onsubmit={createSchedule} novalidate>
+    <h2 class="font-display text-base font-bold text-base-content">Buat Jadwal Rutin Otomatis</h2>
+    <label class="flex flex-col gap-1.5 text-xs">
+      <span class="font-semibold text-base-content/85">Nama Jadwal</span>
+      <input
+        type="text"
+        name="schedule_name"
+        data-autofocus
+        class={scheduleError && !scName.trim() ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
+        placeholder="Mis. Futsal Kamis Rutin"
+        bind:value={scName}
+        oninput={() => {
+          if (scheduleError) scheduleError = null;
+        }}
+        maxlength="80"
+        aria-invalid={Boolean(scheduleError && !scName.trim())}
+        aria-describedby={scheduleError ? 'gd-schedule-error' : undefined}
+        required
+      />
+    </label>
+
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Frekuensi</span>
+        <select name="schedule_freq" class="select min-h-11 w-full rounded-xl" bind:value={scFreq}>
+          <option value="weekly">Mingguan</option>
+          <option value="biweekly">Dua mingguan</option>
+          <option value="monthly">Bulanan</option>
+        </select>
+      </label>
+
+      {#if scFreq === 'monthly'}
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Tanggal tiap bulan (1-28)</span>
+          <input
+            type="number"
+            name="schedule_month_day"
+            min="1"
+            max="28"
+            class="input num min-h-11 w-full rounded-xl"
+            bind:value={scMonthDay}
+          />
+        </label>
+      {:else}
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Hari main</span>
+          <select name="schedule_day" class="select min-h-11 w-full rounded-xl" bind:value={scDay}>
+            <option value="MO">Senin</option>
+            <option value="TU">Selasa</option>
+            <option value="WE">Rabu</option>
+            <option value="TH">Kamis</option>
+            <option value="FR">Jumat</option>
+            <option value="SA">Sabtu</option>
+            <option value="SU">Minggu</option>
+          </select>
+        </label>
+      {/if}
+
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Jam Mulai</span>
+        <input
+          type="time"
+          name="schedule_time"
+          class="input num min-h-11 w-full rounded-xl"
+          bind:value={scTime}
+          required
+        />
+      </label>
+
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Buat sesi otomatis sebelum main</span>
+        <select name="schedule_lead" class="select min-h-11 w-full rounded-xl" bind:value={scLeadDays}>
+          <option value={1}>1 hari sebelum main</option>
+          <option value={2}>2 hari sebelum main</option>
+          <option value={3}>3 hari sebelum main</option>
+          <option value={5}>5 hari sebelum main</option>
+          <option value={7}>7 hari sebelum main</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="rounded-xl border border-base-300/80 bg-base-200/50 p-3.5 flex flex-col gap-2.5">
+      <span class="text-xs font-semibold text-base-content">Pos Biaya Bawaan (opsional)</span>
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label class="flex flex-col gap-1 text-xs">
+          <span class="text-base-content/75">Kategori</span>
+          <select name="tpl_cat" class="select min-h-11 w-full rounded-xl bg-base-100" bind:value={tplCat}>
+            {#each group?.suggested_categories ?? ['Lapangan', 'Wasit', 'Minuman', 'Lainnya'] as c}
+              <option value={c}>{c}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span class="text-base-content/75">Nama Pos</span>
+          <input
+            type="text"
+            name="tpl_label"
+            class="input min-h-11 w-full rounded-xl bg-base-100"
+            placeholder="Mis. Sewa Lapangan"
+            bind:value={tplLabel}
+            oninput={() => (tplError = null)}
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          <span class="text-base-content/75">Nominal (Rp)</span>
+          <input
+            type="number"
+            name="tpl_price"
+            inputmode="numeric"
+            min="0"
+            step="1"
+            class="input num min-h-11 w-full rounded-xl bg-base-100"
+            placeholder="Mis. 350000"
+            bind:value={tplPrice}
+            oninput={() => (tplError = null)}
+          />
+        </label>
+        <div class="flex items-end">
+          <button type="button" class="btn btn-outline min-h-11 w-full rounded-xl text-xs font-semibold" onclick={addTemplateCost}>
+            + Tambah Pos Bawaan
+          </button>
+        </div>
+      </div>
+
+      {#if tplError}
+        <p role="alert" class="text-xs font-medium text-error">{tplError}</p>
+      {/if}
+
+      {#if scCostItems.length > 0}
+        <ul class="divide-y divide-base-300/70 rounded-xl bg-base-100 px-3 text-xs">
+          {#each scCostItems as item, idx}
+            <li class="flex items-center justify-between gap-2 py-2">
+              <span class="min-w-0 truncate">
+                <strong>{item.category}</strong>: {item.label} ({formatRupiah(item.unit_price)})
+              </span>
+              <button
+                type="button"
+                class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs text-error"
+                aria-label={`Hapus pos bawaan ${item.label}`}
+                onclick={() => (scCostItems = scCostItems.filter((_, i) => i !== idx))}
+              >
+                Hapus
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+
+    {#if scheduleError}
+      <div id="gd-schedule-error" role="alert" class="alert alert-error alert-soft text-sm">
+        <Icon name="alert" size={16} class="shrink-0" />
+        <span>{scheduleError}</span>
+      </div>
+    {/if}
+
+    <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+      {#if inSheet}
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={creatingSchedule}
+          onclick={() => (showCreateScheduleSheet = false)}
+        >
+          Batal
+        </button>
+      {/if}
+      <button
+        type="submit"
+        class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+        disabled={creatingSchedule}
+      >
+        {creatingSchedule ? 'Menyimpan…' : 'Simpan Jadwal'}
+      </button>
+    </div>
+  </form>
+{/snippet}
+
+<section class="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <button type="button" class="btn btn-sm btn-ghost gap-1.5" onclick={() => onNavigate('/')}>
+    <button
+      type="button"
+      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5"
+      onclick={() => onNavigate('/')}
+    >
       <Icon name="arrow-left" size={14} />
       <span>Semua Grup</span>
     </button>
     {#if group}
-      <div class="flex flex-wrap gap-1.5">
+      <div class="flex flex-wrap items-center gap-2">
         <a
           href={buildShareGroupWaHref()}
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-sm btn-success btn-outline gap-1.5"
+          class="btn btn-success btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
         >
           <Icon name="message" size={14} />
           <span>Bagikan WA</span>
         </a>
-        <button type="button" class="btn btn-sm btn-outline gap-1.5" onclick={copyShareLink}>
+        <button
+          type="button"
+          class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+          onclick={copyShareLink}
+        >
           <SwapIcon active={copiedShare} idleIcon="link" size={14} />
           <span>{copiedShare ? 'Tautan Disalin' : 'Salin Share Link'}</span>
         </button>
@@ -517,43 +1239,54 @@
   </div>
 
   {#if loading}
-    <div class="flex flex-col gap-4" aria-label="Memuat data grup">
+    <div class="flex flex-col gap-4" role="status" aria-busy="true" aria-label="Memuat data grup">
       <div class="skeleton h-20 w-full rounded-box"></div>
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div class="skeleton h-24 w-full rounded-box"></div>
-        <div class="skeleton h-24 w-full rounded-box"></div>
-        <div class="skeleton h-24 w-full rounded-box"></div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="skeleton h-20 w-full rounded-box"></div>
+        <div class="skeleton h-20 w-full rounded-box"></div>
+        <div class="skeleton h-20 w-full rounded-box"></div>
+        <div class="skeleton h-20 w-full rounded-box"></div>
       </div>
       <div class="skeleton h-12 w-full rounded-box"></div>
       <div class="skeleton h-44 w-full rounded-box"></div>
     </div>
   {:else if loadError || !group}
-    <div role="alert" class="alert alert-error alert-soft">
-      <Icon name="alert" size={16} />
-      <span>{loadError ?? 'Grup tidak ditemukan.'}</span>
+    <div role="alert" class="alert alert-error alert-soft flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div class="flex items-center gap-2">
+        <Icon name="alert" size={16} class="shrink-0" />
+        <span>{loadError ?? 'Grup tidak ditemukan.'}</span>
+      </div>
+      <button
+        type="button"
+        class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold"
+        onclick={() => loadAll(false)}
+      >
+        Coba Lagi
+      </button>
     </div>
   {:else}
-    <!-- Header Grup + 4-Angka Buku Kas (Apple Inset Surface) -->
+    <!-- Header Grup + 4-Angka Buku Kas Interaktif (Apple Inset Surface) -->
     <div class="pt-inset-group overflow-hidden">
       <div class="px-5 py-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <h1 class="text-2xl font-bold text-base-content">{group.name}</h1>
-              {#if group.status === 'active'}
-                <span class="badge badge-success badge-soft badge-sm gap-1">
-                  <Icon name="circle-dot" size={11} />
-                  Aktif
-                </span>
-              {:else}
+              {#if group.status !== 'active'}
                 <span class="badge badge-neutral badge-soft badge-sm gap-1">
                   <Icon name="archive" size={11} />
                   Diarsipkan
                 </span>
               {/if}
+              {#if group.plan === 'pro'}
+                <span class="badge badge-primary badge-soft badge-sm gap-1">
+                  <Icon name="star" size={11} />
+                  Host Pro
+                </span>
+              {/if}
             </div>
-            <p class="mt-1 text-xs text-base-content/65">
-              Pembulatan <span class="num font-medium">Rp {group.rounding_unit.toLocaleString('id-ID')}</span>
+            <p class="mt-1 text-xs text-base-content/70">
+              Pembulatan <span class="num font-medium text-base-content">{formatRupiah(group.rounding_unit)}</span>
               · <span class="num">{members.filter((m) => m.is_active === 1).length}</span> anggota aktif
               · <span class="num">{schedules.filter((s) => s.active).length}</span> jadwal rutin
             </p>
@@ -561,92 +1294,124 @@
         </div>
       </div>
 
-      <!-- Strip 4-Angka Buku Kas 3-Akun (PP-LDG-02) -->
+      <!-- Strip 4-Angka Buku Kas Interaktif (High-contrast >= 5.8:1 & Distinct Liability Polarity) -->
       {#if balances}
-        <div class="pt-cash-strip !border-b-0" aria-label="Ringkasan buku kas grup">
-          <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Kas Grup</span>
+        <div class="pt-cash-strip !border-b-0" aria-label="Ringkasan posisi kas grup">
+          <button
+            type="button"
+            class="pt-cash-cell pt-row-interactive text-left"
+            onclick={() => {
+              if (balances && balances.kas_balance > 0) openKasExpenseModal();
+              else switchTab('ledger');
+            }}
+          >
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Kas Grup</span>
             <strong class="num text-lg sm:text-xl font-bold text-success">{formatRupiah(balances.kas_balance)}</strong>
-            <span class="text-[11px] text-base-content/60">Surplus pembulatan &amp; kas</span>
-          </div>
-          <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Dana di Bendahara</span>
+            <span class="text-[11px] text-base-content/70">
+              {balances.kas_balance > 0 ? 'Ketuk untuk pakai kas' : 'Surplus pembulatan & kas'}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="pt-cash-cell pt-row-interactive text-left"
+            onclick={() => switchTab('ledger')}
+          >
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Dana di Bendahara</span>
             <strong class="num text-lg sm:text-xl font-bold {balances.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
               {formatRupiah(balances.treasury_balance)}
             </strong>
-            <span class="text-[11px] text-base-content/60">
+            <span class="text-[11px] text-base-content/70">
               {balances.treasury_balance < 0 ? 'Penggantian didahulukan' : 'Uang setoran yang dipegang'}
             </span>
-          </div>
-          <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Tagihan Terbuka</span>
+          </button>
+          <button
+            type="button"
+            class="pt-cash-cell pt-row-interactive text-left"
+            onclick={() => {
+              if (reminders.length > 0) showRemindersDrawer = true;
+              switchTab('sessions');
+            }}
+          >
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Tagihan Terbuka</span>
             <strong class="num text-lg sm:text-xl font-bold {balances.total_open_bills > 0 ? 'text-warning' : 'text-base-content'}">
               {formatRupiah(balances.total_open_bills)}
             </strong>
-            <span class="text-[11px] text-base-content/60">Belum dilunasi anggota</span>
-          </div>
-          <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">Perlu Diganti</span>
-            <strong class="num text-lg sm:text-xl font-bold {balances.total_to_reimburse > 0 ? 'text-primary' : 'text-base-content/70'}">
+            <span class="text-[11px] text-base-content/70">Belum dilunasi anggota</span>
+          </button>
+          <button
+            type="button"
+            class="pt-cash-cell pt-row-interactive text-left"
+            onclick={() => switchTab('ledger')}
+          >
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Perlu Diganti</span>
+            <strong class="num text-lg sm:text-xl font-bold {balances.total_to_reimburse > 0 ? 'text-info' : 'text-base-content/75'}">
               {formatRupiah(balances.total_to_reimburse)}
             </strong>
-            <span class="text-[11px] text-base-content/60">Hak kredit penalang</span>
-          </div>
+            <span class="text-[11px] text-base-content/70">Hak kredit penalang</span>
+          </button>
         </div>
       {/if}
     </div>
 
     <!-- Kartu "Ingatkan X orang" H+1 lintas sesi grup (PP-SHR-02) -->
     {#if reminders.length > 0}
-      <div class="rounded-box border border-warning/40 bg-warning/8 px-4 py-3.5 flex flex-col gap-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-start gap-2.5">
-            <Icon name="bell" size={18} class="text-warning mt-0.5" />
-            <div>
+      <div class="rounded-box border border-warning/40 bg-warning/10 p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <Icon name="bell" size={18} class="text-warning mt-0.5 shrink-0" />
+            <div class="min-w-0">
               <p class="font-semibold text-sm text-base-content">
-                Ingatkan {reminders.length} orang (H+1 belum lunas)
+                Ingatkan {reminders.length} orang (lewat 24 jam belum lunas)
               </p>
-              <p class="text-xs text-base-content/70">
-                Ada tagihan terbuka lebih dari 24 jam yang bisa langsung diingatkan via WhatsApp.
+              <p class="text-xs text-base-content/75">
+                Tagihan terbuka bisa langsung diingatkan ke WhatsApp secara massal atau per orang.
               </p>
             </div>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" class="btn btn-xs btn-outline gap-1" onclick={copyBulkReminders}>
-              <Icon name="copy" size={12} />
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+              onclick={copyBulkReminders}
+            >
+              <Icon name="copy" size={13} />
               <span>Salin Massal</span>
             </button>
             <button
               type="button"
-              class="btn btn-xs btn-warning gap-1"
+              class="btn btn-warning min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
               aria-expanded={showRemindersDrawer}
+              aria-controls="gd-reminders-drawer"
               onclick={() => (showRemindersDrawer = !showRemindersDrawer)}
             >
-              <span>{showRemindersDrawer ? 'Tutup' : 'Buka Daftar'}</span>
+              <span>{showRemindersDrawer ? 'Tutup Daftar' : 'Buka Daftar'}</span>
               <Icon
                 name="chevron-down"
-                size={12}
+                size={13}
                 class={showRemindersDrawer ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
               />
             </button>
           </div>
         </div>
         {#if showRemindersDrawer}
-          <div class="flex flex-col gap-1.5" transition:drawerReveal>
+          <div id="gd-reminders-drawer" class="pt-inset-group overflow-hidden divide-y divide-base-300/70" transition:drawerReveal>
             {#each reminders as r (r.bill_id)}
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-field border border-base-300 bg-base-100 px-3 py-2 text-xs">
-                <div>
-                  <span class="font-semibold">{r.display_name}</span>
-                  · {r.session_title} · <strong class="num">{formatRupiah(r.remaining_due)}</strong>
-                  <span class="text-base-content/60"> ({r.hours_overdue} jam)</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                <div class="min-w-0">
+                  <span class="font-semibold text-base-content">{r.display_name}</span>
+                  <span class="text-base-content/70"> · {r.session_title}</span>
+                  <span class="block sm:inline text-base-content/75">
+                    · Sisa <strong class="num text-base-content">{formatRupiah(r.remaining_due)}</strong>
+                  </span>
                 </div>
                 <a
                   href={buildReminderWaHref(r)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="btn btn-xs btn-success btn-outline gap-1"
+                  aria-label={`Ingatkan ${r.display_name} lewat WhatsApp`}
+                  class="btn btn-success btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
                 >
-                  <Icon name="message" size={12} />
+                  <Icon name="message" size={13} />
                   <span>Ingatkan WA</span>
                 </a>
               </div>
@@ -656,194 +1421,202 @@
       </div>
     {/if}
 
-    <div role="tablist" class="pt-segmented overflow-x-auto max-w-full self-start">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'sessions'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'sessions')}
-      >
-        Sesi ({sessions.length})
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'ledger'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'ledger')}
-      >
-        Kas &amp; Saldo
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'members'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'members')}
-      >
-        Anggota ({members.length})
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'schedules'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'schedules')}
-      >
-        Jadwal ({schedules.length})
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'settings'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'settings')}
-      >
-        Pengaturan
-      </button>
+    <!-- Bilah Tab Segmented (Scrollable di dalam 390px, WAI-ARIA + Navigasi Panah) -->
+    <div class="w-full min-w-0 overflow-x-auto pb-0.5">
+      <div role="tablist" aria-label="Bagian beranda grup" class="pt-segmented">
+        <button
+          id="gd-tab-sessions"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'sessions'}
+          aria-controls="gd-panel-sessions"
+          tabindex={tab === 'sessions' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('sessions')}
+          onkeydown={(e) => handleTabKeydown(e, 0)}
+        >
+          Sesi ({sessions.length})
+        </button>
+        <button
+          id="gd-tab-ledger"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'ledger'}
+          aria-controls="gd-panel-ledger"
+          tabindex={tab === 'ledger' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('ledger')}
+          onkeydown={(e) => handleTabKeydown(e, 1)}
+        >
+          Kas &amp; Saldo
+        </button>
+        <button
+          id="gd-tab-members"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'members'}
+          aria-controls="gd-panel-members"
+          tabindex={tab === 'members' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('members')}
+          onkeydown={(e) => handleTabKeydown(e, 2)}
+        >
+          Anggota ({members.length})
+        </button>
+        <button
+          id="gd-tab-schedules"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'schedules'}
+          aria-controls="gd-panel-schedules"
+          tabindex={tab === 'schedules' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('schedules')}
+          onkeydown={(e) => handleTabKeydown(e, 3)}
+        >
+          Jadwal ({schedules.length})
+        </button>
+        <button
+          id="gd-tab-settings"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'settings'}
+          aria-controls="gd-panel-settings"
+          tabindex={tab === 'settings' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('settings')}
+          onkeydown={(e) => handleTabKeydown(e, 4)}
+        >
+          Pengaturan
+        </button>
+      </div>
     </div>
 
+    <!-- PANEL 1: SESI -->
     {#if tab === 'sessions'}
-      <div class="card card-border bg-base-100">
-        <form class="card-body gap-3" onsubmit={createSession}>
-          <h2 class="card-title text-base">Buat Sesi / Acara Baru</h2>
-          <input
-            type="text"
-            name="session_title"
-            aria-label="Judul sesi atau acara"
-            class="input input-sm w-full"
-            placeholder="Mis. Futsal Kamis 17 Des atau Outing Vila"
-            bind:value={newSessTitle}
-            maxlength="80"
-            required
-          />
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <label class="flex flex-col gap-1 text-xs">
-              <span>Tanggal mulai</span>
-              <input type="date" class="input input-sm w-full" bind:value={newSessStart} required />
-            </label>
-            <label class="flex flex-col gap-1 text-xs">
-              <span>Tanggal selesai (opsional)</span>
-              <input type="date" class="input input-sm w-full" bind:value={newSessEnd} />
-            </label>
-            <label class="flex flex-col gap-1 text-xs">
-              <span>Target budget Rp (opsional)</span>
-              <input type="number" inputmode="numeric" min="0" step="1" class="input input-sm num w-full" placeholder="Opsional" bind:value={newSessBudget} />
-            </label>
-          </div>
-          {#if sessNotice}
-            <p class="text-xs text-error">{sessNotice}</p>
-          {/if}
-          <div class="card-actions justify-end">
-            <button type="submit" class="btn btn-primary btn-sm">+ Buat Sesi</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="flex flex-col gap-2">
-        {#if sessions.length === 0}
-          <div class="card card-border bg-base-200/40">
-            <div class="card-body text-center text-sm text-base-content/70">
-              Belum ada sesi. Buat sesi baru di atas atau aktifkan jadwal rutin.
-            </div>
-          </div>
-        {:else}
-          {#each sessions as s (s.id)}
+      <div id="gd-panel-sessions" role="tabpanel" aria-labelledby="gd-tab-sessions" class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-display text-base font-bold text-base-content">Daftar Sesi ({sessions.length})</h2>
+          {#if sessions.length > 0}
             <button
               type="button"
-              class="pt-surface pt-row-interactive flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
-              onclick={() => onNavigate(`/g/${groupId}/s/${s.id}`)}
+              class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+              onclick={() => {
+                sessError = null;
+                showCreateSessionSheet = true;
+              }}
             >
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-semibold text-base-content">{s.title}</span>
-                  {#if s.status === 'draft'}
-                    <span class="badge badge-info badge-soft badge-xs gap-1">
-                      <Icon name="clock" size={10} />
-                      Draf
-                    </span>
-                  {:else if s.status === 'billed'}
-                    <span class="badge badge-warning badge-soft badge-xs gap-1">
-                      <Icon name="circle-dot" size={10} />
-                      Ditagih
-                    </span>
-                  {:else}
-                    <span class="badge badge-success badge-soft badge-xs gap-1">
-                      <Icon name="check" size={10} />
-                      Selesai
-                    </span>
-                  {/if}
-                </div>
-                <p class="mt-0.5 text-xs text-base-content/65">
-                  {formatDateId(s.starts_at)}{s.ends_at ? ` – ${formatDateId(s.ends_at)}` : ''}
-                  · Total <span class="num font-medium">{formatRupiah(s.total_cost)}</span>
-                  {#if s.status !== 'draft'}
-                    · Lunas <span class="num font-medium">{s.paid_count}/{s.billed_count}</span>
-                  {/if}
-                </p>
-              </div>
-              <span class="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                Buka
-                <Icon name="arrow-right" size={13} />
-              </span>
+              <Icon name="plus" size={15} />
+              <span>Sesi Baru</span>
             </button>
-          {/each}
-        {/if}
-      </div>
-    {:else if tab === 'ledger'}
-      {#if ledgerMsg}
-        <div role="alert" class="alert alert-success alert-soft text-sm">
-          <Icon name="check-circle" size={16} />
-          <span>{ledgerMsg}</span>
+          {/if}
         </div>
-      {/if}
-      {#if ledgerInfo}
-        <div role="alert" class="alert alert-info alert-soft text-sm">
-          <Icon name="info" size={16} />
-          <span>{ledgerInfo}</span>
-        </div>
-      {/if}
-      {#if ledgerErr}
-        <div role="alert" class="alert alert-error alert-soft text-sm">
-          <Icon name="alert" size={16} />
-          <span>{ledgerErr}</span>
-        </div>
-      {/if}
 
-      {#if balances}
-        <div class="card card-border bg-base-100">
-          <div class="card-body gap-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="card-title text-base">Saldo Anggota (Hitung Langsung Buku Kas)</h2>
+        {#if sessions.length === 0}
+          <div class="pt-inset-group border-dashed p-6 text-center text-sm text-base-content/75">
+            Belum ada sesi di grup ini. Buat sesi pertama Anda di bawah ini.
+          </div>
+          <div class="pt-inset-group">
+            {@render createSessionForm(false)}
+          </div>
+        {:else}
+          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            {#each sortedSessions as s (s.id)}
               <button
                 type="button"
-                class="btn btn-xs btn-outline btn-warning"
+                class="pt-row-interactive flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-left sm:px-5"
+                onclick={() => onNavigate(`/g/${groupId}/s/${s.id}`)}
+              >
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-semibold text-base-content">{s.title}</span>
+                    {#if s.status === 'draft'}
+                      <span class="badge badge-info badge-soft badge-xs gap-1">
+                        <Icon name="clock" size={10} />
+                        Draf
+                      </span>
+                    {:else if s.status === 'billed'}
+                      <span class="badge badge-warning badge-soft badge-xs gap-1">
+                        <Icon name="circle-dot" size={10} />
+                        Ditagih
+                      </span>
+                    {:else}
+                      <span class="badge badge-success badge-soft badge-xs gap-1">
+                        <Icon name="check" size={10} />
+                        Selesai
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="mt-0.5 text-xs text-base-content/70">
+                    {formatDateId(s.starts_at)}{s.ends_at ? ` – ${formatDateId(s.ends_at)}` : ''}
+                    · Total <span class="num font-medium text-base-content/85">{formatRupiah(s.total_cost)}</span>
+                    {#if s.status !== 'draft'}
+                      · Lunas <span class="num font-medium text-base-content/85">{s.paid_count}/{s.billed_count}</span>
+                    {/if}
+                  </p>
+                </div>
+                <span class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
+                  <span>Buka</span>
+                  <Icon name="arrow-right" size={14} />
+                </span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+    <!-- PANEL 2: KAS & SALDO -->
+    {:else if tab === 'ledger'}
+      <div id="gd-panel-ledger" role="tabpanel" aria-labelledby="gd-tab-ledger" class="flex flex-col gap-4">
+        {#if ledgerMsg}
+          <div role="status" aria-live="polite" class="alert alert-success alert-soft text-sm">
+            <Icon name="check-circle" size={16} class="shrink-0" />
+            <span>{ledgerMsg}</span>
+          </div>
+        {/if}
+        {#if ledgerInfo}
+          <div role="status" aria-live="polite" class="alert alert-info alert-soft text-sm">
+            <Icon name="info" size={16} class="shrink-0" />
+            <span>{ledgerInfo}</span>
+          </div>
+        {/if}
+        {#if ledgerErr}
+          <div role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{ledgerErr}</span>
+          </div>
+        {/if}
+
+        {#if balances}
+          <div class="pt-inset-group overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-base-300/70 px-4 py-3.5 sm:px-5">
+              <div>
+                <h2 class="font-display text-base font-bold text-base-content">Saldo Anggota</h2>
+                <p class="text-xs text-base-content/70">Dihitung langsung dari catatan buku kas grup.</p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-outline btn-warning min-h-11 rounded-xl px-3.5 text-xs font-semibold"
                 disabled={balances.kas_balance <= 0}
-                onclick={() => {
-                  showKasModal = true;
-                  kasAmount = '';
-                  kasReason = '';
-                  ledgerErr = null;
-                }}
+                onclick={openKasExpenseModal}
               >
                 - Catat Pengeluaran Kas
               </button>
             </div>
 
             {#if balances.members.length === 0}
-              <p class="text-sm text-base-content/65">Belum ada saldo anggota.</p>
+              <p class="p-5 text-sm text-base-content/70">Belum ada saldo anggota.</p>
             {:else}
-              <div class="flex flex-col gap-2">
+              <div class="divide-y divide-base-300/70">
                 {#each balances.members as m (m.member_id)}
-                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-box border border-base-300 px-3 py-2.5">
-                    <div>
+                  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+                    <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="font-medium text-sm">{m.display_name}</span>
+                        <span class="font-semibold text-sm text-base-content">{m.display_name}</span>
                         {#if m.balance > 0}
-                          <span class="badge badge-success badge-soft badge-xs gap-1">
+                          <span class="badge badge-info badge-soft badge-xs gap-1">
                             <Icon name="check" size={10} />
-                            Perlu Diganti / Kredit
+                            Perlu Diganti
                           </span>
                         {:else if m.balance < 0}
                           <span class="badge badge-warning badge-soft badge-xs gap-1">
@@ -857,20 +1630,20 @@
                           </span>
                         {/if}
                       </div>
-                      <p class="text-xs text-base-content/65">
+                      <p class="mt-0.5 text-xs text-base-content/70">
                         {#if m.open_bills_count > 0}
                           {m.open_bills_count} tagihan terbuka ({formatRupiah(m.open_bills_remaining)})
                         {:else if m.balance > 0}
-                          Kredit tersedia dari talangan / kelebihan bayar
+                          Hak ganti dari talangan atau kelebihan bayar
                         {:else}
                           Tidak ada tunggakan
                         {/if}
                       </p>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2.5">
                       <span
                         class={m.balance > 0
-                          ? 'num font-bold text-sm text-success'
+                          ? 'num font-bold text-sm text-info'
                           : m.balance < 0
                             ? 'num font-bold text-sm text-warning'
                             : 'num font-semibold text-sm text-base-content/70'}
@@ -880,7 +1653,8 @@
                       {#if m.balance > 0}
                         <button
                           type="button"
-                          class="btn btn-xs btn-outline btn-success"
+                          aria-label={`Catat penggantian untuk ${m.display_name}`}
+                          class="btn btn-outline btn-success min-h-11 rounded-xl px-4 text-xs font-semibold"
                           onclick={() => openReimburseModal(m)}
                         >
                           Ganti
@@ -892,17 +1666,15 @@
               </div>
             {/if}
           </div>
-        </div>
-      {/if}
+        {/if}
 
-      <div class="card card-border bg-base-100">
-        <div class="card-body gap-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="card-title text-base">Riwayat Buku Kas Kronologis</h2>
-            <div class="flex flex-wrap gap-2">
+        <div class="pt-inset-group overflow-hidden">
+          <div class="flex flex-col gap-3 border-b border-base-300/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <h2 class="font-display text-base font-bold text-base-content">Riwayat Buku Kas</h2>
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
               <select
                 aria-label="Filter riwayat berdasarkan anggota"
-                class="select select-xs"
+                class="select min-h-11 w-full rounded-xl text-xs sm:w-40"
                 bind:value={ledgerFilterMember}
                 onchange={applyLedgerFilters}
               >
@@ -913,7 +1685,7 @@
               </select>
               <select
                 aria-label="Filter riwayat berdasarkan jenis transaksi"
-                class="select select-xs"
+                class="select min-h-11 w-full rounded-xl text-xs sm:w-40"
                 bind:value={ledgerFilterKind}
                 onchange={applyLedgerFilters}
               >
@@ -922,22 +1694,22 @@
                 <option value="bill_payment">Pembayaran</option>
                 <option value="reimbursement">Penggantian</option>
                 <option value="kas_expense">Pengeluaran Kas</option>
-                <option value="reversal">Koreksi / Reversal</option>
+                <option value="reversal">Koreksi</option>
               </select>
             </div>
           </div>
 
           {#if ledgerItems.length === 0}
-            <p class="text-sm text-base-content/65">
-              Belum ada transaksi buku kas yang tercatat untuk filter ini.
+            <p class="p-5 text-sm text-base-content/70">
+              Belum ada transaksi buku kas yang cocok dengan filter ini.
             </p>
           {:else}
-            <div class="flex flex-col gap-2">
+            <div class="divide-y divide-base-300/70">
               {#each ledgerItems as txn (txn.id)}
                 {@const meta = LEDGER_KIND_BADGE[txn.kind]}
-                <div class="rounded-box border border-base-300 p-3 flex flex-col gap-1.5">
+                <div class="flex flex-col gap-2 px-4 py-3.5 sm:px-5">
                   <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div>
+                    <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class={`badge badge-xs ${meta.cls}`}>{meta.label}</span>
                         {#if txn.is_reversed}
@@ -946,29 +1718,27 @@
                             Sudah Dikoreksi
                           </span>
                         {/if}
-                        <span class="text-[11px] text-base-content/60">{formatDateTimeId(txn.created_at)}</span>
+                        <span class="text-xs text-base-content/70">{formatDateTimeId(txn.created_at)}</span>
                       </div>
-                      <p class={txn.is_reversed ? 'mt-1 text-sm font-medium line-through opacity-60' : 'mt-1 text-sm font-medium'}>
+                      <p class={txn.is_reversed ? 'mt-1 text-sm font-medium line-through opacity-65' : 'mt-1 text-sm font-medium text-base-content'}>
                         {txn.summary_text}
                       </p>
                     </div>
                     {#if txn.can_reverse}
                       <button
                         type="button"
-                        class="btn btn-xs btn-ghost text-error"
-                        onclick={() => {
-                          reverseTarget = txn;
-                          reverseReason = '';
-                        }}
+                        aria-label={`Koreksi transaksi: ${txn.summary_text}`}
+                        class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
+                        onclick={() => openReverseModal(txn)}
                       >
                         Koreksi
                       </button>
                     {/if}
                   </div>
-                  <div class="flex flex-wrap gap-1.5 text-[11px] text-base-content/70">
+                  <div class="flex flex-wrap gap-1.5 text-xs text-base-content/75">
                     {#each txn.entries as ent (ent.id)}
-                      <span class="rounded bg-base-200/70 px-1.5 py-0.5">
-                        {ent.account_label}: {ent.amount > 0 ? `+${formatRupiah(ent.amount)}` : formatRupiah(ent.amount)}
+                      <span class="rounded-lg bg-base-200/80 px-2 py-1 num">
+                        {formatEntryLabel(ent.amount, ent.account_label)}
                       </span>
                     {/each}
                   </div>
@@ -977,10 +1747,10 @@
             </div>
 
             {#if ledgerNextCursor}
-              <div class="mt-2 flex justify-center">
+              <div class="border-t border-base-300/70 p-3.5 flex justify-center">
                 <button
                   type="button"
-                  class="btn btn-xs btn-outline"
+                  class="btn btn-outline min-h-11 rounded-xl px-5 text-xs font-semibold"
                   disabled={ledgerLoadingMore}
                   onclick={loadMoreLedger}
                 >
@@ -991,402 +1761,505 @@
           {/if}
         </div>
       </div>
+
+    <!-- PANEL 3: ANGGOTA -->
     {:else if tab === 'members'}
-      <div class="card card-border bg-base-100">
-        <form class="card-body gap-3" onsubmit={addMember}>
-          <h2 class="card-title text-base">Tambah Anggota / Tamu</h2>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              type="text"
-              name="member_name"
-              autocomplete="name"
-              aria-label="Nama tampilan anggota atau tamu"
-              class="input input-sm w-full"
-              placeholder="Nama tampilan (wajib)"
-              bind:value={newMemberName}
-              maxlength="60"
-              required
-            />
-            <input
-              type="tel"
-              name="member_phone"
-              inputmode="tel"
-              autocomplete="tel"
-              spellcheck="false"
-              aria-label="Nomor WhatsApp anggota (opsional, privat)"
-              class="input input-sm w-full"
-              placeholder="No. WA opsional (0812…, privat)"
-              bind:value={newMemberPhone}
-            />
-            <select aria-label="Peran anggota" class="select select-sm w-full" bind:value={newMemberRole}>
-              <option value="member">Anggota tetap</option>
-              <option value="guest">Tamu (cukup nama)</option>
-            </select>
-            <select aria-label="Bobot porsi bawaan" class="select select-sm w-full" bind:value={newMemberWeight}>
-              <option value={50}>Bobot 0,5× (anak/parsial)</option>
-              <option value={100}>Bobot 1× (standar)</option>
-              <option value={120}>Bobot 1,2× (tamu)</option>
-              <option value={200}>Bobot 2× (keluarga)</option>
-            </select>
-          </div>
-          {#if memberNotice}
-            <p class="text-xs text-base-content/80">{memberNotice}</p>
+      <div id="gd-panel-members" role="tabpanel" aria-labelledby="gd-tab-members" class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-display text-base font-bold text-base-content">Daftar Anggota ({members.length})</h2>
+          {#if members.length > 0}
+            <button
+              type="button"
+              class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+              onclick={() => {
+                memberError = null;
+                showAddMemberSheet = true;
+              }}
+            >
+              <Icon name="plus" size={15} />
+              <span>Tambah Anggota</span>
+            </button>
           {/if}
-          <div class="card-actions justify-end">
-            <button type="submit" class="btn btn-primary btn-sm">+ Tambah</button>
-          </div>
-        </form>
-      </div>
+        </div>
 
-      <div class="flex flex-col gap-2">
-        {#each members as m (m.id)}
-          <div class="card card-border bg-base-100">
-            <div class="card-body flex-row flex-wrap items-center justify-between gap-2 py-3">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span class="font-medium">{m.display_name}</span>
-                  {#if m.role === 'host'}
-                    <span class="badge badge-primary badge-soft badge-xs gap-1">
-                      <Icon name="star" size={10} />
-                      Host
-                    </span>
-                  {:else if m.role === 'guest'}
-                    <span class="badge badge-warning badge-soft badge-xs gap-1">
-                      <Icon name="user" size={10} />
-                      Tamu
-                    </span>
-                  {:else}
-                    <span class="badge badge-neutral badge-soft badge-xs gap-1">
-                      <Icon name="users" size={10} />
-                      Anggota
-                    </span>
-                  {/if}
-                  {#if m.is_active === 0}
-                    <span class="badge badge-ghost badge-xs">Nonaktif</span>
-                  {/if}
+        {#if memberNotice}
+          <div role="status" aria-live="polite" class="alert alert-success alert-soft text-sm">
+            <Icon name="check-circle" size={16} class="shrink-0" />
+            <span>{memberNotice}</span>
+          </div>
+        {/if}
+
+        {#if members.length === 0}
+          <div class="pt-inset-group">
+            {@render addMemberForm(false)}
+          </div>
+        {:else}
+          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            {#each members as m (m.id)}
+              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-semibold text-sm text-base-content">{m.display_name}</span>
+                    {#if m.role === 'host'}
+                      <span class="badge badge-primary badge-soft badge-xs gap-1">
+                        <Icon name="star" size={10} />
+                        Host
+                      </span>
+                    {:else if m.role === 'guest'}
+                      <span class="badge badge-warning badge-soft badge-xs gap-1">
+                        <Icon name="user" size={10} />
+                        Tamu
+                      </span>
+                    {:else}
+                      <span class="badge badge-neutral badge-soft badge-xs gap-1">
+                        <Icon name="users" size={10} />
+                        Anggota
+                      </span>
+                    {/if}
+                    {#if m.is_active === 0}
+                      <span class="badge badge-ghost badge-xs">Nonaktif</span>
+                    {/if}
+                  </div>
+                  <p class="mt-0.5 text-xs text-base-content/70">
+                    Bobot porsi: {formatWeight(m.default_weight_centi)}
+                    {m.phone ? ` · WA: ${m.phone} (privat)` : ' · Tanpa nomor WA'}
+                  </p>
                 </div>
-                <p class="text-xs text-base-content/65">
-                  Bobot default: {formatWeight(m.default_weight_centi)}
-                  {m.phone ? ` · WA: ${m.phone} (privat)` : ' · Tanpa no. WA'}
-                </p>
-              </div>
-              {#if m.role !== 'host' && m.is_active === 1}
-                <button type="button" class="btn btn-xs btn-ghost text-error" onclick={() => removeMember(m.id)}>
-                  Hapus
-                </button>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {:else if tab === 'schedules'}
-      <div class="card card-border bg-base-100">
-        <form class="card-body gap-3" onsubmit={createSchedule}>
-          <h2 class="card-title text-base">Buat Jadwal Rutin</h2>
-          <input
-            type="text"
-            name="schedule_name"
-            aria-label="Nama jadwal rutin"
-            class="input input-sm w-full"
-            placeholder="Mis. Futsal Kamis Malam"
-            bind:value={scName}
-            maxlength="80"
-            required
-          />
-          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <select aria-label="Frekuensi jadwal" class="select select-sm w-full" bind:value={scFreq}>
-              <option value="weekly">Mingguan</option>
-              <option value="biweekly">2 Mingguan</option>
-              <option value="monthly">Bulanan</option>
-            </select>
-            {#if scFreq === 'monthly'}
-              <input type="number" inputmode="numeric" aria-label="Tanggal setiap bulan" min="1" max="31" class="input input-sm num w-full" bind:value={scMonthDay} />
-            {:else}
-              <select aria-label="Hari rutin" class="select select-sm w-full" bind:value={scDay}>
-                <option value="MO">Senin</option>
-                <option value="TU">Selasa</option>
-                <option value="WE">Rabu</option>
-                <option value="TH">Kamis</option>
-                <option value="FR">Jumat</option>
-                <option value="SA">Sabtu</option>
-                <option value="SU">Minggu</option>
-              </select>
-            {/if}
-            <input type="time" aria-label="Jam mulai WIB" class="input input-sm num w-full" bind:value={scTime} required />
-            <select aria-label="Jendela pembuatan sesi otomatis" class="select select-sm w-full" bind:value={scLeadDays}>
-              <option value={1}>Buat H-1</option>
-              <option value={2}>Buat H-2</option>
-              <option value={3}>Buat H-3 (default)</option>
-              <option value={5}>Buat H-5</option>
-              <option value={7}>Buat H-7</option>
-            </select>
-          </div>
-
-          <div class="rounded-box bg-base-200/60 p-3 flex flex-col gap-2">
-            <span class="text-xs font-semibold">Pos biaya bawaan (disalin otomatis ke sesi baru)</span>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-4">
-              <select aria-label="Kategori pos biaya bawaan" class="select select-xs w-full" bind:value={tplCat}>
-                {#each group.suggested_categories as c}
-                  <option value={c}>{c}</option>
-                {/each}
-              </select>
-              <input type="text" aria-label="Nama pos biaya bawaan" class="input input-xs w-full" placeholder="Nama pos (mis. Lapangan)" bind:value={tplLabel} />
-              <input type="number" inputmode="numeric" aria-label="Nominal pos biaya bawaan" min="0" step="1" class="input input-xs num w-full" placeholder="Nominal Rp" bind:value={tplPrice} />
-              <button type="button" class="btn btn-xs btn-outline" onclick={addTemplateCost}>+ Tambah Pos</button>
-            </div>
-            {#if scCostItems.length > 0}
-              <ul class="space-y-1 text-xs">
-                {#each scCostItems as item, idx}
-                  <li class="flex justify-between">
-                    <span>{item.category}: {item.label} (Rp{item.unit_price.toLocaleString('id-ID')})</span>
-                    <button
-                      type="button"
-                      class="link text-error"
-                      onclick={() => (scCostItems = scCostItems.filter((_, i) => i !== idx))}
-                    >
-                      hapus
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-
-          {#if scheduleNotice}
-            <p class="text-xs">{scheduleNotice}</p>
-          {/if}
-          <div class="card-actions justify-end">
-            <button type="submit" class="btn btn-primary btn-sm">Simpan Jadwal</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="flex flex-col gap-2">
-        {#each schedules as s (s.id)}
-          <div class="card card-border bg-base-100">
-            <div class="card-body flex-row flex-wrap items-center justify-between gap-2 py-3">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span class="font-medium">{s.name}</span>
-                  {#if s.active}
-                    <span class="badge badge-success badge-soft badge-xs gap-1">
-                      <Icon name="circle-dot" size={10} />
-                      Aktif
-                    </span>
-                  {:else}
-                    <span class="badge badge-neutral badge-soft badge-xs gap-1">
-                      <Icon name="clock" size={10} />
-                      Jeda
-                    </span>
-                  {/if}
-                </div>
-                <p class="text-xs text-base-content/65">
-                  {s.rrule} · {s.default_start_time} WIB · Buat H-{s.lead_days} · {s.cost_template.length} pos bawaan
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  class="toggle toggle-sm toggle-primary"
-                  checked={s.active}
-                  onchange={() => toggleSchedule(s)}
-                  aria-label="Aktifkan jadwal"
-                />
-                <button type="button" class="btn btn-xs btn-ghost text-error" onclick={() => deleteSchedule(s.id)}>
-                  Hapus
-                </button>
-              </div>
-            </div>
-          </div>
-        {/each}
-      </div>
-    {:else}
-      <div class="card card-border bg-base-100">
-        <form class="card-body gap-4" onsubmit={saveSettings}>
-          <h2 class="card-title text-base">Pengaturan Grup &amp; Instruksi Pembayaran</h2>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label class="flex flex-col gap-1 text-sm">
-              <span>Nama Grup</span>
-              <input type="text" class="input input-sm w-full" bind:value={editName} required />
-            </label>
-            <label class="flex flex-col gap-1 text-sm">
-              <span>Satuan Pembulatan ke Kas</span>
-              <select class="select select-sm w-full" bind:value={editRounding}>
-                <option value={1}>Rp1 (tanpa pembulatan ratusan)</option>
-                <option value={100}>Rp100</option>
-                <option value={500}>Rp500</option>
-                <option value={1000}>Rp1.000 (default)</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="flex flex-col gap-2">
-            <div class="flex items-center justify-between">
-              <span class="text-sm font-medium">Instruksi Pembayaran Manual (tampil di halaman tagihan peserta)</span>
-              <button type="button" class="btn btn-xs btn-outline" onclick={addPaymentAccount}>
-                + Rekening / E-Wallet
-              </button>
-            </div>
-            {#each editAccounts as acc, idx}
-              <div class="grid grid-cols-1 gap-2 rounded-box bg-base-200/50 p-2 sm:grid-cols-4">
-                <input type="text" aria-label={`Nama bank atau e-wallet #${idx + 1}`} class="input input-xs" placeholder="BCA / GoPay / DANA" bind:value={acc.label} />
-                <input type="text" inputmode="numeric" spellcheck="false" aria-label={`Nomor rekening atau HP #${idx + 1}`} class="input input-xs font-mono num" placeholder="No. Rekening / HP" bind:value={acc.number} />
-                <input type="text" aria-label={`Nama pemilik rekening #${idx + 1}`} class="input input-xs" placeholder="Atas nama" bind:value={acc.holder} />
-                <button type="button" class="btn btn-xs btn-ghost text-error" onclick={() => removePaymentAccount(idx)}>
-                  Hapus
-                </button>
+                {#if m.role !== 'host' && m.is_active === 1}
+                  <button
+                    type="button"
+                    aria-label={`Nonaktifkan anggota ${m.display_name}`}
+                    class="btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold text-error"
+                    onclick={() => requestRemoveMember(m)}
+                  >
+                    Hapus
+                  </button>
+                {/if}
               </div>
             {/each}
           </div>
-
-          <label class="flex flex-col gap-1 text-sm">
-            <span>Nomor WA Host untuk tombol "Konfirmasi Bayar via WA" (opsional, opt-in)</span>
-            <input type="tel" name="host_wa" inputmode="tel" autocomplete="tel" spellcheck="false" class="input input-sm w-full" placeholder="Kosongkan jika tidak ingin menampilkan nomor WA Host" bind:value={editHostWa} />
-          </label>
-
-          <label class="flex flex-col gap-1 text-sm">
-            <span>Catatan pembayaran (opsional)</span>
-            <input type="text" class="input input-sm w-full" placeholder="Mis. Tulis nama di berita transfer" bind:value={editNote} />
-          </label>
-
-          {#if settingsNotice}
-            <div role="alert" class="alert alert-success alert-soft text-sm">
-              <Icon name="check-circle" size={16} />
-              <span>{settingsNotice}</span>
-            </div>
-          {/if}
-          {#if settingsError}
-            <div role="alert" class="alert alert-error alert-soft text-sm">
-              <Icon name="alert" size={16} />
-              <span>{settingsError}</span>
-            </div>
-          {/if}
-
-          <div class="card-actions justify-between">
-            <div class="flex flex-wrap gap-2">
-              <button type="button" class="btn btn-xs btn-outline gap-1" onclick={resetShareToken}>
-                <Icon name="refresh" size={12} />
-                <span>Putar Ulang Share Link</span>
-              </button>
-              <button type="button" class="btn btn-xs btn-ghost text-error gap-1" onclick={toggleArchive}>
-                <Icon name="archive" size={12} />
-                <span>{group.status === 'active' ? 'Arsipkan Grup' : 'Aktifkan Grup'}</span>
-              </button>
-            </div>
-            <button type="submit" class="btn btn-primary btn-sm">Simpan Pengaturan</button>
-          </div>
-        </form>
+        {/if}
       </div>
 
-      <!-- Paket & 4 Metrik Validasi MVP (PP-REL-02) -->
-      {#if metrics}
-        <div class="pt-surface p-5 flex flex-col gap-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-base font-bold">Paket &amp; Ringkasan Aktivitas Grup</h2>
-            {#if metrics.plan === 'pro'}
-              <span class="badge badge-primary badge-soft badge-sm gap-1">
-                <Icon name="star" size={11} />
-                Host Pro
-              </span>
-            {:else}
-              <span class="badge badge-neutral badge-soft badge-sm gap-1">
-                <Icon name="circle-dot" size={11} />
-                Paket Gratis
-              </span>
+    <!-- PANEL 4: JADWAL -->
+    {:else if tab === 'schedules'}
+      <div id="gd-panel-schedules" role="tabpanel" aria-labelledby="gd-tab-schedules" class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-display text-base font-bold text-base-content">Jadwal Rutin ({schedules.length})</h2>
+          {#if schedules.length > 0}
+            <button
+              type="button"
+              class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+              onclick={() => {
+                scheduleError = null;
+                tplError = null;
+                showCreateScheduleSheet = true;
+              }}
+            >
+              <Icon name="plus" size={15} />
+              <span>Buat Jadwal</span>
+            </button>
+          {/if}
+        </div>
+
+        {#if scheduleNotice}
+          <div role="status" aria-live="polite" class="alert alert-success alert-soft text-sm">
+            <Icon name="check-circle" size={16} class="shrink-0" />
+            <span>{scheduleNotice}</span>
+          </div>
+        {/if}
+        {#if scheduleError && schedules.length > 0 && !showCreateScheduleSheet}
+          <div role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{scheduleError}</span>
+          </div>
+        {/if}
+
+        {#if schedules.length === 0}
+          <div class="pt-inset-group border-dashed p-6 text-center text-sm text-base-content/75">
+            Belum ada jadwal rutin. Buat jadwal agar sesi dan daftar biaya bawaan dibuat otomatis sebelum hari main.
+          </div>
+          <div class="pt-inset-group">
+            {@render createScheduleForm(false)}
+          </div>
+        {:else}
+          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            {#each schedules as s (s.id)}
+              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-semibold text-sm text-base-content">{s.name}</span>
+                    {#if s.active}
+                      <span class="badge badge-success badge-soft badge-xs gap-1">
+                        <Icon name="circle-dot" size={10} />
+                        Aktif
+                      </span>
+                    {:else}
+                      <span class="badge badge-neutral badge-soft badge-xs gap-1">
+                        <Icon name="clock" size={10} />
+                        Dijeda
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="mt-0.5 text-xs text-base-content/70">
+                    {formatRruleId(s.rrule)} · Jam {s.default_start_time} · Buat otomatis {s.lead_days} hari sebelumnya · {s.cost_template.length} pos biaya
+                  </p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label class="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs text-base-content/80 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      class="toggle toggle-primary"
+                      checked={s.active}
+                      disabled={togglingScheduleId === s.id}
+                      onchange={() => toggleSchedule(s)}
+                      aria-label={`Aktifkan jadwal ${s.name}`}
+                    />
+                    <span class="hidden sm:inline">{s.active ? 'Aktif' : 'Jeda'}</span>
+                  </label>
+                  <button
+                    type="button"
+                    aria-label={`Hapus jadwal ${s.name}`}
+                    class="btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold text-error"
+                    onclick={() => requestDeleteSchedule(s)}
+                  >
+                    Hapus
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+    <!-- PANEL 5: PENGATURAN -->
+    {:else}
+      <div id="gd-panel-settings" role="tabpanel" aria-labelledby="gd-tab-settings" class="flex flex-col gap-4">
+        <div class="pt-inset-group p-5">
+          <form class="flex flex-col gap-4" onsubmit={saveSettings} novalidate>
+            <h2 class="font-display text-base font-bold text-base-content">Pengaturan Grup &amp; Rekening Pembayaran</h2>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label class="flex flex-col gap-1.5 text-xs">
+                <span class="font-semibold text-base-content/85">Nama Grup</span>
+                <input
+                  type="text"
+                  name="settings_name"
+                  aria-invalid={Boolean(settingsError && !editName.trim())}
+                  aria-describedby={settingsError ? 'gd-settings-error' : undefined}
+                  class={settingsError && !editName.trim() ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
+                  bind:value={editName}
+                  required
+                />
+              </label>
+              <label class="flex flex-col gap-1.5 text-xs">
+                <span class="font-semibold text-base-content/85">Satuan Pembulatan ke Kas Grup</span>
+                <select name="settings_rounding" class="select min-h-11 w-full rounded-xl" bind:value={editRounding}>
+                  <option value={1}>{formatRupiah(1)} (tanpa pembulatan)</option>
+                  <option value={100}>{formatRupiah(100)}</option>
+                  <option value={500}>{formatRupiah(500)}</option>
+                  <option value={1000}>{formatRupiah(1000)} (standar)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="flex flex-col gap-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-base-content/85">
+                  Rekening / E-Wallet (tampil di halaman tagihan peserta, maks. 5)
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold"
+                  disabled={editAccounts.length >= 5}
+                  onclick={addPaymentAccount}
+                >
+                  + Rekening / E-Wallet
+                </button>
+              </div>
+              {#if editAccounts.length === 0}
+                <p class="rounded-xl bg-base-200/60 p-3 text-xs text-base-content/70">
+                  Belum ada rekening yang ditambahkan. Tambahkan rekening bank atau e-wallet agar peserta mudah menyalin nomor tujuan transfer.
+                </p>
+              {:else}
+                <div class="flex flex-col gap-2.5">
+                  {#each editAccounts as acc, idx}
+                    <div class="grid grid-cols-1 gap-2 rounded-xl border border-base-300/80 bg-base-200/45 p-3 sm:grid-cols-12">
+                      <label class="flex flex-col gap-1 text-xs sm:col-span-3">
+                        <span class="text-base-content/75">Bank / E-Wallet</span>
+                        <input
+                          type="text"
+                          class="input min-h-11 w-full rounded-xl bg-base-100"
+                          placeholder="BCA / GoPay"
+                          bind:value={acc.label}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1 text-xs sm:col-span-4">
+                        <span class="text-base-content/75">No. Rekening / HP</span>
+                        <input
+                          type="text"
+                          inputmode="numeric"
+                          spellcheck="false"
+                          class="input min-h-11 w-full rounded-xl bg-base-100 font-mono num"
+                          placeholder="1234567890"
+                          bind:value={acc.number}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1 text-xs sm:col-span-3">
+                        <span class="text-base-content/75">Atas Nama</span>
+                        <input
+                          type="text"
+                          class="input min-h-11 w-full rounded-xl bg-base-100"
+                          placeholder="Nama pemilik"
+                          bind:value={acc.holder}
+                        />
+                      </label>
+                      <div class="flex items-end sm:col-span-2">
+                        <button
+                          type="button"
+                          aria-label={`Hapus rekening ${acc.label || idx + 1}`}
+                          class="btn btn-ghost min-h-11 w-full rounded-xl text-xs font-semibold text-error"
+                          onclick={() => removePaymentAccount(idx)}
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label class="flex flex-col gap-1.5 text-xs">
+                <span class="font-semibold text-base-content/85">Nomor WA Host untuk konfirmasi transfer (opsional)</span>
+                <input
+                  type="tel"
+                  name="host_wa"
+                  inputmode="tel"
+                  autocomplete="tel"
+                  spellcheck="false"
+                  class="input min-h-11 w-full rounded-xl"
+                  placeholder="Kosongkan bila tidak ingin ditampilkan"
+                  bind:value={editHostWa}
+                />
+              </label>
+              <label class="flex flex-col gap-1.5 text-xs">
+                <span class="font-semibold text-base-content/85">Catatan Pembayaran (opsional)</span>
+                <input
+                  type="text"
+                  name="payment_note"
+                  class="input min-h-11 w-full rounded-xl"
+                  placeholder="Mis. Tulis nama di berita transfer"
+                  bind:value={editNote}
+                />
+              </label>
+            </div>
+
+            {#if settingsNotice}
+              <div role="status" aria-live="polite" class="alert alert-success alert-soft text-sm">
+                <Icon name="check-circle" size={16} class="shrink-0" />
+                <span>{settingsNotice}</span>
+              </div>
             {/if}
-          </div>
+            {#if settingsError}
+              <div id="gd-settings-error" role="alert" class="alert alert-error alert-soft text-sm">
+                <Icon name="alert" size={16} class="shrink-0" />
+                <span>{settingsError}</span>
+              </div>
+            {/if}
 
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
-            <div class="rounded-field bg-base-200/70 p-3">
-              <p class="text-base-content/65">Grup Aktif</p>
-              <p class="num font-bold text-sm mt-0.5">
-                {metrics.quota.active_groups}{metrics.quota.max_active_groups ? ` / ${metrics.quota.max_active_groups}` : ' (Tanpa batas)'}
-              </p>
+            <div class="flex justify-end pt-1">
+              <button
+                type="submit"
+                class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+                disabled={savingSettings}
+              >
+                {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
+              </button>
             </div>
-            <div class="rounded-field bg-base-200/70 p-3">
-              <p class="text-base-content/65">Jadwal Rutin Aktif</p>
-              <p class="num font-bold text-sm mt-0.5">
-                {metrics.quota.active_schedules}{metrics.quota.max_active_schedules ? ` / ${metrics.quota.max_active_schedules}` : ' (Tanpa batas)'}
-              </p>
-            </div>
-            <div class="rounded-field bg-base-200/70 p-3">
-              <p class="text-base-content/65">Batas Peserta / Sesi</p>
-              <p class="num font-bold text-sm mt-0.5">{metrics.quota.max_participants_per_session} orang</p>
-            </div>
-          </div>
+          </form>
+        </div>
 
-          <div class="divider my-0"></div>
-          <p class="text-xs font-semibold text-base-content/70">4 Metrik Validasi MVP (Tanpa PII)</p>
-          <div class="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <div class="rounded-field border border-base-300 p-3">
-              <p class="text-base-content/65">Median Buat → Terbit</p>
-              <p class="num font-bold text-sm mt-0.5">
-                {metrics.metrics.median_create_to_issue_minutes !== null
-                  ? `${metrics.metrics.median_create_to_issue_minutes} mnt`
-                  : '-'}
-              </p>
-            </div>
-            <div class="rounded-field border border-base-300 p-3">
-              <p class="text-base-content/65">Tagihan Terbit</p>
-              <p class="num font-bold text-sm mt-0.5">{metrics.metrics.total_issued_bills}</p>
-            </div>
-            <div class="rounded-field border border-base-300 p-3">
-              <p class="text-base-content/65">Median Menuju Lunas</p>
-              <p class="num font-bold text-sm mt-0.5">
-                {metrics.metrics.median_hours_to_paid !== null
-                  ? `${metrics.metrics.median_hours_to_paid} jam`
-                  : '-'}
-              </p>
-            </div>
-            <div class="rounded-field border border-base-300 p-3">
-              <p class="text-base-content/65">Akses Tautan Publik</p>
-              <p class="num font-bold text-sm mt-0.5">
-                {metrics.metrics.public_views_total}× ({metrics.metrics.public_access_ratio}×/tagihan)
-              </p>
-            </div>
+        <!-- Aksi Lanjutan Grup (Terpisah dari Simpan Pengaturan + Konfirmasi Fluid Sheet) -->
+        <div class="pt-inset-group p-5 flex flex-col gap-3">
+          <h2 class="font-display text-base font-bold text-base-content">Keamanan Tautan &amp; Status Grup</h2>
+          <p class="text-xs text-base-content/70">
+            Perbarui tautan berbagi jika ingin membatalkan akses tautan lama, atau arsipkan grup bila sudah tidak dipakai.
+          </p>
+          <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <button
+              type="button"
+              class="btn btn-outline min-h-11 w-full rounded-xl px-4 text-xs font-semibold gap-1.5 sm:w-auto"
+              onclick={requestResetShareToken}
+            >
+              <Icon name="refresh" size={14} />
+              <span>Perbarui Share Link</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline btn-error min-h-11 w-full rounded-xl px-4 text-xs font-semibold gap-1.5 sm:w-auto"
+              onclick={requestToggleArchive}
+            >
+              <Icon name="archive" size={14} />
+              <span>{group.status === 'active' ? 'Arsipkan Grup' : 'Aktifkan Kembali Grup'}</span>
+            </button>
           </div>
         </div>
-      {/if}
+
+        <!-- Disclosure Statistik Grup & Kuota (Bahasa Sehari-hari, Tanpa Jargon MVP/PII) -->
+        {#if metrics}
+          <div class="pt-inset-group overflow-hidden">
+            <button
+              type="button"
+              class="flex min-h-14 w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
+              aria-expanded={showGroupStats}
+              aria-controls="gd-group-stats-panel"
+              onclick={() => (showGroupStats = !showGroupStats)}
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-display text-sm font-bold text-base-content">Statistik Grup &amp; Kuota Paket</span>
+                <span class={metrics.plan === 'pro' ? 'badge badge-primary badge-soft badge-xs' : 'badge badge-neutral badge-soft badge-xs'}>
+                  {metrics.plan === 'pro' ? 'Host Pro' : 'Paket Gratis'}
+                </span>
+              </div>
+              <Icon
+                name="chevron-down"
+                size={15}
+                class={showGroupStats ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+              />
+            </button>
+
+            {#if showGroupStats}
+              <div id="gd-group-stats-panel" class="border-t border-base-300/70 p-5 flex flex-col gap-4" transition:drawerReveal>
+                <div class="pt-specimen-strip rounded-xl border border-base-300/70 overflow-hidden">
+                  <div class="pt-specimen-cell">
+                    <span class="text-[11px] text-base-content/70">Grup Aktif</span>
+                    <strong class="num text-sm font-bold text-base-content">
+                      {metrics.quota.active_groups}{metrics.quota.max_active_groups ? ` / ${metrics.quota.max_active_groups}` : ' (Tanpa batas)'}
+                    </strong>
+                  </div>
+                  <div class="pt-specimen-cell">
+                    <span class="text-[11px] text-base-content/70">Jadwal Aktif</span>
+                    <strong class="num text-sm font-bold text-base-content">
+                      {metrics.quota.active_schedules}{metrics.quota.max_active_schedules ? ` / ${metrics.quota.max_active_schedules}` : ' (Tanpa batas)'}
+                    </strong>
+                  </div>
+                  <div class="pt-specimen-cell">
+                    <span class="text-[11px] text-base-content/70">Maks. Peserta / Sesi</span>
+                    <strong class="num text-sm font-bold text-base-content">{metrics.quota.max_participants_per_session} orang</strong>
+                  </div>
+                </div>
+
+                <div class="pt-cash-strip rounded-xl border border-base-300/70 overflow-hidden">
+                  <div class="pt-cash-cell">
+                    <span class="text-[11px] text-base-content/70">Waktu Buat ke Tagih</span>
+                    <strong class="num text-sm font-bold text-base-content">
+                      {metrics.metrics.median_create_to_issue_minutes !== null
+                        ? `${metrics.metrics.median_create_to_issue_minutes} mnt`
+                        : '-'}
+                    </strong>
+                  </div>
+                  <div class="pt-cash-cell">
+                    <span class="text-[11px] text-base-content/70">Total Tagihan Terbit</span>
+                    <strong class="num text-sm font-bold text-base-content">{metrics.metrics.total_issued_bills}</strong>
+                  </div>
+                  <div class="pt-cash-cell">
+                    <span class="text-[11px] text-base-content/70">Rata-rata Waktu Lunas</span>
+                    <strong class="num text-sm font-bold text-base-content">
+                      {metrics.metrics.median_hours_to_paid !== null
+                        ? `${metrics.metrics.median_hours_to_paid} jam`
+                        : '-'}
+                    </strong>
+                  </div>
+                  <div class="pt-cash-cell">
+                    <span class="text-[11px] text-base-content/70">Kunjungan Tautan</span>
+                    <strong class="num text-sm font-bold text-base-content">{metrics.metrics.public_views_total}×</strong>
+                  </div>
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
     {/if}
   {/if}
 
-  <!-- Modal Pengeluaran Kas Grup (PP-LDG-02) -->
+  <!-- Fluid Sheet: Buat Sesi Baru -->
+  <Modal open={showCreateSessionSheet} label="Buat sesi baru" onClose={() => (showCreateSessionSheet = false)}>
+    {@render createSessionForm(true)}
+  </Modal>
+
+  <!-- Fluid Sheet: Tambah Anggota / Tamu -->
+  <Modal open={showAddMemberSheet} label="Tambah anggota atau tamu" onClose={() => (showAddMemberSheet = false)}>
+    {@render addMemberForm(true)}
+  </Modal>
+
+  <!-- Fluid Sheet: Buat Jadwal Rutin -->
+  <Modal open={showCreateScheduleSheet} label="Buat jadwal rutin" onClose={() => (showCreateScheduleSheet = false)}>
+    {@render createScheduleForm(true)}
+  </Modal>
+
+  <!-- Fluid Sheet: Pengeluaran Kas Grup (PP-LDG-02) -->
   <Modal open={Boolean(showKasModal && balances)} label="Catat pengeluaran kas" onClose={() => (showKasModal = false)}>
     {#if balances}
-      <h3 class="text-lg font-bold">Catat Pengeluaran Kas Grup</h3>
-      <p class="mt-1 text-xs text-base-content/70">
+      <h2 class="font-display text-lg font-bold text-base-content">Catat Pengeluaran Kas Grup</h2>
+      <p class="mt-1 text-xs text-base-content/75">
         Saldo Kas Grup tersedia: <strong class="num text-success">{formatRupiah(balances.kas_balance)}</strong>
       </p>
-      <form class="mt-4 flex flex-col gap-3" onsubmit={submitKasExpense}>
-        <label class="flex flex-col gap-1 text-sm">
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitKasExpense} novalidate>
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Nominal (Rp)</span>
           <input
             type="number"
+            name="kas_amount"
+            data-autofocus
             inputmode="numeric"
             min="1"
             max={balances.kas_balance}
             step="1"
-            class="input num w-full"
+            aria-invalid={Boolean(kasModalErr)}
+            aria-describedby={kasModalErr ? 'gd-kas-error' : undefined}
+            class={kasModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
             bind:value={kasAmount}
+            oninput={() => (kasModalErr = null)}
             required
           />
         </label>
-        <label class="flex flex-col gap-1 text-sm">
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Keterangan Pengeluaran (wajib)</span>
           <input
             type="text"
-            class="input w-full"
+            name="kas_reason"
+            aria-invalid={Boolean(kasModalErr && !kasReason.trim())}
+            aria-describedby={kasModalErr ? 'gd-kas-error' : undefined}
+            class="input min-h-11 w-full rounded-xl"
             placeholder="Mis. Beli bola baru atau air mineral"
             bind:value={kasReason}
+            oninput={() => (kasModalErr = null)}
             maxlength="200"
             required
           />
         </label>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onclick={() => (showKasModal = false)}>
+        {#if kasModalErr}
+          <div id="gd-kas-error" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{kasModalErr}</span>
+          </div>
+        {/if}
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={kasSaving}
+            onclick={() => (showKasModal = false)}
+          >
             Batal
           </button>
-          <button type="submit" class="btn btn-warning" disabled={kasSaving}>
+          <button
+            type="submit"
+            class="btn btn-warning min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={kasSaving}
+          >
             {kasSaving ? 'Menyimpan…' : 'Simpan Pengeluaran'}
           </button>
         </div>
@@ -1394,42 +2267,63 @@
     {/if}
   </Modal>
 
-  <!-- Modal Catat Penggantian Penalang (PP-PAY-03) -->
+  <!-- Fluid Sheet: Catat Penggantian Penalang (PP-PAY-03) -->
   <Modal open={Boolean(reimbTarget)} label="Catat penggantian" onClose={() => (reimbTarget = null)}>
     {#if reimbTarget}
-      <h3 class="text-lg font-bold">Catat Penggantian: {reimbTarget.display_name}</h3>
-      <p class="mt-1 text-xs text-base-content/70">
-        Saldo kredit / talangan: <strong class="num text-success">{formatRupiah(reimbTarget.balance)}</strong>.
+      <h2 class="font-display text-lg font-bold text-base-content">Catat Penggantian: {reimbTarget.display_name}</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Saldo hak ganti tersedia: <strong class="num text-info">{formatRupiah(reimbTarget.balance)}</strong>.
       </p>
-      <form class="mt-4 flex flex-col gap-3" onsubmit={submitReimbursement}>
-        <label class="flex flex-col gap-1 text-sm">
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitReimbursement} novalidate>
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Nominal Penggantian (Rp)</span>
           <input
             type="number"
+            name="reimb_amount"
+            data-autofocus
             inputmode="numeric"
             min="1"
             max={reimbTarget.balance}
             step="1"
-            class="input num w-full"
+            aria-invalid={Boolean(reimbModalErr)}
+            aria-describedby={reimbModalErr ? 'gd-reimb-error' : undefined}
+            class={reimbModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
             bind:value={reimbAmount}
+            oninput={() => (reimbModalErr = null)}
             required
           />
         </label>
-        <label class="flex flex-col gap-1 text-sm">
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Catatan (opsional)</span>
           <input
             type="text"
-            class="input w-full"
+            name="reimb_notes"
+            class="input min-h-11 w-full rounded-xl"
             placeholder="Mis. Transfer ganti DP lapangan"
             bind:value={reimbNotes}
             maxlength="200"
           />
         </label>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onclick={() => (reimbTarget = null)}>
+        {#if reimbModalErr}
+          <div id="gd-reimb-error" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{reimbModalErr}</span>
+          </div>
+        {/if}
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={reimbSaving}
+            onclick={() => (reimbTarget = null)}
+          >
             Batal
           </button>
-          <button type="submit" class="btn btn-success" disabled={reimbSaving}>
+          <button
+            type="submit"
+            class="btn btn-success min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={reimbSaving}
+          >
             {reimbSaving ? 'Menyimpan…' : 'Simpan Penggantian'}
           </button>
         </div>
@@ -1437,34 +2331,90 @@
     {/if}
   </Modal>
 
-  <!-- Modal Koreksi / Reversal Transaksi (PP-LDG-02) -->
-  <Modal open={Boolean(reverseTarget)} label="Koreksi transaksi" onClose={() => (reverseTarget = null)}>
+  <!-- Fluid Sheet: Koreksi / Batalkan Transaksi Ledger (PP-LDG-02) -->
+  <Modal open={Boolean(reverseTarget)} label="Koreksi transaksi buku kas" onClose={() => (reverseTarget = null)}>
     {#if reverseTarget}
-      <h3 class="text-lg font-bold">Koreksi / Batalkan Transaksi</h3>
-      <p class="mt-1 text-xs text-base-content/70">
-        Akan membuat entri pembalik (reversal) permanen untuk: <strong>{reverseTarget.summary_text}</strong>.
+      <h2 class="font-display text-lg font-bold text-base-content">Koreksi / Batalkan Transaksi</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Transaksi: <strong>{reverseTarget.summary_text}</strong>. Koreksi akan menambahkan entri pembalik baru sehingga riwayat audit tetap utuh.
       </p>
-      <form class="mt-4 flex flex-col gap-3" onsubmit={submitReverseTxn}>
-        <label class="flex flex-col gap-1 text-sm">
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitReverseTxn} novalidate>
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Alasan Koreksi (wajib)</span>
           <input
             type="text"
-            class="input w-full"
+            name="reverse_reason"
+            data-autofocus
+            aria-invalid={Boolean(reverseModalErr)}
+            aria-describedby={reverseModalErr ? 'gd-reverse-error' : undefined}
+            class={reverseModalErr ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
             placeholder="Mis. Salah nominal atau salah pilih anggota"
             bind:value={reverseReason}
+            oninput={() => (reverseModalErr = null)}
             maxlength="200"
             required
           />
         </label>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onclick={() => (reverseTarget = null)}>
+        {#if reverseModalErr}
+          <div id="gd-reverse-error" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{reverseModalErr}</span>
+          </div>
+        {/if}
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={reversing}
+            onclick={() => (reverseTarget = null)}
+          >
             Tutup
           </button>
-          <button type="submit" class="btn btn-error" disabled={reversing}>
-            {reversing ? 'Memproses…' : 'Koreksi Transaksi'}
+          <button
+            type="submit"
+            class="btn btn-error min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={reversing}
+          >
+            {reversing ? 'Memproses…' : 'Buat Koreksi'}
           </button>
         </div>
       </form>
+    {/if}
+  </Modal>
+
+  <!-- Fluid Sheet: Konfirmasi Bersama untuk Aksi Destruktif -->
+  <Modal open={Boolean(confirmAction)} label={confirmAction?.title ?? 'Konfirmasi aksi'} onClose={() => (confirmAction = null)}>
+    {#if confirmAction}
+      <h2 class="font-display text-lg font-bold text-base-content">{confirmAction.title}</h2>
+      <p class="mt-1.5 text-sm leading-relaxed text-base-content/75">
+        {confirmAction.description}
+      </p>
+      {#if confirmErr}
+        <div role="alert" class="mt-3 alert alert-error alert-soft text-sm">
+          <Icon name="alert" size={16} class="shrink-0" />
+          <span>{confirmErr}</span>
+        </div>
+      {/if}
+      <div class="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={confirmBusy}
+          onclick={() => (confirmAction = null)}
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          class={confirmAction.tone === 'error'
+            ? 'btn btn-error min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'
+            : 'btn btn-warning min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'}
+          disabled={confirmBusy}
+          onclick={runConfirmedAction}
+        >
+          {confirmBusy ? 'Memproses…' : confirmAction.confirmLabel}
+        </button>
+      </div>
     {/if}
   </Modal>
 
