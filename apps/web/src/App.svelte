@@ -183,9 +183,9 @@
             Masuk Host
           </button>
         {:else if isPublicPage}
-          <span class="inline-flex items-center gap-1.5 rounded-full bg-base-300/70 px-3 py-1.5 text-xs font-semibold text-base-content/85">
-            <Icon name="eye" size={13} />
-            Tanpa Login
+          <span class="inline-flex items-center gap-1.5 px-1.5 text-xs font-medium text-base-content/70">
+            <Icon name="eye" size={14} />
+            <span>Tanpa Login</span>
           </span>
         {/if}
       </div>

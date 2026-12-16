@@ -7,9 +7,17 @@ import {
   type SessionWorkspacePayload,
 } from './api';
 
+export function normalizeWaPhone(phone?: string | null): string {
+  const digits = phone?.replace(/\D/g, '') ?? '';
+  if (!digits) return '';
+  if (digits.startsWith('0062')) return `62${digits.slice(4)}`;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  return digits;
+}
+
 export function buildWaUrl(text: string, phone?: string | null): string {
   const encoded = encodeURIComponent(text);
-  const cleanPhone = phone?.replace(/\D/g, '') ?? '';
+  const cleanPhone = normalizeWaPhone(phone);
   return cleanPhone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 

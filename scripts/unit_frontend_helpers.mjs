@@ -103,6 +103,12 @@ runTest('[POS+NEG] Generator WhatsApp merakit wa.me personal & massal tanpa boco
   const personalUrl = buildWaUrl('Halo Andi', '6281234567890');
   assert.ok(personalUrl.startsWith('https://wa.me/6281234567890?text='));
 
+  const localPhoneUrl = buildWaUrl('Halo Host', '0812-3456-7890');
+  assert.ok(localPhoneUrl.startsWith('https://wa.me/6281234567890?text='));
+
+  const plusPhoneUrl = buildWaUrl('Halo Host', '+62 812 3456 7890');
+  assert.ok(plusPhoneUrl.startsWith('https://wa.me/6281234567890?text='));
+
   const groupUrl = buildWaUrl('Halo semua', null);
   assert.ok(groupUrl.startsWith('https://wa.me/?text='));
 
