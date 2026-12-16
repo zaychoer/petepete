@@ -1,4 +1,4 @@
-//! Adapter pengiriman Email OTP tipis (Resend Free default 100/hari, mudah pindah ke Brevo 300/hari — PP-AUTH-02).
+//! Adapter pengiriman Email OTP tipis (Zoho ZeptoMail, Resend, Brevo, atau Console dev - PP-AUTH-02).
 
 use serde_json::json;
 use worker::{Env, Fetch, Headers, Method, Request, RequestInit};
@@ -7,6 +7,7 @@ use crate::error::ApiError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmailProvider {
+    ZeptoMail,
     Resend,
     Brevo,
     Console,
@@ -14,9 +15,22 @@ pub enum EmailProvider {
 
 pub fn resolve_provider(raw: &str) -> EmailProvider {
     match raw.trim().to_ascii_lowercase().as_str() {
+        "zeptomail" | "zoho" => EmailProvider::ZeptoMail,
         "brevo" => EmailProvider::Brevo,
         "console" => EmailProvider::Console,
         _ => EmailProvider::Resend,
+    }
+}
+
+fn format_zeptomail_auth_header(raw_key: &str) -> String {
+    let trimmed = raw_key.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("zoho-enczapikey") {
+        let prefix_len = trimmed.len() - rest.len();
+        let token = trimmed[prefix_len..].trim();
+        format!("Zoho-enczapikey {token}")
+    } else {
+        format!("Zoho-enczapikey {trimmed}")
     }
 }
 
@@ -80,6 +94,55 @@ pub async fn send_otp_email(env: &Env, to_email: &str, code: &str) -> Result<(),
                 worker::console_log!(
                     "EMAIL_PROVIDER=console: OTP 6 digit diterbitkan (PII email & kode tidak dicatat ke log)"
                 );
+            }
+            Ok(())
+        }
+        EmailProvider::ZeptoMail => {
+            let api_key = env
+                .secret("ZEPTOMAIL_API_KEY")
+                .or_else(|_| env.var("ZEPTOMAIL_API_KEY"))
+                .map(|v| v.to_string())
+                .map_err(|_| ApiError::internal("Konfigurasi ZEPTOMAIL_API_KEY belum diatur."))?;
+
+            let api_url = env
+                .var("ZEPTOMAIL_API_URL")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|_| "https://api.zeptomail.com/v1.1/email".to_string());
+
+            let (sender_name, sender_email) = parse_from_header(&from_addr);
+            let payload = json!({
+                "from": {
+                    "address": sender_email,
+                    "name": sender_name,
+                },
+                "to": [
+                    {
+                        "email_address": {
+                            "address": to_email,
+                        }
+                    }
+                ],
+                "subject": subject,
+                "textbody": text,
+                "htmlbody": html,
+            });
+
+            let headers = Headers::new();
+            let _ = headers.set("Accept", "application/json");
+            let _ = headers.set("Content-Type", "application/json");
+            let _ = headers.set("Authorization", &format_zeptomail_auth_header(&api_key));
+
+            let mut init = RequestInit::new();
+            init.with_method(Method::Post)
+                .with_headers(headers)
+                .with_body(Some(payload.to_string().into()));
+
+            let req = Request::new_with_init(api_url.trim(), &init)?;
+            let resp = Fetch::Request(req).send().await?;
+            if resp.status_code() >= 400 {
+                return Err(ApiError::internal(
+                    "Gagal mengirim email OTP melalui ZeptoMail. Coba lagi beberapa saat.",
+                ));
             }
             Ok(())
         }
@@ -171,11 +234,25 @@ mod tests {
         assert!(is_valid_email("budi@gmail.com"));
         assert!(!is_valid_email("budi"));
         assert!(!is_valid_email("a b@gmail.com"));
+        assert_eq!(resolve_provider("zeptomail"), EmailProvider::ZeptoMail);
+        assert_eq!(resolve_provider("zoho"), EmailProvider::ZeptoMail);
         assert_eq!(resolve_provider("brevo"), EmailProvider::Brevo);
         assert_eq!(resolve_provider("resend"), EmailProvider::Resend);
         assert_eq!(
-            parse_from_header("Petepete <auth@petepete.id>"),
-            ("Petepete", "auth@petepete.id")
+            parse_from_header("Petepete <noreply@auth.petepete.zaycho.id>"),
+            ("Petepete", "noreply@auth.petepete.zaycho.id")
+        );
+        assert_eq!(
+            format_zeptomail_auth_header("wSsWdt123"),
+            "Zoho-enczapikey wSsWdt123"
+        );
+        assert_eq!(
+            format_zeptomail_auth_header("Zoho-enczapikey wSsWdt123"),
+            "Zoho-enczapikey wSsWdt123"
+        );
+        assert_eq!(
+            format_zeptomail_auth_header("  zoho-enczapikey   wSsWdt123  "),
+            "Zoho-enczapikey wSsWdt123"
         );
     }
 }

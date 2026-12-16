@@ -32,9 +32,9 @@ npx wrangler d1 migrations apply petepete-prod --remote --config apps/api/wrangl
 
 ### 2.2 Secret Worker (`wrangler secret put`)
 Setel seluruh secret berikut per environment (`--env staging` dan `--env production`):
-- [ ] `OAUTH_STATE_SECRET` (string acak ≥ 32 byte untuk tanda tangan HMAC cookie OAuth)
+- [ ] `OAUTH_COOKIE_SECRET` (string acak >= 32 byte untuk tanda tangan HMAC cookie OAuth)
 - [ ] `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (redirect URI: `https://<domain>/api/auth/google/callback`)
-- [ ] `EMAIL_PROVIDER` (`resend` atau `brevo`), `EMAIL_API_KEY`, `EMAIL_FROM` (custom domain dengan SPF + DKIM aktif)
+- [ ] `EMAIL_PROVIDER` (`zeptomail`, `resend`, atau `brevo`), `ZEPTOMAIL_API_KEY` (atau `RESEND_API_KEY` / `BREVO_API_KEY`), `EMAIL_FROM` (subdomain/domain terverifikasi DKIM + Bounce/SPF)
 - [ ] `SENTRY_DSN` (opsional, PII-scrubbed)
 
 ### 2.3 Topologi Same-Origin Cloudflare Pages + Workers Route

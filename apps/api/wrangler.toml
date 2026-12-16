@@ -32,8 +32,9 @@ routes = [
 APP_BASE_URL = "https://staging-petepete.zaycho.id"
 COOKIE_SECURE = "true"
 SENTRY_ENVIRONMENT = "staging"
-EMAIL_PROVIDER = "resend"
-EMAIL_FROM = "Petepete <noreply@zaycho.id>"
+EMAIL_PROVIDER = "zeptomail"
+EMAIL_FROM = "Petepete <noreply@auth.petepete.zaycho.id>"
+ZEPTOMAIL_API_URL = "https://api.zeptomail.com/v1.1/email"
 
 [[env.staging.d1_databases]]
 binding = "DB"
@@ -51,8 +52,9 @@ routes = [
 APP_BASE_URL = "https://petepete.zaycho.id"
 COOKIE_SECURE = "true"
 SENTRY_ENVIRONMENT = "production"
-EMAIL_PROVIDER = "resend"
-EMAIL_FROM = "Petepete <noreply@zaycho.id>"
+EMAIL_PROVIDER = "zeptomail"
+EMAIL_FROM = "Petepete <noreply@auth.petepete.zaycho.id>"
+ZEPTOMAIL_API_URL = "https://api.zeptomail.com/v1.1/email"
 
 [[env.production.d1_databases]]
 binding = "DB"
