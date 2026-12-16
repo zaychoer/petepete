@@ -601,8 +601,8 @@
 {#if !me}
   <!-- Persuade Surface: Thesis + Flat Interactive Specimen + Full-Width Trust Strip -->
   <section class="flex flex-col gap-8 py-4 lg:gap-10 lg:py-8">
-    <div class="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-      <div class="flex flex-col gap-5 lg:col-span-6">
+    <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+      <div class="flex flex-col gap-5 lg:col-span-6 lg:pt-4">
         <h1 class="text-3xl font-extrabold leading-[1.1] text-base-content sm:text-4xl lg:text-[2.75rem]">
           Patungan grup rapi, buku kas jelas tanpa spreadsheet.
         </h1>
@@ -636,35 +636,35 @@
       <!-- Specimen Interaktif Flattened (Zero Nested Cards) -->
       <div id="demo-specimen" class="lg:col-span-6">
         <div class="pt-inset-group overflow-hidden">
-          <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-            <div class="min-w-0">
-              <p class="font-display text-base font-bold text-base-content">{demoScenario.title}</p>
-              <p class="text-xs text-base-content/70">{demoScenario.subtitle}</p>
+          <div class="flex flex-col gap-2 px-4 py-3.5 sm:px-5">
+            <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <p class="font-display text-base font-bold text-base-content truncate">{demoScenario.title}</p>
+              <div role="group" aria-label="Pilih contoh acara" class="pt-segmented w-full shrink-0 sm:w-auto">
+                <button
+                  type="button"
+                  aria-pressed={demoKey === 'futsal'}
+                  class="pt-seg-btn flex-1 sm:flex-initial text-xs"
+                  onclick={() => {
+                    demoKey = 'futsal';
+                    demoPlayers = 8;
+                  }}
+                >
+                  Futsal Rutin
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={demoKey === 'vila'}
+                  class="pt-seg-btn flex-1 sm:flex-initial text-xs"
+                  onclick={() => {
+                    demoKey = 'vila';
+                    demoPlayers = 10;
+                  }}
+                >
+                  Acara Vila
+                </button>
+              </div>
             </div>
-            <div role="group" aria-label="Pilih contoh acara" class="pt-segmented w-full shrink-0 sm:w-auto">
-              <button
-                type="button"
-                aria-pressed={demoKey === 'futsal'}
-                class="pt-seg-btn flex-1 sm:flex-initial text-xs"
-                onclick={() => {
-                  demoKey = 'futsal';
-                  demoPlayers = 8;
-                }}
-              >
-                Futsal Rutin
-              </button>
-              <button
-                type="button"
-                aria-pressed={demoKey === 'vila'}
-                class="pt-seg-btn flex-1 sm:flex-initial text-xs"
-                onclick={() => {
-                  demoKey = 'vila';
-                  demoPlayers = 10;
-                }}
-              >
-                Acara Vila
-              </button>
-            </div>
+            <p class="text-xs text-base-content/70 truncate">{demoScenario.subtitle}</p>
           </div>
 
           <!-- Kontrol jumlah peserta live (hairline strip, 44x44px steppers) -->
@@ -728,7 +728,7 @@
               <div class="flex items-center justify-between gap-2 px-4 py-3 text-xs sm:px-5">
                 <div class="min-w-0">
                   <p class="truncate font-semibold text-base-content">{row.name}</p>
-                  <p class="text-[11px] text-base-content/70">{row.note}</p>
+                  <p class="truncate text-[11px] text-base-content/70">{row.note}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                   {#if row.status === 'credit'}
