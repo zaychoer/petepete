@@ -192,7 +192,7 @@
     </div>
   </header>
 
-  <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-5xl flex-1 px-4 py-6 focus:outline-none">
+  <main id="main-content" tabindex="-1" class="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-6 focus:outline-none">
     {#if rsvpTokenMatch}
       <PublicRsvpPage rsvpToken={rsvpTokenMatch} />
     {:else if billTokenMatch}
