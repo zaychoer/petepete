@@ -604,10 +604,10 @@
     <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
       <div class="flex flex-col gap-5 lg:col-span-6 lg:pt-4">
         <h1 class="text-3xl font-extrabold leading-[1.1] text-base-content sm:text-4xl lg:text-[2.75rem]">
-          Patungan grup rapi, buku kas jelas tanpa spreadsheet.
+          Patungan bareng, urusan uang nggak perlu ribet.
         </h1>
-        <p class="max-w-[50ch] text-base leading-relaxed text-base-content/75">
-          Catat talangan lapangan atau vila, bagi per porsi, pantau cicilan, lalu kirim satu tautan ke WhatsApp. Teman cek tagihan dan rekening tanpa login.
+        <p class="max-w-[52ch] text-base leading-relaxed text-base-content/75">
+          Ada yang nalangin vila, bayar konsumsi, atau nombok dulu buat acara? Catat semuanya di Petepete. Bagi tagihan per orang, pantau siapa yang sudah bayar atau masih nyicil, lalu bagikan link ke WhatsApp. Teman-teman bisa langsung cek tagihan dan rekening tujuan tanpa perlu login.
         </p>
 
         <div class="flex flex-wrap items-center gap-3 pt-1">
