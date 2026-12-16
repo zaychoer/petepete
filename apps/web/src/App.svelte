@@ -4,6 +4,7 @@
   import { themeStore } from './lib/theme.svelte';
   import Icon from './components/Icon.svelte';
   import Modal from './components/Modal.svelte';
+  import Toast from './components/Toast.svelte';
   import HomePage from './pages/HomePage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
   import AccountPage from './pages/AccountPage.svelte';
@@ -22,6 +23,20 @@
   let groupsError = $state<string | null>(null);
   let showLogoutConfirm = $state(false);
   let loggingOut = $state(false);
+  let isNewHostSetup = $state(false);
+  let appToast = $state<string | null>(null);
+  let appToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function showAppToast(message: string, durationMs = 5500) {
+    if (appToastTimer) {
+      clearTimeout(appToastTimer);
+    }
+    appToast = message;
+    appToastTimer = setTimeout(() => {
+      appToast = null;
+      appToastTimer = null;
+    }, durationMs);
+  }
 
   const rsvpTokenMatch = $derived(pathname.match(/^\/rsvp\/([^/]+)$/)?.[1] ?? null);
   const billTokenMatch = $derived(pathname.match(/^\/bill\/([^/]+)$/)?.[1] ?? null);
@@ -93,6 +108,7 @@
     } finally {
       loggingOut = false;
       showLogoutConfirm = false;
+      isNewHostSetup = false;
       me = null;
       groups = [];
       navigate('/');
@@ -109,7 +125,12 @@
     } else {
       loading = false;
     }
-    return () => window.removeEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (appToastTimer) {
+        clearTimeout(appToastTimer);
+      }
+    };
   });
 </script>
 
@@ -123,10 +144,10 @@
 
   <!-- Translucent Floating Top Chrome (Apple Material Depth) -->
   <header class="pt-chrome sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-    <div class="mx-auto flex min-h-15 max-w-5xl items-center justify-between gap-2 px-4 py-2">
+    <div class="mx-auto flex min-h-15 max-w-5xl items-center justify-between gap-1.5 px-3 py-2 sm:gap-2 sm:px-4">
       <button
         type="button"
-        class="inline-flex min-h-11 items-center gap-2.5 rounded-field px-1.5 py-1 text-left text-base-content transition-opacity hover:opacity-85"
+        class="inline-flex min-h-11 min-w-0 shrink-0 items-center gap-2 rounded-field px-1 py-1 text-left text-base-content transition-opacity hover:opacity-85 sm:gap-2.5 sm:px-1.5"
         onclick={() => navigate('/')}
       >
         <img
@@ -140,10 +161,10 @@
         <span class="font-display text-lg font-bold tracking-tight">Petepete</span>
       </button>
 
-      <div class="flex items-center gap-1.5">
+      <div class="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
         <button
           type="button"
-          class="btn btn-sm min-h-11 min-w-11 rounded-full border-0 bg-base-300/60 px-3 text-base-content hover:bg-base-300 gap-1.5"
+          class="btn btn-sm min-h-11 min-w-11 rounded-full border-0 bg-base-300/60 px-2.5 text-base-content hover:bg-base-300 gap-1.5 sm:px-3"
           aria-pressed={themeStore.mode === 'dark'}
           aria-label={themeStore.mode === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema malam'}
           onclick={() => themeStore.toggle()}
@@ -157,15 +178,19 @@
         {#if me}
           <button
             type="button"
-            class="btn btn-sm min-h-11 rounded-full border-0 bg-base-100 px-3.5 text-base-content hover:bg-base-300/60 gap-1.5"
+            class={pathname === '/account'
+              ? 'btn btn-sm min-h-11 rounded-full border border-primary/45 bg-base-100 px-2.5 font-semibold text-primary hover:bg-base-300/50 gap-1.5 sm:px-3.5'
+              : 'btn btn-sm min-h-11 rounded-full border-0 bg-base-100 px-2.5 text-base-content hover:bg-base-300/60 gap-1.5 sm:px-3.5'}
+            aria-current={pathname === '/account' ? 'page' : undefined}
+            aria-label={`Pengaturan akun ${me.display_name}`}
             onclick={() => navigate('/account')}
           >
             <Icon name="user" size={14} />
-            <span class="max-w-28 truncate">{me.display_name}</span>
+            <span class="max-w-22 truncate sm:max-w-36">{me.display_name}</span>
           </button>
           <button
             type="button"
-            class="btn btn-sm min-h-11 min-w-11 btn-ghost rounded-full px-3 text-base-content/75 hover:bg-base-300/50 hover:text-base-content gap-1.5"
+            class="btn btn-sm min-h-11 min-w-11 btn-ghost rounded-full px-2.5 text-base-content/75 hover:bg-base-300/50 hover:text-base-content gap-1.5 sm:px-3"
             aria-label="Keluar dari akun"
             onclick={() => (showLogoutConfirm = true)}
           >
@@ -200,19 +225,25 @@
     {:else if shareTokenMatch}
       <PublicSharePage shareToken={shareTokenMatch} onNavigate={navigate} />
     {:else if pathname === '/privacy'}
-      <PrivacyPage onNavigate={navigate} />
+      <PrivacyPage isLoggedIn={Boolean(me)} onNavigate={navigate} />
     {:else if pathname === '/terms'}
       <TermsPage onNavigate={navigate} />
     {:else if pathname === '/login'}
       <LoginPage
         onAuthenticated={async (needsName) => {
+          isNewHostSetup = needsName;
           await refreshSession();
           navigate(needsName ? '/account' : '/');
         }}
         onNavigate={navigate}
       />
     {:else if loading}
-      <div class="mx-auto flex max-w-3xl flex-col gap-4 py-4" aria-label="Memuat halaman">
+      <div
+        class="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 py-4"
+        role="status"
+        aria-busy="true"
+        aria-label="Memuat halaman"
+      >
         <div class="skeleton h-20 w-full rounded-box"></div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div class="skeleton h-24 w-full rounded-box"></div>
@@ -224,11 +255,17 @@
     {:else if pathname === '/account' && me}
       <AccountPage
         {me}
+        {groups}
+        {isNewHostSetup}
         onUpdated={refreshSession}
+        onDismissSetup={() => (isNewHostSetup = false)}
+        onRequestLogout={() => (showLogoutConfirm = true)}
         onDeleted={() => {
+          isNewHostSetup = false;
           me = null;
           groups = [];
           navigate('/');
+          showAppToast('Akun dan data pribadimu berhasil dihapus permanen.', 7000);
         }}
         onNavigate={navigate}
       />
@@ -265,7 +302,7 @@
 
   <!-- Konfirmasi Keluar Akun (mencegah logout tak sengaja 1-tap di mobile) -->
   <Modal open={showLogoutConfirm} label="Konfirmasi keluar akun" onClose={() => (showLogoutConfirm = false)}>
-    <h3 class="text-lg font-bold text-base-content">Keluar dari akun Host?</h3>
+    <h2 class="font-display text-lg font-bold text-base-content">Keluar dari akun Host?</h2>
     <p class="mt-1.5 text-sm text-base-content/75">
       Anda perlu masuk kembali lewat Google atau Kode Email untuk mengelola grup dan mencatat pembayaran.
     </p>
@@ -288,4 +325,6 @@
       </button>
     </div>
   </Modal>
+
+  <Toast message={appToast} />
 </div>
