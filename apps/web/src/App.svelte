@@ -151,11 +151,11 @@
         onclick={() => navigate('/')}
       >
         <img
-          src="/icons/icon-192.png?v=2"
+          src="/icons/icon-192.png?v=3"
           alt=""
-          width="34"
-          height="34"
-          class="h-[34px] w-[34px] shrink-0 rounded-[9px] object-cover shadow-xs"
+          width="36"
+          height="36"
+          class="h-[36px] w-[36px] shrink-0 object-contain drop-shadow-xs"
           decoding="async"
         />
         <span class="font-display text-lg font-bold tracking-tight">Petepete</span>
