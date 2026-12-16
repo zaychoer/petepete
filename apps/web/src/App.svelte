@@ -205,7 +205,7 @@
               : 'btn btn-sm min-h-11 rounded-full btn-primary px-4 font-semibold'}
             onclick={() => navigate('/login')}
           >
-            Masuk Host
+            Masuk
           </button>
         {:else if isPublicPage}
           <span class="inline-flex items-center gap-1.5 px-1.5 text-xs font-medium text-base-content/70">
@@ -288,7 +288,7 @@
 
   <footer class="border-t border-base-300/70 bg-base-100/70 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-base-content/70">
     <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4">
-      <p>Petepete (Kas Lapangan) · Pencatatan patungan &amp; kas grup · petepete.zaycho.id</p>
+      <p>Petepete · Patungan &amp; kas bersama tanpa spreadsheet · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
         <button type="button" class="link link-hover inline-flex min-h-11 items-center" onclick={() => navigate('/privacy')}>
           Kebijakan Privasi

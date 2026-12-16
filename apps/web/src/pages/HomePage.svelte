@@ -616,7 +616,7 @@
             class="btn btn-primary min-h-12 rounded-xl px-6 text-sm font-semibold gap-2"
             onclick={() => onNavigate('/login')}
           >
-            <span>Mulai sebagai Host</span>
+            <span>Mulai Kelola Patungan</span>
             <Icon name="arrow-right" size={16} />
           </button>
           <button
@@ -730,34 +730,34 @@
                   <p class="truncate font-semibold text-base-content">{row.name}</p>
                   <p class="truncate text-[11px] text-base-content/70">{row.note}</p>
                 </div>
-                <div class="flex shrink-0 items-center gap-2">
+                <div class="flex shrink-0 flex-col-reverse items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
                   {#if row.status === 'credit'}
-                    <span class="badge badge-success badge-soft badge-xs gap-1">
-                      <Icon name="check" size={11} />
-                      Diganti
+                    <span class="badge badge-success badge-soft badge-xs whitespace-nowrap gap-1">
+                      <Icon name="wallet" size={11} />
+                      Perlu Diganti
                     </span>
                   {:else if row.status === 'paid'}
-                    <span class="badge badge-success badge-soft badge-xs gap-1">
+                    <span class="badge badge-success badge-soft badge-xs whitespace-nowrap gap-1">
                       <Icon name="check" size={11} />
                       Lunas
                     </span>
                   {:else if row.status === 'partial'}
-                    <span class="badge badge-info badge-soft badge-xs gap-1">
+                    <span class="badge badge-info badge-soft badge-xs whitespace-nowrap gap-1">
                       <Icon name="clock" size={11} />
                       Cicilan
                     </span>
                   {:else}
-                    <span class="badge badge-warning badge-soft badge-xs gap-1">
+                    <span class="badge badge-warning badge-soft badge-xs whitespace-nowrap gap-1">
                       <Icon name="circle-dot" size={11} />
                       Menunggu
                     </span>
                   {/if}
                   {#if row.status === 'credit' && row.creditAmount > 0}
-                    <span class="num min-w-[6.25rem] text-right font-bold text-success">
+                    <span class="num text-right font-bold text-success sm:min-w-[6.25rem]">
                       +{formatRupiah(row.creditAmount)}
                     </span>
                   {:else}
-                    <span class="num min-w-[6.25rem] text-right font-bold text-base-content">
+                    <span class="num text-right font-bold text-base-content sm:min-w-[6.25rem]">
                       {row.due > 0 ? formatRupiah(row.due) : 'Rp 0'}
                     </span>
                   {/if}
@@ -786,7 +786,7 @@
           <span>Teman Cek Tanpa Login</span>
         </dt>
         <dd class="text-sm leading-relaxed text-base-content/70">
-          Kirim satu tautan ke grup WhatsApp. Teman langsung melihat nominal tagihan, rincian pos biaya, dan nomor rekening Anda.
+          Kirim satu tautan ke grup WhatsApp. Teman melihat nominal tagihan, rincian biaya, dan rekening tujuan tanpa menampilkan nomor WA atau email anggota lain.
         </dd>
       </div>
       <div class="flex flex-col gap-1.5">
@@ -801,7 +801,7 @@
       <div class="flex flex-col gap-1.5">
         <dt class="flex items-center gap-2 font-display text-sm font-bold text-base-content">
           <Icon name="check-circle" size={16} class="text-primary shrink-0" />
-          <span>Transfer Langsung, Lunas Cepat</span>
+          <span>Transfer Langsung, Pembayaran Terpantau</span>
         </dt>
         <dd class="text-sm leading-relaxed text-base-content/70">
           Peserta transfer langsung ke rekening atau QRIS Anda tanpa potongan admin. Catat cicilan bertahap atau tandai lunas dalam sekali geser.
