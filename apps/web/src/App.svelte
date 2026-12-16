@@ -151,7 +151,7 @@
         onclick={() => navigate('/')}
       >
         <img
-          src="/icons/icon-192.png"
+          src="/icons/icon-192.png?v=2"
           alt=""
           width="34"
           height="34"

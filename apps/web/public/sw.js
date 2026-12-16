@@ -1,6 +1,6 @@
 // Petepete lightweight PWA Service Worker
 // Never caches /api/* calls so payment & ledger data stays 100% live.
-const CACHE_NAME = 'petepete-shell-v2';
+const CACHE_NAME = 'petepete-shell-v3';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
