@@ -792,10 +792,10 @@
       <div class="flex flex-col gap-1.5">
         <dt class="flex items-center gap-2 font-display text-sm font-bold text-base-content">
           <Icon name="wallet" size={16} class="text-primary shrink-0" />
-          <span>Kas &amp; Talangan Terpisah Jelas</span>
+          <span>Kas &amp; Talangan Tercatat Jelas</span>
         </dt>
         <dd class="text-sm leading-relaxed text-base-content/70">
-          Catat siapa yang menalangi di awal, berapa setoran yang sedang dipegang bendahara, dan berapa saldo Kas Grup dalam Rupiah pas.
+          Catat siapa yang nombok duluan, berapa uang yang terkumpul di bendahara, dan berapa saldo kas grup. Semuanya tercatat rapi, sampai ke rupiah terakhir.
         </dd>
       </div>
       <div class="flex flex-col gap-1.5">
