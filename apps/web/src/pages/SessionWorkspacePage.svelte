@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import {
     apiRequest,
     apiRequestWithEtag,
@@ -12,6 +12,7 @@
     parseRupiahInput,
     PAYMENT_METHOD_LABELS,
     type BillItem,
+    type CostItemDetail,
     type CreditMemberSummary,
     type PaymentMethod,
     type SessionParticipantDetail,
@@ -44,7 +45,35 @@
   }
   let { groupId, sessionId, onNavigate }: Props = $props();
 
-  let tab = $state<'summary' | 'costs' | 'participants' | 'payments'>('summary');
+  type WorkspaceTab = 'summary' | 'costs' | 'participants' | 'payments';
+  const ALL_TABS: WorkspaceTab[] = ['summary', 'costs', 'participants', 'payments'];
+  const LAST_METHOD_KEY = 'petepete_last_pay_method';
+
+  function readInitialTab(): WorkspaceTab {
+    if (typeof window === 'undefined') return 'summary';
+    const q = new URLSearchParams(window.location.search).get('tab');
+    return ALL_TABS.includes(q as WorkspaceTab) ? (q as WorkspaceTab) : 'summary';
+  }
+
+  function readLastPayMethod(): PaymentMethod {
+    if (typeof sessionStorage === 'undefined') return 'bank_transfer';
+    const saved = sessionStorage.getItem(LAST_METHOD_KEY);
+    if (saved === 'bank_transfer' || saved === 'ewallet_qris' || saved === 'cash' || saved === 'other') {
+      return saved;
+    }
+    return 'bank_transfer';
+  }
+
+  function persistLastPayMethod(method: PaymentMethod) {
+    lastPayMethod = method;
+    try {
+      sessionStorage.setItem(LAST_METHOD_KEY, method);
+    } catch {
+      // Abaikan bila sessionStorage dibatasi
+    }
+  }
+
+  let tab = $state<WorkspaceTab>(readInitialTab());
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let data = $state<SessionWorkspacePayload | null>(null);
@@ -56,12 +85,16 @@
   let copiedBillId = $state<string | null>(null);
   let toastText = $state<string | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let copiedRsvpTimer: ReturnType<typeof setTimeout> | null = null;
+  let copiedBillTimer: ReturnType<typeof setTimeout> | null = null;
   let undoPayment = $state<{ txnId: string; memberName: string } | null>(null);
   let undoingPayment = $state(false);
   let showOverdueList = $state(false);
   let showAdvancedCost = $state(false);
+  let showCancelDanger = $state(false);
+  let showVoidBills = $state(false);
 
-  // Filter & pencarian Tagihan Patungan (Apple Decision Grid)
+  // Filter & pencarian Tagihan Patungan
   let billFilter = $state<'all' | 'unpaid' | 'paid'>('all');
   let billSearch = $state('');
   let showPaidBills = $state(false);
@@ -69,6 +102,22 @@
   // Modal Kartu Ringkasan PNG (PP-SHR-03)
   let pngModal = $state<RenderedSummaryPng | null>(null);
   let renderingPng = $state(false);
+
+  // Metode bayar terakhir yang diingat untuk swipe cepat & modal bayar
+  let lastPayMethod = $state<PaymentMethod>(readLastPayMethod());
+  let quickPayingBillId = $state<string | null>(null);
+
+  // Fluid Sheet Konfirmasi Bersama untuk Aksi Destruktif / Mengunci
+  type ConfirmActionState = {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'primary' | 'warning' | 'error';
+    run: () => Promise<void>;
+  };
+  let confirmAction = $state<ConfirmActionState | null>(null);
+  let confirmBusy = $state(false);
+  let confirmErr = $state<string | null>(null);
 
   function showToast(msg: string, undo?: { txnId: string; memberName: string } | null) {
     if (toastTimer) clearTimeout(toastTimer);
@@ -83,18 +132,57 @@
     }, duration);
   }
 
+  async function copyToClipboard(rawValue: string, successToast: string): Promise<boolean> {
+    actionErr = null;
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(rawValue);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = rawValue;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, rawValue.length);
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      showToast(successToast);
+      return true;
+    }
+    actionErr = 'Gagal menyalin otomatis di browser ini. Silakan salin manual.';
+    return false;
+  }
+
   // Modal Catat Pembayaran / Lunas / Cicilan (PP-PAY-01)
   let payModalBill = $state<BillItem | null>(null);
   let payModalMode = $state<'full' | 'partial'>('full');
   let payAmount = $state('');
-  let payMethod = $state<PaymentMethod>('bank_transfer');
+  let payMethod = $state<PaymentMethod>(readLastPayMethod());
   let payNotes = $state('');
   let paySaving = $state(false);
+  let payModalErr = $state<string | null>(null);
 
   // Modal Buat Sesi Biaya Tambahan / Talangan di Jalan
   let showFollowupModal = $state(false);
   let followupTitle = $state('');
   let creatingFollowup = $state(false);
+  let followupModalErr = $state<string | null>(null);
   let showTalanganGuide = $state(false);
 
   // Modal Catat Penggantian Penalang (PP-PAY-03)
@@ -102,13 +190,15 @@
   let reimbAmount = $state('');
   let reimbNotes = $state('');
   let reimbSaving = $state(false);
+  let reimbModalErr = $state<string | null>(null);
 
   // Modal Koreksi / Batalkan Pembayaran (PP-PAY-02 / PP-LDG-02)
   let reversePaymentTarget = $state<SessionPaymentItem | null>(null);
   let reverseReason = $state('');
   let reversing = $state(false);
+  let reverseModalErr = $state<string | null>(null);
 
-  // Input pos biaya cepat <= 3 tap (PP-SES-03)
+  // Input pos biaya cepat (PP-SES-03)
   let costCat = $state('Lapangan');
   let costLabel = $state('');
   let costAmount = $state('');
@@ -118,19 +208,62 @@
   let costSubsetIds = $state<string[]>([]);
   let costNotes = $state('');
   let filterCat = $state('ALL');
+  let savingCost = $state(false);
+  let costFormErr = $state<string | null>(null);
 
   // Tambah tamu cepat di Tab Peserta (PP-SES-05)
   let quickGuestName = $state('');
+  let addingGuest = $state(false);
+  let updatingMemberId = $state<string | null>(null);
 
   // Terbit / Batalkan tagihan (PP-CALC-03)
   let issuing = $state(false);
   let cancelReason = $state('');
   let cancelling = $state(false);
+  let cancelFormErr = $state<string | null>(null);
 
   // Edit Target Budget Sesi
   let editingBudget = $state(false);
   let budgetInput = $state('');
   let savingBudget = $state(false);
+  let budgetErr = $state<string | null>(null);
+
+  const visibleTabs = $derived<WorkspaceTab[]>(
+    data && data.session.status !== 'draft'
+      ? ['summary', 'costs', 'participants', 'payments']
+      : ['summary', 'costs', 'participants'],
+  );
+
+  function switchTab(next: WorkspaceTab) {
+    if (!visibleTabs.includes(next)) next = 'summary';
+    if (tab !== next) {
+      actionMsg = null;
+      actionErr = null;
+      treasuryInfo = null;
+      costFormErr = null;
+      cancelFormErr = null;
+      tab = next;
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', next);
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+    }
+  }
+
+  function handleTabKeydown(e: KeyboardEvent, idx: number) {
+    const list = visibleTabs;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % list.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + list.length) % list.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = list.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = list[nextIdx];
+    switchTab(nextTab);
+    document.getElementById(`sw-tab-${nextTab}`)?.focus();
+  }
 
   function openBudgetEditor() {
     budgetInput =
@@ -138,19 +271,21 @@
         ? String(data.session.target_budget)
         : '';
     editingBudget = true;
+    budgetErr = null;
     actionErr = null;
   }
 
   async function saveTargetBudget(e: SubmitEvent) {
     e.preventDefault();
-    if (!data) return;
+    if (!data || savingBudget) return;
     const raw = String(budgetInput ?? '').trim();
     const parsed = raw === '' ? 0 : parseRupiahInput(raw);
     if (parsed === null || parsed < 0) {
-      actionErr = 'Nominal target budget harus berupa angka Rupiah yang valid.';
+      budgetErr = 'Nominal target budget harus berupa angka Rupiah yang valid.';
       return;
     }
     savingBudget = true;
+    budgetErr = null;
     actionErr = null;
     try {
       await apiRequest(`/api/sessions/${sessionId}`, {
@@ -160,48 +295,55 @@
         ),
       });
       editingBudget = false;
-      actionMsg =
+      showToast(
         parsed > 0
-          ? `Target budget diperbarui menjadi ${formatRupiah(parsed)}.`
-          : 'Target budget dihapus.';
+          ? `Target budget diperbarui ke ${formatRupiah(parsed)}.`
+          : 'Target budget dihapus.',
+      );
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui target budget.';
+      budgetErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui target budget.';
     } finally {
       savingBudget = false;
     }
   }
 
   async function clearTargetBudget() {
-    if (!data) return;
+    if (!data || savingBudget) return;
     savingBudget = true;
-    actionErr = null;
+    budgetErr = null;
     try {
       await apiRequest(`/api/sessions/${sessionId}`, {
         method: 'PATCH',
         body: JSON.stringify({ clear_target_budget: true }),
       });
       editingBudget = false;
-      actionMsg = 'Target budget dihapus.';
+      showToast('Target budget dihapus.');
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal menghapus target budget.';
+      budgetErr = err instanceof ApiClientError ? err.message : 'Gagal menghapus target budget.';
     } finally {
       savingBudget = false;
     }
   }
 
   async function loadSession(isPoll = false) {
+    const reqSessionId = sessionId;
+    if (!isPoll) {
+      loading = !data;
+      loadError = null;
+    }
     try {
       const res = await apiRequestWithEtag<SessionWorkspacePayload>(
-        `/api/sessions/${sessionId}`,
+        `/api/sessions/${reqSessionId}`,
         isPoll ? currentEtag : null,
       );
+      if (reqSessionId !== sessionId) return;
       if (res.status === 304) return;
       data = res.data;
       currentEtag = res.etag;
       loadError = null;
-      if (!costPayer) {
+      if (!costPayer || !res.data.participants.some((p) => p.member_id === costPayer)) {
         costPayer = res.data.host_member_id;
       }
       if (
@@ -210,35 +352,55 @@
       ) {
         costCat = res.data.suggested_categories[0];
       }
+      if (res.data.session.status === 'draft' && tab === 'payments') {
+        tab = 'summary';
+      }
     } catch (err) {
+      if (reqSessionId !== sessionId) return;
       if (!isPoll) {
-        loadError = err instanceof ApiClientError ? err.message : 'Gagal memuat sesi.';
+        loadError = err instanceof ApiClientError ? err.message : 'Gagal memuat data sesi. Periksa koneksi Anda.';
       }
     } finally {
-      loading = false;
+      if (reqSessionId === sessionId) {
+        loading = false;
+      }
     }
   }
 
-  // Polling ringan 15 detik khusus saat status `draft` & tab terlihat (PP-SES-04)
-  onMount(() => {
-    void loadSession(false);
+  // Reaktif terhadap perubahan sessionId / groupId (mis. setelah membuat Sesi Biaya Tambahan)
+  $effect(() => {
+    const currentSid = sessionId;
+    const currentGid = groupId;
+    if (currentSid && currentGid) {
+      untrack(() => {
+        data = null;
+        currentEtag = null;
+        loadError = null;
+        actionMsg = null;
+        actionErr = null;
+        treasuryInfo = null;
+        costPayer = '';
+        filterCat = 'ALL';
+        billSearch = '';
+        billFilter = 'all';
+        showCancelDanger = false;
+        loading = true;
+        void loadSession(false);
+      });
+    }
+  });
 
+  // Polling ringan 15 detik khusus saat status `draft` & tab terlihat (PP-SES-04)
+  $effect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
     const pollTimer = setInterval(() => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        data?.session.status === 'draft'
-      ) {
+      if (document.visibilityState === 'visible' && data?.session.status === 'draft') {
         void loadSession(true);
       }
     }, 15_000);
 
     const onVisibilityOrFocus = () => {
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState === 'visible' &&
-        data?.session.status === 'draft'
-      ) {
+      if (document.visibilityState === 'visible' && data?.session.status === 'draft') {
         void loadSession(true);
       }
     };
@@ -252,30 +414,65 @@
     };
   });
 
+  onDestroy(() => {
+    if (toastTimer) clearTimeout(toastTimer);
+    if (copiedRsvpTimer) clearTimeout(copiedRsvpTimer);
+    if (copiedBillTimer) clearTimeout(copiedBillTimer);
+  });
+
+  async function runConfirmedAction() {
+    if (!confirmAction || confirmBusy) return;
+    confirmBusy = true;
+    confirmErr = null;
+    try {
+      await confirmAction.run();
+      confirmAction = null;
+    } catch (err) {
+      confirmErr = err instanceof ApiClientError ? err.message : 'Aksi gagal diproses. Silakan coba lagi.';
+    } finally {
+      confirmBusy = false;
+    }
+  }
+
   function toggleSubsetMember(mid: string) {
     if (costSubsetIds.includes(mid)) {
       costSubsetIds = costSubsetIds.filter((id) => id !== mid);
     } else {
       costSubsetIds = [...costSubsetIds, mid];
     }
+    costFormErr = null;
   }
+
+  const parsedCostUnitPrice = $derived(parseRupiahInput(costAmount));
+  const costPreviewTotal = $derived(
+    parsedCostUnitPrice !== null && parsedCostUnitPrice > 0
+      ? parsedCostUnitPrice * Math.max(1, Math.floor(Number(costQty) || 1))
+      : 0,
+  );
 
   async function addCostItem(e: Event) {
     e.preventDefault();
+    if (savingCost) return;
     actionMsg = null;
     actionErr = null;
+    costFormErr = null;
     const unitPrice = parseRupiahInput(costAmount);
-    if (unitPrice === null || unitPrice < 0) {
-      actionErr = 'Nominal tidak valid.';
+    if (unitPrice === null || unitPrice <= 0) {
+      costFormErr = `Nominal pos biaya harus lebih dari ${formatRupiah(0)}.`;
       return;
     }
+    if (costScope === 'subset' && costSubsetIds.length === 0) {
+      costFormErr = 'Pilih minimal 1 peserta yang menanggung biaya sebagian.';
+      return;
+    }
+    savingCost = true;
     try {
       await apiRequest(`/api/sessions/${sessionId}/costs`, {
         method: 'POST',
         body: JSON.stringify({
           category: costCat,
           label: costLabel.trim() || costCat,
-          quantity: Math.max(1, Math.floor(costQty)),
+          quantity: Math.max(1, Math.floor(Number(costQty) || 1)),
           unit_price: unitPrice,
           paid_by_member_id: costPayer || undefined,
           scope: costScope,
@@ -289,27 +486,36 @@
       costScope = 'all';
       costSubsetIds = [];
       costNotes = '';
-      actionMsg = 'Pos biaya ditambahkan.';
+      showToast('Pos biaya berhasil ditambahkan.');
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal menambah pos biaya.';
+      costFormErr = err instanceof ApiClientError ? err.message : 'Gagal menambah pos biaya.';
+    } finally {
+      savingCost = false;
     }
   }
 
-  async function removeCostItem(cid: string) {
-    actionErr = null;
-    try {
-      await apiRequest(`/api/sessions/${sessionId}/costs/${cid}`, { method: 'DELETE' });
-      await loadSession(false);
-    } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal menghapus pos biaya.';
-    }
+  function requestRemoveCostItem(item: CostItemDetail) {
+    confirmErr = null;
+    confirmAction = {
+      title: `Hapus "${item.label}"?`,
+      description: `Pos biaya ${formatRupiah(item.total_amount)} (ditalangi ${item.paid_by_name}) akan dihapus dari sesi ini dan pembagian patungan langsung dihitung ulang.`,
+      confirmLabel: 'Ya, Hapus Pos Biaya',
+      tone: 'error',
+      run: async () => {
+        await apiRequest(`/api/sessions/${sessionId}/costs/${item.id}`, { method: 'DELETE' });
+        showToast(`Pos biaya "${item.label}" dihapus.`);
+        await loadSession(false);
+      },
+    };
   }
 
   async function updateParticipant(
     p: SessionParticipantDetail,
     patch: Partial<{ is_billed: boolean; weight_centi: number; custom_amount: number | null }>,
   ) {
+    if (updatingMemberId === p.member_id) return;
+    updatingMemberId = p.member_id;
     actionErr = null;
     try {
       await apiRequest(`/api/sessions/${sessionId}/participants/${p.member_id}`, {
@@ -323,66 +529,101 @@
       });
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui peserta.';
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui data peserta.';
+    } finally {
+      updatingMemberId = null;
     }
   }
 
   async function addQuickGuest(e: Event) {
     e.preventDefault();
-    if (!quickGuestName.trim()) return;
+    if (addingGuest || !quickGuestName.trim()) return;
+    addingGuest = true;
     actionErr = null;
     try {
+      const name = quickGuestName.trim();
       const m = await apiRequest<{ id: string }>(`/api/groups/${groupId}/members`, {
         method: 'POST',
-        body: JSON.stringify({ display_name: quickGuestName.trim(), role: 'guest' }),
+        body: JSON.stringify({ display_name: name, role: 'guest' }),
       });
       await apiRequest(`/api/sessions/${sessionId}/participants/${m.id}`, {
         method: 'PUT',
         body: JSON.stringify({ is_billed: true, weight_centi: 100, custom_amount: null }),
       });
       quickGuestName = '';
+      showToast(`Tamu "${name}" ditambahkan ke sesi.`);
       await loadSession(false);
     } catch (err) {
       actionErr = err instanceof ApiClientError ? err.message : 'Gagal menambah tamu.';
-    }
-  }
-
-  async function issueSession() {
-    issuing = true;
-    actionMsg = null;
-    actionErr = null;
-    try {
-      await apiRequest(`/api/sessions/${sessionId}/issue`, {
-        method: 'POST',
-        headers: { 'Idempotency-Key': newIdempotencyKey() },
-      });
-      actionMsg = 'Tagihan sesi berhasil diterbitkan dan dicatat ke buku kas!';
-      await loadSession(false);
-    } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal menerbitkan tagihan.';
     } finally {
-      issuing = false;
+      addingGuest = false;
     }
   }
 
-  async function cancelIssue(e: Event) {
+  function requestIssueSession() {
+    if (!data?.preview?.result || issuing) return;
+    const r = data.preview.result;
+    const billedCount = r.participants.filter((p) => p.is_billed).length;
+    confirmErr = null;
+    confirmAction = {
+      title: 'Terbitkan tagihan sekarang?',
+      description: `Total biaya ${formatRupiah(r.total_cost)} akan ditagihkan ke ${billedCount} peserta dan dicatat ke Buku Kas grup. Setelah terbit, daftar biaya dan peserta sesi ini akan dikunci.`,
+      confirmLabel: 'Ya, Terbitkan Tagihan',
+      tone: 'primary',
+      run: async () => {
+        issuing = true;
+        actionMsg = null;
+        actionErr = null;
+        try {
+          await apiRequest(`/api/sessions/${sessionId}/issue`, {
+            method: 'POST',
+            headers: { 'Idempotency-Key': newIdempotencyKey() },
+          });
+          showToast('Tagihan berhasil diterbitkan ke Buku Kas!');
+          await loadSession(false);
+        } finally {
+          issuing = false;
+        }
+      },
+    };
+  }
+
+  function requestCancelIssue(e: Event) {
     e.preventDefault();
-    cancelling = true;
-    actionMsg = null;
-    actionErr = null;
-    try {
-      await apiRequest(`/api/sessions/${sessionId}/cancel-issue`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: cancelReason }),
-      });
-      cancelReason = '';
-      actionMsg = 'Tagihan sesi dibatalkan (transaksi ledger dibalik & sesi kembali ke Draf).';
-      await loadSession(false);
-    } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal membatalkan tagihan.';
-    } finally {
-      cancelling = false;
+    cancelFormErr = null;
+    if (activePaymentsCount > 0) {
+      cancelFormErr = 'Batalkan atau koreksi pembayaran yang sudah masuk dulu sebelum mengembalikan sesi ke Draf.';
+      return;
     }
+    const reason = cancelReason.trim();
+    if (!reason) {
+      cancelFormErr = 'Alasan pembatalan wajib diisi.';
+      return;
+    }
+    confirmErr = null;
+    confirmAction = {
+      title: 'Batalkan tagihan & kembali ke Draf?',
+      description: `Seluruh tagihan sesi ini akan dibatalkan, entri buku kas dibalik otomatis, dan sesi kembali terbuka untuk diedit. Alasan: "${reason}".`,
+      confirmLabel: 'Ya, Batalkan Tagihan',
+      tone: 'warning',
+      run: async () => {
+        cancelling = true;
+        actionMsg = null;
+        actionErr = null;
+        try {
+          await apiRequest(`/api/sessions/${sessionId}/cancel-issue`, {
+            method: 'POST',
+            body: JSON.stringify({ reason }),
+          });
+          cancelReason = '';
+          showCancelDanger = false;
+          showToast('Tagihan dibatalkan dan sesi kembali ke Draf.');
+          await loadSession(false);
+        } finally {
+          cancelling = false;
+        }
+      },
+    };
   }
 
   async function copyRsvpLink() {
@@ -395,10 +636,12 @@
       data.session.ends_at,
       url,
     );
-    await navigator.clipboard?.writeText(msg);
-    copiedRsvp = true;
-    showToast('Teks ajakan & tautan RSVP disalin!');
-    setTimeout(() => (copiedRsvp = false), 2000);
+    const ok = await copyToClipboard(msg, 'Teks ajakan & tautan RSVP disalin!');
+    if (ok) {
+      copiedRsvp = true;
+      if (copiedRsvpTimer) clearTimeout(copiedRsvpTimer);
+      copiedRsvpTimer = setTimeout(() => (copiedRsvp = false), 2000);
+    }
   }
 
   function buildRsvpWaHref(): string {
@@ -418,8 +661,7 @@
   async function copyBulkSummaryWa() {
     if (!data || typeof window === 'undefined') return;
     const msg = buildBulkSessionBillsMessage(data, window.location.origin);
-    await navigator.clipboard?.writeText(msg);
-    showToast('Teks rekap patungan WhatsApp disalin!');
+    await copyToClipboard(msg, 'Teks rekap patungan WhatsApp disalin!');
   }
 
   function buildBulkSummaryWaHref(): string {
@@ -428,13 +670,13 @@
   }
 
   async function openSummaryPngModal() {
-    if (!data) return;
+    if (!data || renderingPng) return;
     renderingPng = true;
     actionErr = null;
     try {
       pngModal = await renderSessionSummaryPng(data);
     } catch (err) {
-      actionErr = err instanceof Error ? err.message : 'Gagal membuat kartu PNG.';
+      actionErr = err instanceof Error ? err.message : 'Gagal membuat kartu ringkasan.';
     } finally {
       renderingPng = false;
     }
@@ -449,12 +691,14 @@
   async function copyBillLink(bill: BillItem) {
     if (typeof window === 'undefined') return;
     const url = `${window.location.origin}/bill/${bill.bill_token}`;
-    await navigator.clipboard?.writeText(url);
-    copiedBillId = bill.id;
-    showToast(`Bill Link ${bill.display_name} disalin!`);
-    setTimeout(() => {
-      if (copiedBillId === bill.id) copiedBillId = null;
-    }, 2000);
+    const ok = await copyToClipboard(url, `Tautan tagihan ${bill.display_name} disalin!`);
+    if (ok) {
+      copiedBillId = bill.id;
+      if (copiedBillTimer) clearTimeout(copiedBillTimer);
+      copiedBillTimer = setTimeout(() => {
+        if (copiedBillId === bill.id) copiedBillId = null;
+      }, 2000);
+    }
   }
 
   function buildBillWaHref(bill: BillItem): string {
@@ -491,36 +735,73 @@
       '',
       `Cek rincian & nomor rekening di sini: ${window.location.origin}/share/${data.session.group_share_token}`,
     ];
-    await navigator.clipboard?.writeText(lines.join('\n'));
-    showToast('Daftar pengingat H+1 disalin!');
+    await copyToClipboard(lines.join('\n'), 'Daftar pengingat H+1 disalin!');
   }
 
   function openPaymentModal(bill: BillItem, mode: 'full' | 'partial' = 'partial') {
     payModalBill = bill;
     payModalMode = mode;
     payAmount = String(bill.remaining_due);
-    payMethod = 'bank_transfer';
+    payMethod = lastPayMethod;
     payNotes = '';
+    payModalErr = null;
+  }
+
+  async function quickPayFull(bill: BillItem) {
+    if (quickPayingBillId || bill.status === 'paid' || bill.status === 'void' || bill.remaining_due <= 0) return;
+    quickPayingBillId = bill.id;
     actionErr = null;
+    treasuryInfo = null;
+    const method = lastPayMethod;
+    try {
+      const res = await apiRequest<{
+        ledger_txn_id?: string;
+        bill_status: string;
+        session_settled: boolean;
+      }>(`/api/bills/${bill.id}/payments`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+        body: JSON.stringify({
+          amount: bill.remaining_due,
+          method,
+          notes: 'Pelunasan cepat',
+        }),
+      });
+      const methodLabel = PAYMENT_METHOD_LABELS[method] ?? method;
+      showToast(
+        res.session_settled
+          ? `${bill.display_name} Lunas (${methodLabel}). Semua tagihan selesai!`
+          : `${bill.display_name} Lunas ${formatRupiah(bill.remaining_due)} (${methodLabel})`,
+        res.ledger_txn_id ? { txnId: res.ledger_txn_id, memberName: bill.display_name } : null,
+      );
+      await loadSession(false);
+    } catch (err) {
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pelunasan cepat.';
+      if (err instanceof ApiClientError && err.code === 'BILL_ALREADY_PAID') {
+        await loadSession(false);
+      }
+    } finally {
+      quickPayingBillId = null;
+    }
   }
 
   function openFollowupSessionModal() {
     if (!data) return;
     followupTitle = `Biaya Tambahan: ${data.session.title}`.slice(0, 80);
+    followupModalErr = null;
     showFollowupModal = true;
-    actionErr = null;
   }
 
   async function createFollowupSession(e: SubmitEvent) {
     e.preventDefault();
-    if (!data) return;
+    if (!data || creatingFollowup) return;
     const title = followupTitle.trim();
     if (!title) {
-      actionErr = 'Judul sesi biaya tambahan wajib diisi.';
+      followupModalErr = 'Judul sesi biaya tambahan wajib diisi.';
       return;
     }
     creatingFollowup = true;
-    actionErr = null;
+    followupModalErr = null;
     try {
       const created = await apiRequest<{ id: string }>(`/api/groups/${groupId}/sessions`, {
         method: 'POST',
@@ -532,7 +813,7 @@
       showFollowupModal = false;
       onNavigate(`/g/${groupId}/s/${created.id}`);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal membuat sesi biaya tambahan.';
+      followupModalErr = err instanceof ApiClientError ? err.message : 'Gagal membuat sesi biaya tambahan.';
     } finally {
       creatingFollowup = false;
     }
@@ -547,57 +828,58 @@
 
   function memberShareInSession(memberId: string): number | null {
     if (!data) return null;
-    const bill = data.bills.find((b) => b.member_id === memberId);
+    const bill = data.bills.find((b) => b.member_id === memberId && b.status !== 'void');
     return bill ? bill.share : null;
   }
 
   async function submitInstallment(e: Event) {
     e.preventDefault();
-    if (!payModalBill) return;
+    if (!payModalBill || paySaving) return;
+    payModalErr = null;
     const amt =
       payModalMode === 'full' ? payModalBill.remaining_due : parseRupiahInput(payAmount);
     if (amt === null || amt <= 0) {
-      actionErr = 'Nominal pembayaran harus lebih dari Rp0.';
+      payModalErr = `Nominal pembayaran harus lebih dari ${formatRupiah(0)}.`;
+      return;
+    }
+    if (amt > payModalBill.remaining_due) {
+      payModalErr = `Nominal melebihi sisa tagihan (${formatRupiah(payModalBill.remaining_due)}).`;
       return;
     }
     paySaving = true;
-    actionMsg = null;
-    actionErr = null;
     treasuryInfo = null;
     try {
+      persistLastPayMethod(payMethod);
       const res = await apiRequest<{
         ledger_txn_id?: string;
         bill_status: string;
         session_settled: boolean;
-      }>(
-        `/api/bills/${payModalBill.id}/payments`,
-        {
-          method: 'POST',
-          headers: { 'Idempotency-Key': newIdempotencyKey() },
-          body: JSON.stringify({
-            amount: amt,
-            method: payMethod,
-            notes:
-              payNotes.trim() ||
-              (payModalMode === 'full' ? 'Pelunasan penuh' : null),
-          }),
-        },
-      );
+      }>(`/api/bills/${payModalBill.id}/payments`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+        body: JSON.stringify({
+          amount: amt,
+          method: payMethod,
+          notes:
+            payNotes.trim() ||
+            (payModalMode === 'full' ? 'Pelunasan penuh' : null),
+        }),
+      });
       const memberName = payModalBill.display_name;
       const methodLabel = PAYMENT_METHOD_LABELS[payMethod] ?? payMethod;
       payModalBill = null;
-      actionMsg = res.session_settled
-        ? `${memberName} ditandai Lunas (${formatRupiah(amt)} via ${methodLabel}). Seluruh tagihan sesi ini sudah Selesai!`
-        : `Pembayaran ${memberName} sebesar ${formatRupiah(amt)} via ${methodLabel} tercatat (${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'}).`;
       showToast(
-        `${memberName} ${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'} (${formatRupiah(amt)})`,
+        res.session_settled
+          ? `${memberName} Lunas (${methodLabel}). Semua tagihan sesi ini selesai!`
+          : `${memberName} ${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'} ${formatRupiah(amt)} (${methodLabel})`,
         res.ledger_txn_id ? { txnId: res.ledger_txn_id, memberName } : null,
       );
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pembayaran.';
+      payModalErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat pembayaran.';
       if (err instanceof ApiClientError && err.code === 'BILL_ALREADY_PAID') {
         payModalBill = null;
+        actionErr = payModalErr;
         await loadSession(false);
       }
     } finally {
@@ -616,7 +898,6 @@
         body: JSON.stringify({ reason: 'Urungkan cepat oleh Host' }),
       });
       undoPayment = null;
-      actionMsg = `Pembayaran ${target.memberName} berhasil diurungkan melalui jurnal koreksi.`;
       showToast(`Pembayaran ${target.memberName} diurungkan.`);
       await loadSession(false);
     } catch (err) {
@@ -630,20 +911,23 @@
     reimbMember = member;
     reimbAmount = String(member.balance);
     reimbNotes = '';
-    actionErr = null;
+    reimbModalErr = null;
   }
 
   async function submitReimbursement(e: Event) {
     e.preventDefault();
-    if (!reimbMember) return;
+    if (!reimbMember || reimbSaving) return;
+    reimbModalErr = null;
     const amt = parseRupiahInput(reimbAmount);
     if (amt === null || amt <= 0) {
-      actionErr = 'Nominal penggantian harus lebih dari Rp0.';
+      reimbModalErr = `Nominal penggantian harus lebih dari ${formatRupiah(0)}.`;
+      return;
+    }
+    if (amt > reimbMember.balance) {
+      reimbModalErr = `Nominal melebihi hak ganti tersedia (${formatRupiah(reimbMember.balance)}).`;
       return;
     }
     reimbSaving = true;
-    actionMsg = null;
-    actionErr = null;
     treasuryInfo = null;
     try {
       const res = await apiRequest<{ treasury_notice: string | null }>(
@@ -660,11 +944,11 @@
       );
       const name = reimbMember.display_name;
       reimbMember = null;
-      actionMsg = `Penggantian talangan ke ${name} sebesar ${formatRupiah(amt)} berhasil dicatat.`;
+      showToast(`Penggantian ke ${name} (${formatRupiah(amt)}) tercatat.`);
       treasuryInfo = res.treasury_notice;
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat penggantian.';
+      reimbModalErr = err instanceof ApiClientError ? err.message : 'Gagal mencatat penggantian.';
     } finally {
       reimbSaving = false;
     }
@@ -672,31 +956,43 @@
 
   async function submitReversePayment(e: Event) {
     e.preventDefault();
-    if (!reversePaymentTarget) return;
+    if (!reversePaymentTarget || reversing) return;
+    reverseModalErr = null;
+    const reason = reverseReason.trim();
+    if (!reason) {
+      reverseModalErr = 'Alasan koreksi pembayaran wajib diisi.';
+      return;
+    }
     reversing = true;
-    actionMsg = null;
-    actionErr = null;
     try {
       await apiRequest(`/api/groups/${groupId}/ledger/${reversePaymentTarget.ledger_txn_id}/reverse`, {
         method: 'POST',
-        body: JSON.stringify({ reason: reverseReason }),
+        body: JSON.stringify({ reason }),
       });
       reversePaymentTarget = null;
       reverseReason = '';
-      actionMsg = 'Pembayaran dibatalkan melalui transaksi koreksi (reversal). Status tagihan & sesi telah disesuaikan.';
+      showToast('Pembayaran dibatalkan melalui jurnal koreksi.');
       await loadSession(false);
     } catch (err) {
-      actionErr = err instanceof ApiClientError ? err.message : 'Gagal membatalkan pembayaran.';
+      reverseModalErr = err instanceof ApiClientError ? err.message : 'Gagal membatalkan pembayaran.';
     } finally {
       reversing = false;
     }
   }
 
-  const firstOpenBill = $derived(
-    (data?.bills ?? []).find((b) => b.status === 'unpaid' || b.status === 'partial') ?? null,
-  );
+  const dateRangeLabel = $derived.by(() => {
+    if (!data) return '';
+    const s = formatDateId(data.session.starts_at);
+    if (!data.session.ends_at) return s;
+    const e = formatDateId(data.session.ends_at);
+    return e !== s ? `${s} - ${e}` : s;
+  });
+
   const activePaymentsCount = $derived(
     (data?.payments ?? []).filter((p) => !p.reversed_by_txn_id).length,
+  );
+  const activePaymentsTotal = $derived(
+    (data?.payments ?? []).filter((p) => !p.reversed_by_txn_id).reduce((acc, p) => acc + p.amount, 0),
   );
 
   const budgetPercent = $derived(
@@ -722,14 +1018,16 @@
     new Map((data?.participants ?? []).map((p) => [p.member_id, p.display_name])),
   );
 
-  // Proporsi Split Ledger Bar & ringkasan 4-angka untuk sesi yang sudah terbit
+  // Pisahkan tagihan aktif vs tagihan dibatalkan (void) agar tidak pernah salah hitung / tampil Menunggu
+  const activeBills = $derived((data?.bills ?? []).filter((b) => b.status !== 'void'));
+  const voidBills = $derived((data?.bills ?? []).filter((b) => b.status === 'void'));
+
   const settlementBreakdown = $derived.by(() => {
-    const bills = data?.bills ?? [];
-    const total = bills.length;
+    const total = activeBills.length;
     if (total === 0) return { total: 0, paid: 0, partial: 0, unpaid: 0, paidPct: 0, partialPct: 0 };
-    const paid = bills.filter((b) => b.status === 'paid').length;
-    const partial = bills.filter((b) => b.status === 'partial').length;
-    const unpaid = total - paid - partial;
+    const paid = activeBills.filter((b) => b.status === 'paid').length;
+    const partial = activeBills.filter((b) => b.status === 'partial').length;
+    const unpaid = activeBills.filter((b) => b.status === 'unpaid').length;
     return {
       total,
       paid,
@@ -741,140 +1039,161 @@
   });
 
   const openBillsTotal = $derived(
-    (data?.bills ?? []).reduce((sum, b) => sum + (b.status !== 'paid' ? b.remaining_due : 0), 0),
+    activeBills.reduce((sum, b) => sum + (b.status !== 'paid' ? b.remaining_due : 0), 0),
   );
   const reimburseTotal = $derived(
     (data?.credit_members ?? []).reduce((sum, cm) => sum + cm.balance, 0),
   );
   const openBillsCount = $derived(
-    (data?.bills ?? []).filter((b) => b.status !== 'paid').length,
+    activeBills.filter((b) => b.status === 'unpaid' || b.status === 'partial').length,
   );
   const paidBillsCount = $derived(
-    (data?.bills ?? []).filter((b) => b.status === 'paid').length,
+    activeBills.filter((b) => b.status === 'paid').length,
   );
 
-  const filteredBillsByQuery = $derived.by(() => {
+  const filteredActiveBillsByQuery = $derived.by(() => {
     const q = billSearch.trim().toLowerCase();
-    const list = data?.bills ?? [];
-    if (!q) return list;
-    return list.filter((b) => b.display_name.toLowerCase().includes(q));
+    if (!q) return activeBills;
+    return activeBills.filter((b) => b.display_name.toLowerCase().includes(q));
   });
   const filteredOpenBills = $derived(
     billFilter === 'paid'
       ? []
-      : filteredBillsByQuery.filter((b) => b.status !== 'paid'),
+      : filteredActiveBillsByQuery.filter((b) => b.status === 'unpaid' || b.status === 'partial'),
   );
   const filteredPaidBills = $derived(
     billFilter === 'unpaid'
       ? []
-      : filteredBillsByQuery.filter((b) => b.status === 'paid'),
+      : filteredActiveBillsByQuery.filter((b) => b.status === 'paid'),
   );
   const shouldExpandPaidBills = $derived(
     showPaidBills || billFilter === 'paid' || billSearch.trim().length > 0 || openBillsCount === 0,
   );
 </script>
 
-<section class="mx-auto flex max-w-4xl flex-col gap-5">
+<section class="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-5">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <button type="button" class="btn btn-sm btn-ghost gap-1.5" onclick={() => onNavigate(`/g/${groupId}`)}>
+    <button
+      type="button"
+      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5"
+      onclick={() => onNavigate(`/g/${groupId}`)}
+    >
       <Icon name="arrow-left" size={14} />
       <span>{data?.session.group_name ?? 'Grup'}</span>
     </button>
     {#if data && data.session.status === 'draft'}
-      <div class="flex flex-wrap gap-1.5">
+      <div class="flex flex-wrap gap-2">
         <a
           href={buildRsvpWaHref()}
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-sm min-h-11 rounded-xl btn-success btn-outline gap-1.5"
+          class="btn btn-success btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
         >
           <Icon name="message" size={14} />
           <span>Kirim RSVP WA</span>
         </a>
-        <button type="button" class="btn btn-sm min-h-11 rounded-xl btn-outline gap-1.5" onclick={copyRsvpLink}>
+        <button
+          type="button"
+          class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+          onclick={copyRsvpLink}
+        >
           <SwapIcon active={copiedRsvp} idleIcon="copy" size={14} />
           <span>{copiedRsvp ? 'Teks RSVP Disalin' : 'Salin Teks RSVP'}</span>
         </button>
       </div>
     {:else if data}
-      <div class="flex flex-wrap gap-1.5">
+      <div class="flex flex-wrap gap-2">
         <a
           href={buildBulkSummaryWaHref()}
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-sm min-h-11 rounded-xl btn-success btn-outline gap-1.5"
+          class="btn btn-success btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
         >
           <Icon name="message" size={14} />
           <span>Bagikan WA</span>
         </a>
-        <button type="button" class="btn btn-sm min-h-11 rounded-xl btn-outline gap-1.5" onclick={copyBulkSummaryWa}>
+        <button
+          type="button"
+          class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+          onclick={copyBulkSummaryWa}
+        >
           <Icon name="copy" size={14} />
           <span>Salin Rekap</span>
         </button>
         <button
           type="button"
-          class="btn btn-sm min-h-11 rounded-xl btn-outline btn-primary gap-1.5"
+          class="btn btn-outline btn-primary min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
           disabled={renderingPng}
           onclick={openSummaryPngModal}
         >
           <Icon name="image" size={14} />
-          <span>{renderingPng ? 'Merender…' : 'Kartu PNG'}</span>
+          <span>{renderingPng ? 'Membuat…' : 'Kartu PNG'}</span>
         </button>
       </div>
     {/if}
   </div>
 
   {#if loading}
-    <div class="flex flex-col gap-4" aria-label="Memuat sesi">
-      <div class="skeleton h-28 w-full rounded-box"></div>
-      <div class="skeleton h-11 w-full rounded-box"></div>
+    <div class="flex w-full flex-col gap-4" role="status" aria-busy="true" aria-label="Memuat data sesi">
+      <div class="skeleton h-32 w-full rounded-box"></div>
+      <div class="skeleton h-12 w-full rounded-box"></div>
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div class="skeleton h-52 w-full rounded-box"></div>
         <div class="skeleton h-52 w-full rounded-box"></div>
       </div>
     </div>
   {:else if loadError || !data}
-    <div role="alert" class="alert alert-error alert-soft">
-      <Icon name="alert" size={16} />
-      <span>{loadError ?? 'Sesi tidak ditemukan.'}</span>
+    <div role="alert" class="pt-inset-group p-5 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div class="flex items-start gap-2.5 min-w-0">
+        <Icon name="alert" size={18} class="text-error mt-0.5 shrink-0" />
+        <span class="text-base-content">{loadError ?? 'Sesi tidak ditemukan.'}</span>
+      </div>
+      <button
+        type="button"
+        class="btn btn-primary min-h-11 rounded-xl px-5 text-xs font-semibold gap-1.5"
+        onclick={() => loadSession(false)}
+      >
+        <Icon name="refresh" size={14} />
+        <span>Coba Lagi</span>
+      </button>
     </div>
   {:else}
-    <!-- Header Sesi, Cash Strip 4-Angka & Split Ledger Proportion Bar (Apple Inset Surface) -->
+    <!-- Header Sesi, Strip 4-Angka & Split Ledger Proportion Bar -->
     <div class="pt-inset-group overflow-hidden">
-      <div class="p-5 flex flex-col gap-3.5">
+      <div class="p-5 flex flex-col gap-3">
         <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h1 class="text-2xl font-bold text-base-content">{data.session.title}</h1>
               {#if data.session.status === 'draft'}
                 <span class="badge badge-info badge-soft badge-sm gap-1">
-                  <Icon name="clock" size={11} />
+                  <Icon name="clock" size={12} />
                   Draf
                 </span>
               {:else if data.session.status === 'billed'}
                 <span class="badge badge-warning badge-soft badge-sm gap-1">
-                  <Icon name="circle-dot" size={11} />
+                  <Icon name="circle-dot" size={12} />
                   Ditagih
                 </span>
               {:else}
                 <span class="badge badge-success badge-soft badge-sm gap-1">
-                  <Icon name="check" size={11} />
+                  <Icon name="check" size={12} />
                   Selesai
                 </span>
               {/if}
             </div>
-            <p class="mt-1 text-xs text-base-content/65">
-              {formatDateId(data.session.starts_at)}{data.session.ends_at ? ` – ${formatDateId(data.session.ends_at)}` : ''}
+            <p class="mt-1 text-xs text-base-content/70">
+              <time datetime={data.session.starts_at}>{dateRangeLabel}</time>
               · Total biaya <strong class="num text-base-content">{formatRupiah(data.total_cost)}</strong>
-              · Pembulatan <span class="num">Rp {data.session.rounding_unit.toLocaleString('id-ID')}</span>
+              · Pembulatan <span class="num text-base-content/85">{formatRupiah(data.session.rounding_unit)}</span>
             </p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
             {#if data.session.status === 'draft'}
               <button
                 type="button"
-                class="btn btn-primary min-h-11 rounded-xl gap-1.5"
-                onclick={() => (tab = 'costs')}
+                class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                onclick={() => switchTab('costs')}
               >
                 <Icon name="plus" size={15} />
                 <span>Tambah Pos Biaya</span>
@@ -882,78 +1201,68 @@
             {:else}
               <button
                 type="button"
-                class="btn btn-outline min-h-11 rounded-xl gap-1.5"
+                class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
                 onclick={openFollowupSessionModal}
               >
                 <Icon name="plus" size={15} />
                 <span>Biaya di Jalan</span>
               </button>
-              {#if firstOpenBill}
-                <button
-                  type="button"
-                  class="btn btn-primary min-h-11 rounded-xl gap-1.5"
-                  onclick={() => openPaymentModal(firstOpenBill, 'full')}
-                >
-                  <Icon name="check" size={15} />
-                  <span>Catat Bayar</span>
-                </button>
-              {/if}
             {/if}
           </div>
         </div>
       </div>
 
-      <!-- Strip 4 Angka Utama Buku Kas (Flattened, Zero Nested Cards) -->
+      <!-- Strip 4 Angka Utama Buku Kas (High-contrast /70, Distinct Liability Color text-info) -->
       {#if data.session.status !== 'draft'}
         <div class="pt-cash-strip" aria-label="Ringkasan posisi kas sesi">
           <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
               Sisa Tagihan
             </span>
             <strong class="num text-lg sm:text-xl font-bold {openBillsTotal > 0 ? 'text-warning' : 'text-success'}">
               {formatRupiah(openBillsTotal)}
             </strong>
-            <span class="text-[11px] text-base-content/60">
+            <span class="text-xs text-base-content/70">
               {openBillsCount > 0 ? `${openBillsCount} orang belum lunas` : 'Semua peserta lunas'}
             </span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
               Dana di Bendahara
             </span>
             <strong class="num text-lg sm:text-xl font-bold {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
               {formatRupiah(data.treasury_balance)}
             </strong>
-            <span class="text-[11px] text-base-content/60">Siap dipakai ganti talangan</span>
+            <span class="text-xs text-base-content/70">Siap dipakai ganti talangan</span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
               Perlu Diganti
             </span>
-            <strong class="num text-lg sm:text-xl font-bold {reimburseTotal > 0 ? 'text-primary' : 'text-base-content/70'}">
+            <strong class="num text-lg sm:text-xl font-bold {reimburseTotal > 0 ? 'text-info' : 'text-base-content/75'}">
               {formatRupiah(reimburseTotal)}
             </strong>
-            <span class="text-[11px] text-base-content/60">
+            <span class="text-xs text-base-content/70">
               {data.credit_members.length} penalang menunggu
             </span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
+            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
               Kas Grup
             </span>
             <strong class="num text-lg sm:text-xl font-bold text-success">
               {formatRupiah(data.kas_balance)}
             </strong>
-            <span class="text-[11px] text-base-content/60">Surplus pembulatan &amp; kas</span>
+            <span class="text-xs text-base-content/70">Surplus pembulatan &amp; kas</span>
           </div>
         </div>
       {/if}
 
       <div class="p-5 flex flex-col gap-3.5">
-        <!-- Signature Move: Split Ledger Proportion Bar saat sesi sudah diterbitkan -->
+        <!-- Split Ledger Proportion Bar -->
         {#if data.session.status !== 'draft' && settlementBreakdown.total > 0}
           <div class="flex flex-col gap-1.5">
-            <div class="flex h-2 w-full overflow-hidden rounded-full bg-base-200">
+            <div class="flex h-2 w-full overflow-hidden rounded-full bg-base-200" role="img" aria-label={`Pelunasan: ${settlementBreakdown.paid} lunas, ${settlementBreakdown.partial} cicilan, ${settlementBreakdown.unpaid} menunggu`}>
               {#if settlementBreakdown.paidPct > 0}
                 <div class="bg-success transition-[width] duration-200" style={`width: ${settlementBreakdown.paidPct}%`}></div>
               {/if}
@@ -964,7 +1273,7 @@
                 <div class="bg-warning/75 flex-1"></div>
               {/if}
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/70">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/75">
               <div class="flex flex-wrap items-center gap-3">
                 <span class="inline-flex items-center gap-1.5">
                   <span class="h-2 w-2 rounded-full bg-success"></span>
@@ -983,66 +1292,79 @@
                   </span>
                 {/if}
               </div>
-              <span class="num text-xs text-base-content/65">
+              <span class="num text-xs text-base-content/70">
                 {settlementBreakdown.paid} dari {settlementBreakdown.total} peserta lunas
               </span>
             </div>
           </div>
         {/if}
 
-        <!-- Target Budget Adaptif (bisa diatur, diubah, atau dihapus) -->
+        <!-- Target Budget Adaptif -->
         {#if editingBudget}
           <form
-            class="rounded-xl bg-base-200/70 p-3 flex flex-wrap items-end gap-2"
+            class="rounded-xl bg-base-200/70 p-3.5 flex flex-col gap-3"
             onsubmit={saveTargetBudget}
+            novalidate
           >
-            <label class="flex flex-1 min-w-[180px] flex-col gap-1 text-xs">
-              <span class="font-medium text-base-content/80">Target Budget Sesi (Rp)</span>
-              <input
-                type="number"
-                inputmode="numeric"
-                min="0"
-                step="1"
-                class="input num min-h-11 w-full bg-base-100"
-                placeholder="Mis. 3700000 (kosongkan untuk hapus)"
-                bind:value={budgetInput}
-              />
-            </label>
-            <div class="flex items-center gap-1.5">
-              <button type="submit" class="btn btn-primary min-h-11 rounded-xl" disabled={savingBudget}>
-                {savingBudget ? 'Menyimpan…' : 'Simpan'}
-              </button>
-              {#if data.session.target_budget && data.session.target_budget > 0}
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label class="flex flex-1 min-w-0 flex-col gap-1 text-xs">
+                <span class="font-semibold text-base-content/85">Target Budget Sesi (Rp)</span>
+                <input
+                  type="number"
+                  name="target_budget"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  aria-invalid={Boolean(budgetErr)}
+                  aria-describedby={budgetErr ? 'sw-budget-err' : undefined}
+                  class={budgetErr ? 'input input-error num min-h-11 w-full rounded-xl bg-base-100' : 'input num min-h-11 w-full rounded-xl bg-base-100'}
+                  placeholder="Mis. 3700000 (kosongkan untuk hapus)"
+                  bind:value={budgetInput}
+                  oninput={() => (budgetErr = null)}
+                />
+              </label>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="submit" class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold" disabled={savingBudget}>
+                  {savingBudget ? 'Menyimpan…' : 'Simpan'}
+                </button>
+                {#if data.session.target_budget && data.session.target_budget > 0}
+                  <button
+                    type="button"
+                    class="btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold text-error"
+                    disabled={savingBudget}
+                    onclick={clearTargetBudget}
+                  >
+                    Hapus
+                  </button>
+                {/if}
                 <button
                   type="button"
-                  class="btn btn-ghost min-h-11 text-error"
+                  class="btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs"
                   disabled={savingBudget}
-                  onclick={clearTargetBudget}
+                  onclick={() => (editingBudget = false)}
                 >
-                  Hapus
+                  Batal
                 </button>
-              {/if}
-              <button
-                type="button"
-                class="btn btn-ghost min-h-11"
-                disabled={savingBudget}
-                onclick={() => (editingBudget = false)}
-              >
-                Batal
-              </button>
+              </div>
             </div>
+            {#if budgetErr}
+              <div id="sw-budget-err" role="alert" class="alert alert-error alert-soft text-xs">
+                <Icon name="alert" size={14} class="shrink-0" />
+                <span>{budgetErr}</span>
+              </div>
+            {/if}
           </form>
         {:else if data.session.target_budget && data.session.target_budget > 0}
-          <div class="rounded-xl bg-base-200/60 p-3 flex flex-col gap-1.5">
+          <div class="rounded-xl bg-base-200/60 p-3.5 flex flex-col gap-2">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex items-center gap-2">
-                <span>Target Budget: <strong class="num">{formatRupiah(data.session.target_budget)}</strong></span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span>Target Budget: <strong class="num text-base-content">{formatRupiah(data.session.target_budget)}</strong></span>
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs h-7 min-h-0 px-2 gap-1 text-primary"
+                  class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary gap-1.5"
                   onclick={openBudgetEditor}
                 >
-                  <Icon name="sliders" size={11} />
+                  <Icon name="sliders" size={13} />
                   <span>Ubah Target</span>
                 </button>
               </div>
@@ -1054,16 +1376,21 @@
                 (<span class="num">{budgetPercent}%</span>)
               </span>
             </div>
-            <progress class={budgetProgressClass} value={budgetPercent} max="100"></progress>
+            <progress
+              class={budgetProgressClass}
+              value={budgetPercent}
+              max="100"
+              aria-label={`Pemakaian target budget ${budgetPercent} persen`}
+            ></progress>
           </div>
         {:else}
           <div>
             <button
               type="button"
-              class="btn btn-ghost btn-xs gap-1 text-base-content/70 hover:text-primary px-2"
+              class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-base-content/75 hover:text-primary gap-1.5"
               onclick={openBudgetEditor}
             >
-              <Icon name="plus" size={12} />
+              <Icon name="plus" size={14} />
               <span>Atur Target Budget</span>
             </button>
           </div>
@@ -1083,74 +1410,80 @@
     </div>
 
     {#if actionMsg}
-      <div role="alert" class="alert alert-success alert-soft text-sm">
-        <Icon name="check-circle" size={16} />
+      <div role="status" aria-live="polite" class="alert alert-success alert-soft text-sm">
+        <Icon name="check-circle" size={16} class="shrink-0" />
         <span>{actionMsg}</span>
       </div>
     {/if}
     {#if treasuryInfo}
-      <div role="alert" class="alert alert-info alert-soft text-sm">
-        <Icon name="info" size={16} />
+      <div role="status" aria-live="polite" class="alert alert-info alert-soft text-sm">
+        <Icon name="info" size={16} class="shrink-0" />
         <span>{treasuryInfo}</span>
       </div>
     {/if}
     {#if actionErr}
       <div role="alert" class="alert alert-error alert-soft text-sm">
-        <Icon name="alert" size={16} />
+        <Icon name="alert" size={16} class="shrink-0" />
         <span>{actionErr}</span>
       </div>
     {/if}
 
     <!-- Kartu "Ingatkan X orang" H+1 (PP-SHR-02) -->
     {#if overdueSessionBills.length > 0}
-      <div class="rounded-box border border-warning/40 bg-warning/8 px-4 py-3.5 flex flex-col gap-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-start gap-2.5">
-            <Icon name="bell" size={18} class="text-warning mt-0.5" />
-            <div>
+      <div class="rounded-box border border-warning/40 bg-warning/10 p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <Icon name="bell" size={18} class="text-warning mt-0.5 shrink-0" />
+            <div class="min-w-0">
               <p class="font-semibold text-sm text-base-content">
                 Ingatkan {overdueSessionBills.length} orang (H+1 belum lunas)
               </p>
-              <p class="text-xs text-base-content/70">
+              <p class="text-xs text-base-content/75">
                 Tagihan ini sudah terbit lebih dari 24 jam dan masih menunggu pelunasan.
               </p>
             </div>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" class="btn btn-xs btn-outline gap-1" onclick={copyOverdueSessionReminder}>
-              <Icon name="copy" size={12} />
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+              onclick={copyOverdueSessionReminder}
+            >
+              <Icon name="copy" size={13} />
               <span>Salin Daftar</span>
             </button>
             <button
               type="button"
-              class="btn btn-xs btn-warning gap-1"
+              class="btn btn-warning min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
               aria-expanded={showOverdueList}
+              aria-controls="sw-overdue-list"
               onclick={() => (showOverdueList = !showOverdueList)}
             >
               <span>{showOverdueList ? 'Sembunyikan' : 'Lihat Daftar'}</span>
               <Icon
                 name="chevron-down"
-                size={12}
+                size={13}
                 class={showOverdueList ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
               />
             </button>
           </div>
         </div>
         {#if showOverdueList}
-          <div class="flex flex-col gap-1.5" transition:drawerReveal>
+          <div id="sw-overdue-list" class="pt-inset-group overflow-hidden divide-y divide-base-300/70" transition:drawerReveal>
             {#each overdueSessionBills as ob (ob.id)}
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-field border border-base-300 bg-base-100 px-3 py-2 text-xs">
-                <div>
-                  <span class="font-semibold">{ob.display_name}</span>
-                  · Sisa <strong class="num">{formatRupiah(ob.remaining_due)}</strong>
+              <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+                <div class="min-w-0">
+                  <span class="font-semibold text-base-content">{ob.display_name}</span>
+                  <span class="text-base-content/70"> · Sisa <strong class="num text-base-content">{formatRupiah(ob.remaining_due)}</strong></span>
                 </div>
                 <a
                   href={buildBillWaHref(ob)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="btn btn-xs btn-success btn-outline gap-1"
+                  aria-label={`Ingatkan ${ob.display_name} lewat WhatsApp`}
+                  class="btn btn-success btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
                 >
-                  <Icon name="message" size={12} />
+                  <Icon name="message" size={13} />
                   <span>Ingatkan WA</span>
                 </a>
               </div>
@@ -1160,68 +1493,92 @@
       </div>
     {/if}
 
-    <div role="tablist" class="pt-segmented overflow-x-auto max-w-full self-start">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'summary'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'summary')}
-      >
-        {data.session.status === 'draft' ? 'Pratinjau & Tagih' : 'Ringkasan'}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'costs'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'costs')}
-      >
-        Biaya ({data.cost_items.length})
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === 'participants'}
-        class="pt-seg-btn"
-        onclick={() => (tab = 'participants')}
-      >
-        Peserta ({data.participants.filter((p) => p.is_billed).length})
-      </button>
-      {#if data.session.status !== 'draft'}
+    <!-- Bilah Tab Segmented (Scrollable di 390px, WAI-ARIA + Navigasi Panah + Sync ?tab=) -->
+    <div class="w-full min-w-0 overflow-x-auto pb-0.5">
+      <div role="tablist" aria-label="Bagian workspace sesi" class="pt-segmented">
         <button
+          id="sw-tab-summary"
           type="button"
           role="tab"
-          aria-selected={tab === 'payments'}
+          aria-selected={tab === 'summary'}
+          aria-controls="sw-panel-summary"
+          tabindex={tab === 'summary' ? 0 : -1}
           class="pt-seg-btn"
-          onclick={() => (tab = 'payments')}
+          onclick={() => switchTab('summary')}
+          onkeydown={(e) => handleTabKeydown(e, 0)}
         >
-          Pemasukan ({activePaymentsCount})
+          {data.session.status === 'draft' ? 'Pratinjau & Tagih' : 'Ringkasan'}
         </button>
-      {/if}
+        <button
+          id="sw-tab-costs"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'costs'}
+          aria-controls="sw-panel-costs"
+          tabindex={tab === 'costs' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('costs')}
+          onkeydown={(e) => handleTabKeydown(e, 1)}
+        >
+          Biaya ({data.cost_items.length})
+        </button>
+        <button
+          id="sw-tab-participants"
+          type="button"
+          role="tab"
+          aria-selected={tab === 'participants'}
+          aria-controls="sw-panel-participants"
+          tabindex={tab === 'participants' ? 0 : -1}
+          class="pt-seg-btn"
+          onclick={() => switchTab('participants')}
+          onkeydown={(e) => handleTabKeydown(e, 2)}
+        >
+          Peserta ({data.participants.filter((p) => p.is_billed).length})
+        </button>
+        {#if data.session.status !== 'draft'}
+          <button
+            id="sw-tab-payments"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'payments'}
+            aria-controls="sw-panel-payments"
+            tabindex={tab === 'payments' ? 0 : -1}
+            class="pt-seg-btn"
+            onclick={() => switchTab('payments')}
+            onkeydown={(e) => handleTabKeydown(e, 3)}
+          >
+            Pemasukan ({activePaymentsCount})
+          </button>
+        {/if}
+      </div>
     </div>
 
+    <!-- PANEL 1: PRATINJAU (DRAF) / RINGKASAN (TERBIT) -->
     {#if tab === 'summary'}
-      {#if data.session.status === 'draft'}
-        <div class="card card-border bg-base-100">
-          <div class="card-body gap-3">
-            <h2 class="card-title text-base">Pratinjau Tagihan (settlement_core)</h2>
-            {#if data.preview && !data.preview.valid}
-              <div role="alert" class="alert alert-warning alert-soft text-sm">
-                <Icon name="alert" size={16} />
-                <span>Belum bisa diterbitkan: {data.preview.error}</span>
-              </div>
-            {:else if data.preview?.result}
-              <div class="flex flex-wrap gap-3 text-xs">
-                <span class="badge badge-neutral badge-soft">Total biaya: {formatRupiah(data.preview.result.total_cost)}</span>
-                <span class="badge badge-primary badge-soft">Total ditagih: {formatRupiah(data.preview.result.total_billed_shares)}</span>
-                <span class="badge badge-success badge-soft">Masuk kas: {formatRupiah(data.preview.result.kas_delta)}</span>
-              </div>
+      <div id="sw-panel-summary" role="tabpanel" aria-labelledby="sw-tab-summary" class="flex w-full min-w-0 flex-col gap-4">
+        {#if data.session.status === 'draft'}
+          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            <div class="px-5 py-4 flex flex-col gap-3">
+              <h2 class="font-display text-base font-bold text-base-content">Pratinjau Pembagian Tagihan</h2>
+              {#if data.preview && !data.preview.valid}
+                <div role="alert" class="alert alert-warning alert-soft text-sm">
+                  <Icon name="alert" size={16} class="shrink-0" />
+                  <span>Belum bisa diterbitkan: {data.preview.error}</span>
+                </div>
+              {:else if data.preview?.result}
+                <div class="flex flex-wrap gap-2 text-xs">
+                  <span class="badge badge-neutral badge-soft badge-sm num">Total biaya: {formatRupiah(data.preview.result.total_cost)}</span>
+                  <span class="badge badge-primary badge-soft badge-sm num">Total ditagih: {formatRupiah(data.preview.result.total_billed_shares)}</span>
+                  <span class="badge badge-success badge-soft badge-sm num">Masuk kas: {formatRupiah(data.preview.result.kas_delta)}</span>
+                </div>
+              {/if}
+            </div>
 
-              <div class="overflow-x-auto">
-                <table class="table table-xs">
+            {#if data.preview?.valid && data.preview.result}
+              <div class="w-full min-w-0 overflow-x-auto">
+                <table class="table table-sm w-full">
                   <thead>
-                    <tr>
+                    <tr class="text-xs text-base-content/75">
                       <th>Peserta</th>
                       <th class="text-right">Bagian</th>
                       <th class="text-right">Talangan / Kredit</th>
@@ -1229,24 +1586,26 @@
                       <th class="text-right">Proyeksi Saldo</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody class="text-xs">
                     {#each data.preview.result.participants as row}
                       <tr>
-                        <td>
-                          {participantNameMap.get(row.member_id) ?? row.member_id}
+                        <td class="whitespace-nowrap">
+                          <span class="font-medium text-base-content">
+                            {participantNameMap.get(row.member_id) ?? row.member_id}
+                          </span>
                           {#if row.is_custom}
-                            <span class="badge badge-xs badge-info badge-soft ml-1">Kustom</span>
+                            <span class="badge badge-sm badge-info badge-soft ml-1.5">Kustom</span>
                           {/if}
                           {#if !row.is_billed}
-                            <span class="badge badge-xs badge-ghost ml-1">Penalang saja</span>
+                            <span class="badge badge-sm badge-ghost ml-1.5">Penalang saja</span>
                           {/if}
                         </td>
-                        <td class="text-right">{formatRupiah(row.share)}</td>
-                        <td class="text-right">{formatRupiah(row.credit_applied)}</td>
-                        <td class="text-right font-semibold">{formatRupiah(row.amount_due)}</td>
-                        <td class="text-right">
+                        <td class="text-right num whitespace-nowrap">{formatRupiah(row.share)}</td>
+                        <td class="text-right num whitespace-nowrap">{formatRupiah(row.credit_applied)}</td>
+                        <td class="text-right num font-semibold whitespace-nowrap">{formatRupiah(row.amount_due)}</td>
+                        <td class="text-right num whitespace-nowrap">
                           {#if row.projected_balance > 0}
-                            <span class="text-success font-medium">+{formatRupiah(row.projected_balance)}</span>
+                            <span class="text-info font-semibold">+{formatRupiah(row.projected_balance)}</span>
                           {:else}
                             <span>{formatRupiah(row.projected_balance)}</span>
                           {/if}
@@ -1257,12 +1616,12 @@
                 </table>
               </div>
 
-              <div class="card-actions justify-end">
+              <div class="px-5 py-4 flex justify-end">
                 <button
                   type="button"
-                  class="btn btn-primary gap-1.5"
+                  class="btn btn-primary min-h-11 w-full rounded-xl px-5 text-xs font-semibold gap-1.5 sm:w-auto"
                   disabled={issuing}
-                  onclick={issueSession}
+                  onclick={requestIssueSession}
                 >
                   <Icon name="send" size={15} />
                   <span>{issuing ? 'Menerbitkan…' : 'Terbitkan Tagihan'}</span>
@@ -1270,273 +1629,332 @@
               </div>
             {/if}
           </div>
-        </div>
-      {:else}
-        <!-- Asymmetric Decision Grid (Apple Inset Surfaces + Swipe-to-Pay): Tagihan Patungan vs Perlu Diganti -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-[1.42fr_0.95fr] items-start">
-          <!-- Kolom Utama (Kiri): Tagihan Patungan dengan Filter, Search, Swipe-to-Pay & Disclosure Lunas -->
-          <div class="pt-inset-group overflow-hidden">
-            <div class="p-4 sm:p-5 flex flex-col gap-3 border-b border-base-300/70">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 class="text-base font-bold text-base-content">Tagihan Patungan</h2>
-                  <p class="text-xs text-base-content/65">
-                    Geser baris ke kanan untuk Tandai Lunas cepat, atau pilih metode pembayaran.
-                  </p>
+        {:else}
+          <!-- Decision Grid: Tagihan Patungan (Kiri) vs Perlu Diganti (Kanan) -->
+          <div class="grid w-full min-w-0 grid-cols-1 gap-4 lg:grid-cols-[1.42fr_0.95fr] items-start">
+            <!-- Kolom Kiri: Tagihan Patungan -->
+            <div class="pt-inset-group min-w-0 overflow-hidden">
+              <div class="p-4 sm:p-5 flex flex-col gap-3 border-b border-base-300/70">
+                <div class="flex flex-nowrap items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <h2 class="font-display text-base font-bold text-base-content">Tagihan Patungan</h2>
+                    <p class="text-xs text-base-content/70">
+                      Geser baris ke kanan untuk langsung Lunas ({PAYMENT_METHOD_LABELS[lastPayMethod]}), atau klik tombol untuk pilih metode.
+                    </p>
+                  </div>
+                  <span class="badge badge-neutral badge-soft badge-sm num shrink-0">
+                    Lunas {paidBillsCount}/{activeBills.length}
+                  </span>
                 </div>
-                <span class="badge badge-neutral badge-soft badge-sm num">
-                  Lunas {paidBillsCount}/{data.bills.length}
-                </span>
-              </div>
 
-              <!-- Toolbar Filter & Search -->
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="pt-segmented" role="group" aria-label="Filter status tagihan">
-                  <button
-                    type="button"
-                    class="pt-seg-btn !min-h-9 !text-xs"
-                    aria-pressed={billFilter === 'all'}
-                    onclick={() => (billFilter = 'all')}
-                  >
-                    Semua ({data.bills.length})
-                  </button>
-                  <button
-                    type="button"
-                    class="pt-seg-btn !min-h-9 !text-xs"
-                    aria-pressed={billFilter === 'unpaid'}
-                    onclick={() => (billFilter = 'unpaid')}
-                  >
-                    Belum ({openBillsCount})
-                  </button>
-                  <button
-                    type="button"
-                    class="pt-seg-btn !min-h-9 !text-xs"
-                    aria-pressed={billFilter === 'paid'}
-                    onclick={() => (billFilter = 'paid')}
-                  >
-                    Lunas ({paidBillsCount})
-                  </button>
-                </div>
-                <label class="input input-sm flex items-center gap-1.5 min-h-10 w-full sm:w-48 rounded-xl bg-base-200/60">
-                  <Icon name="search" size={14} class="text-base-content/55 shrink-0" />
-                  <input
-                    type="search"
-                    class="grow bg-transparent text-xs outline-none"
-                    placeholder="Cari nama peserta…"
-                    aria-label="Cari nama peserta"
-                    bind:value={billSearch}
-                  />
-                </label>
-              </div>
-            </div>
-
-            <!-- Daftar Tagihan Belum Lunas (Swipe-to-Pay aktif) -->
-            {#if filteredOpenBills.length > 0}
-              <div class="divide-y divide-base-300/70">
-                {#each filteredOpenBills as b (b.id)}
-                  {@const covered = b.paid_amount + b.fifo_credit_applied}
-                  {@const pct = b.amount_due > 0 ? Math.min(100, Math.round((covered / b.amount_due) * 100)) : 100}
-                  <SwipeBillRow
-                    enabled={b.status !== 'paid' && b.remaining_due > 0}
-                    revealText={`Lepas untuk Lunas (${formatRupiah(b.remaining_due)})`}
-                    onSwipeCommit={() => openPaymentModal(b, 'full')}
-                  >
-                    <div class="p-4 flex flex-col gap-2.5 bg-base-100">
-                      <div class="flex flex-wrap items-start justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="font-semibold text-sm text-base-content">{b.display_name}</span>
-                            {#if b.status === 'partial'}
-                              <span class="badge badge-info badge-soft badge-xs gap-1">
-                                <Icon name="clock" size={10} />
-                                Cicilan
-                              </span>
-                            {:else}
-                              <span class="badge badge-warning badge-soft badge-xs gap-1">
-                                <Icon name="circle-dot" size={10} />
-                                Menunggu
-                              </span>
-                            {/if}
-                          </div>
-                          <p class="text-xs text-base-content/65 num">
-                            Bagian {formatRupiah(b.share)}
-                            {b.credit_applied > 0 ? ` · Kredit ${formatRupiah(b.credit_applied)}` : ''}
-                            {b.fifo_credit_applied > 0 ? ` · FIFO ${formatRupiah(b.fifo_credit_applied)}` : ''}
-                          </p>
-                        </div>
-                        <div class="text-right">
-                          <p class="text-[11px] text-base-content/60">Sisa Tagihan</p>
-                          <p class="font-bold text-base num text-base-content">{formatRupiah(b.remaining_due)}</p>
-                        </div>
-                      </div>
-
-                      {#if b.amount_due > 0 && covered > 0}
-                        <div class="flex flex-col gap-1">
-                          <div class="flex justify-between text-[11px] text-base-content/65 num">
-                            <span>Terbayar {formatRupiah(covered)} dari {formatRupiah(b.amount_due)}</span>
-                            <span>{pct}%</span>
-                          </div>
-                          <progress class="progress progress-primary w-full h-1.5" value={pct} max="100"></progress>
-                        </div>
-                      {/if}
-
-                      <div class="flex flex-wrap items-center gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
-                          onclick={() => openPaymentModal(b, 'full')}
-                        >
-                          <Icon name="check" size={14} />
-                          <span>Lunas</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs gap-1.5"
-                          onclick={() => openPaymentModal(b, 'partial')}
-                        >
-                          <Icon name="plus" size={14} />
-                          <span>Cicilan</span>
-                        </button>
-                        <a
-                          href={buildBillWaHref(b)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs gap-1.5"
-                        >
-                          <Icon name="message" size={14} />
-                          <span>Ingatkan WA</span>
-                        </a>
-                        <button
-                          type="button"
-                          class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs gap-1.5 ml-auto"
-                          onclick={() => copyBillLink(b)}
-                        >
-                          <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={13} />
-                          <span>{copiedBillId === b.id ? 'Disalin' : 'Link'}</span>
-                        </button>
-                      </div>
+                <!-- Toolbar Filter & Search -->
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div class="w-full min-w-0 overflow-x-auto pb-0.5 sm:w-auto">
+                    <div class="pt-segmented" role="group" aria-label="Filter status tagihan">
+                      <button
+                        type="button"
+                        class="pt-seg-btn text-xs"
+                        aria-pressed={billFilter === 'all'}
+                        onclick={() => (billFilter = 'all')}
+                      >
+                        Semua ({activeBills.length})
+                      </button>
+                      <button
+                        type="button"
+                        class="pt-seg-btn text-xs"
+                        aria-pressed={billFilter === 'unpaid'}
+                        onclick={() => (billFilter = 'unpaid')}
+                      >
+                        Belum ({openBillsCount})
+                      </button>
+                      <button
+                        type="button"
+                        class="pt-seg-btn text-xs"
+                        aria-pressed={billFilter === 'paid'}
+                        onclick={() => (billFilter = 'paid')}
+                      >
+                        Lunas ({paidBillsCount})
+                      </button>
                     </div>
-                  </SwipeBillRow>
-                {/each}
+                  </div>
+                  <label class="input flex items-center gap-1.5 min-h-11 w-full sm:w-48 rounded-xl bg-base-200/60">
+                    <Icon name="search" size={14} class="text-base-content/65 shrink-0" />
+                    <input
+                      type="search"
+                      class="grow min-w-0 bg-transparent text-xs outline-none"
+                      placeholder="Cari nama peserta…"
+                      aria-label="Cari nama peserta"
+                      bind:value={billSearch}
+                    />
+                  </label>
+                </div>
               </div>
-            {:else if billFilter !== 'paid' && filteredPaidBills.length === 0}
-              <div class="p-6 text-center text-xs text-base-content/65">
-                Tidak ada peserta yang cocok dengan pencarian "{billSearch}".
-              </div>
-            {:else if billFilter === 'unpaid'}
-              <div class="p-6 flex items-center justify-center gap-2 text-xs text-success font-medium">
-                <Icon name="check-circle" size={16} />
-                <span>Semua tagihan peserta sudah lunas.</span>
-              </div>
-            {/if}
 
-            <!-- Kelompok Sudah Lunas (Collapsible Disclosure untuk hemat ruang) -->
-            {#if filteredPaidBills.length > 0}
-              <div class="border-t border-base-300/70 bg-base-200/35">
-                {#if billFilter === 'all' && billSearch.trim().length === 0 && openBillsCount > 0}
+              <!-- Daftar Tagihan Belum Lunas (Swipe-to-Pay Langsung Lunas + 6s Undo) -->
+              {#if filteredOpenBills.length > 0}
+                <div class="divide-y divide-base-300/70">
+                  {#each filteredOpenBills as b (b.id)}
+                    {@const covered = b.paid_amount + b.fifo_credit_applied}
+                    {@const pct = b.amount_due > 0 ? Math.min(100, Math.round((covered / b.amount_due) * 100)) : 100}
+                    <SwipeBillRow
+                      enabled={b.status !== 'paid' && b.status !== 'void' && b.remaining_due > 0 && quickPayingBillId !== b.id}
+                      revealText={`Lepas untuk Lunas (${PAYMENT_METHOD_LABELS[lastPayMethod]})`}
+                      onSwipeCommit={() => quickPayFull(b)}
+                    >
+                      <div class="p-4 flex flex-col gap-2.5 bg-base-100">
+                        <div class="flex flex-nowrap items-start justify-between gap-3">
+                          <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              <span class="font-semibold text-sm text-base-content">{b.display_name}</span>
+                              {#if b.status === 'partial'}
+                                <span class="badge badge-info badge-soft badge-sm gap-1">
+                                  <Icon name="clock" size={11} />
+                                  Cicilan
+                                </span>
+                              {:else}
+                                <span class="badge badge-warning badge-soft badge-sm gap-1">
+                                  <Icon name="circle-dot" size={11} />
+                                  Menunggu
+                                </span>
+                              {/if}
+                            </div>
+                            <p class="mt-0.5 text-xs text-base-content/70 num">
+                              Bagian {formatRupiah(b.share)}
+                              {b.credit_applied > 0 ? ` · Talangan ${formatRupiah(b.credit_applied)}` : ''}
+                              {b.fifo_credit_applied > 0 ? ` · Potongan sesi lain ${formatRupiah(b.fifo_credit_applied)}` : ''}
+                            </p>
+                          </div>
+                          <div class="text-right shrink-0">
+                            <p class="text-xs text-base-content/70">Sisa Tagihan</p>
+                            <p class="font-bold text-base num text-warning">{formatRupiah(b.remaining_due)}</p>
+                          </div>
+                        </div>
+
+                        {#if b.amount_due > 0 && covered > 0}
+                          <div class="flex flex-col gap-1">
+                            <div class="flex justify-between text-xs text-base-content/70 num">
+                              <span>Tertutup {formatRupiah(covered)} dari {formatRupiah(b.amount_due)}</span>
+                              <span>{pct}%</span>
+                            </div>
+                            <progress
+                              class="progress progress-primary w-full h-1.5"
+                              value={pct}
+                              max="100"
+                              aria-label={`Progres pelunasan ${b.display_name} ${pct} persen`}
+                            ></progress>
+                          </div>
+                        {/if}
+
+                        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            aria-label={`Tandai lunas tagihan ${b.display_name}`}
+                            class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                            disabled={quickPayingBillId === b.id}
+                            onclick={() => openPaymentModal(b, 'full')}
+                          >
+                            <Icon name="check" size={14} />
+                            <span>{quickPayingBillId === b.id ? 'Memproses…' : 'Lunas'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Catat cicilan tagihan ${b.display_name}`}
+                            class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+                            onclick={() => openPaymentModal(b, 'partial')}
+                          >
+                            <Icon name="plus" size={14} />
+                            <span>Cicilan</span>
+                          </button>
+                          <a
+                            href={buildBillWaHref(b)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Ingatkan ${b.display_name} lewat WhatsApp`}
+                            class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5"
+                          >
+                            <Icon name="message" size={14} />
+                            <span>Ingatkan WA</span>
+                          </a>
+                          <button
+                            type="button"
+                            aria-label={`Salin tautan tagihan ${b.display_name}`}
+                            class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5 ml-auto"
+                            onclick={() => copyBillLink(b)}
+                          >
+                            <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={13} />
+                            <span>{copiedBillId === b.id ? 'Disalin' : 'Tautan'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </SwipeBillRow>
+                  {/each}
+                </div>
+              {:else if billSearch.trim().length > 0 && filteredPaidBills.length === 0}
+                <div class="p-6 text-center text-xs text-base-content/70">
+                  Tidak ada peserta yang cocok dengan pencarian "{billSearch.trim()}".
+                </div>
+              {:else if billFilter === 'unpaid' || (billFilter === 'all' && openBillsCount === 0 && paidBillsCount > 0)}
+                <div class="p-6 flex items-center justify-center gap-2 text-xs text-success font-semibold">
+                  <Icon name="check-circle" size={16} />
+                  <span>Semua tagihan peserta sudah lunas.</span>
+                </div>
+              {:else if activeBills.length === 0}
+                <div class="p-6 text-center text-xs text-base-content/70">
+                  Belum ada tagihan aktif pada sesi ini.
+                </div>
+              {/if}
+
+              <!-- Kelompok Sudah Lunas -->
+              {#if filteredPaidBills.length > 0}
+                <div class="border-t border-base-300/70 bg-base-200/35">
+                  {#if billFilter === 'all' && billSearch.trim().length === 0 && openBillsCount > 0}
+                    <button
+                      type="button"
+                      class="w-full px-4 py-3 min-h-11 flex items-center justify-between text-xs font-semibold text-base-content/80 hover:text-base-content"
+                      aria-expanded={shouldExpandPaidBills}
+                      aria-controls="sw-paid-bills-list"
+                      onclick={() => (showPaidBills = !showPaidBills)}
+                    >
+                      <span class="inline-flex items-center gap-2">
+                        <Icon name="check-circle" size={14} class="text-success" />
+                        <span>Sudah Lunas ({filteredPaidBills.length} peserta)</span>
+                      </span>
+                      <Icon
+                        name="chevron-down"
+                        size={14}
+                        class={shouldExpandPaidBills ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                      />
+                    </button>
+                  {/if}
+
+                  {#if shouldExpandPaidBills}
+                    <div id="sw-paid-bills-list" class="divide-y divide-base-300/60" transition:drawerReveal>
+                      {#each filteredPaidBills as b (b.id)}
+                        <div class="px-4 py-3 flex flex-nowrap items-center justify-between gap-3 bg-base-100/70">
+                          <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              <span class="font-semibold text-sm text-base-content">{b.display_name}</span>
+                              <span class="badge badge-success badge-soft badge-sm gap-1">
+                                <Icon name="check" size={11} />
+                                Lunas
+                              </span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-base-content/70 num">
+                              Bagian {formatRupiah(b.share)}
+                              {b.credit_applied > 0 ? ` · Talangan ${formatRupiah(b.credit_applied)}` : ''}
+                              {b.fifo_credit_applied > 0 ? ` · Potongan sesi lain ${formatRupiah(b.fifo_credit_applied)}` : ''}
+                            </p>
+                          </div>
+                          <div class="flex items-center gap-2 shrink-0">
+                            <span class="text-xs font-semibold text-success num">{formatRupiah(0)}</span>
+                            <button
+                              type="button"
+                              aria-label={`Salin tautan tagihan ${b.display_name}`}
+                              class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5"
+                              onclick={() => copyBillLink(b)}
+                            >
+                              <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={13} />
+                              <span>{copiedBillId === b.id ? 'Disalin' : 'Tautan'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+
+              <!-- Kelompok Tagihan Dibatalkan (void) - Terpisah & Tanpa Tombol Bayar -->
+              {#if voidBills.length > 0}
+                <div class="border-t border-base-300/70 bg-base-200/35">
                   <button
                     type="button"
                     class="w-full px-4 py-3 min-h-11 flex items-center justify-between text-xs font-semibold text-base-content/75 hover:text-base-content"
-                    aria-expanded={shouldExpandPaidBills}
-                    onclick={() => (showPaidBills = !showPaidBills)}
+                    aria-expanded={showVoidBills}
+                    aria-controls="sw-void-bills-list"
+                    onclick={() => (showVoidBills = !showVoidBills)}
                   >
                     <span class="inline-flex items-center gap-2">
-                      <Icon name="check-circle" size={14} class="text-success" />
-                      <span>Sudah Lunas ({filteredPaidBills.length} peserta)</span>
+                      <Icon name="x" size={14} class="text-error" />
+                      <span>Dibatalkan ({voidBills.length} tagihan)</span>
                     </span>
                     <Icon
                       name="chevron-down"
                       size={14}
-                      class={shouldExpandPaidBills ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                      class={showVoidBills ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
                     />
                   </button>
-                {/if}
-
-                {#if shouldExpandPaidBills}
-                  <div class="divide-y divide-base-300/60" transition:drawerReveal>
-                    {#each filteredPaidBills as b (b.id)}
-                      <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-base-100/70">
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="font-medium text-sm text-base-content/90">{b.display_name}</span>
-                            <span class="badge badge-success badge-soft badge-xs gap-1">
-                              <Icon name="check" size={10} />
-                              Lunas
-                            </span>
+                  {#if showVoidBills}
+                    <div id="sw-void-bills-list" class="divide-y divide-base-300/60" transition:drawerReveal>
+                      {#each voidBills as vb (vb.id)}
+                        <div class="px-4 py-3 flex flex-nowrap items-center justify-between gap-3 bg-base-100/60">
+                          <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              <span class="font-medium text-sm text-base-content/70 line-through">{vb.display_name}</span>
+                              <span class="badge badge-error badge-soft badge-sm">Dibatalkan</span>
+                            </div>
+                            <p class="mt-0.5 text-xs text-base-content/70 num">
+                              Bagian awal {formatRupiah(vb.share)} · Tidak ditagihkan
+                            </p>
                           </div>
-                          <p class="text-[11px] text-base-content/60 num">
-                            Bagian {formatRupiah(b.share)}
-                            {b.credit_applied > 0 ? ` · Kredit ${formatRupiah(b.credit_applied)}` : ''}
-                            {b.fifo_credit_applied > 0 ? ` · FIFO ${formatRupiah(b.fifo_credit_applied)}` : ''}
-                          </p>
+                          <span class="text-xs text-base-content/65 shrink-0 num">{formatRupiah(0)}</span>
                         </div>
-                        <div class="flex items-center gap-2">
-                          <span class="text-xs font-semibold text-success num">Rp 0</span>
-                          <button
-                            type="button"
-                            class="btn btn-ghost btn-xs min-h-9 gap-1"
-                            onclick={() => copyBillLink(b)}
-                          >
-                            <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={12} />
-                            <span>{copiedBillId === b.id ? 'Disalin' : 'Link'}</span>
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-              </div>
-            {/if}
-          </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+            </div>
 
-          <!-- Kolom Sekunder (Kanan): Perlu Diganti / Kredit Penalang + Pintasan Biaya di Jalan -->
-          <div class="flex flex-col gap-4">
-            <div class="pt-inset-group overflow-hidden">
+            <!-- Kolom Kanan: Perlu Diganti / Kredit Penalang (Tanpa Kartu Duplikat Biaya di Jalan) -->
+            <div class="pt-inset-group min-w-0 overflow-hidden">
               <div class="p-4 sm:p-5 flex flex-col gap-3">
-                <div class="flex items-center justify-between gap-2">
-                  <h2 class="text-base font-bold text-base-content">Perlu Diganti</h2>
-                  <div class="flex items-center gap-1.5">
+                <div class="flex flex-nowrap items-center justify-between gap-2">
+                  <h2 class="font-display text-base font-bold text-base-content">Perlu Diganti</h2>
+                  <div class="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      class="btn btn-ghost btn-xs text-primary gap-1"
+                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary gap-1.5"
                       aria-expanded={showTalanganGuide}
+                      aria-controls="sw-talangan-guide"
                       onclick={() => (showTalanganGuide = !showTalanganGuide)}
                     >
-                      <Icon name="info" size={12} />
+                      <Icon name="info" size={13} />
                       <span>Cara kerja</span>
                     </button>
-                    <span class="badge badge-success badge-soft badge-sm num">
+                    <span class="badge badge-info badge-soft badge-sm num">
                       {data.credit_members.length} orang
                     </span>
                   </div>
                 </div>
-                <p class="text-xs text-base-content/65">
-                  Anggota yang menalangi biaya atau punya saldo lebih. Ganti balik dari <strong>Dana di Bendahara</strong>, lalu catat di sini.
+                <p class="text-xs text-base-content/70">
+                  Anggota yang menalangi biaya atau punya kelebihan saldo. Ganti balik dari <strong>Dana di Bendahara</strong>, lalu catat di sini.
                 </p>
 
                 {#if showTalanganGuide}
                   <div
-                    class="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs text-base-content/85 flex flex-col gap-1.5"
+                    id="sw-talangan-guide"
+                    class="rounded-xl border border-primary/25 bg-primary/5 p-3.5 text-xs text-base-content/85 flex flex-col gap-2"
                     transition:drawerReveal
                   >
-                    <p class="font-semibold text-primary">Cara memecah &amp; mengganti dana talangan:</p>
+                    <p class="font-semibold text-primary">Cara kerja dana talangan:</p>
                     <p>
                       1. <strong>Talangan sebelum tagihan terbit:</strong> otomatis memotong bagian patungan penalang. Kelebihannya muncul di sini sebagai saldo <strong>Perlu Diganti</strong>.
                     </p>
                     <p>
-                      2. <strong>Sudah lunas di awal, lalu menalangi di jalan:</strong> klik <strong>+ Buat Sesi Biaya Tambahan</strong> di bawah. Masukkan pos belanja + penalangnya, maka kelebihannya otomatis masuk <strong>Perlu Diganti</strong> (atau memotong sisa tunggakan via FIFO).
+                      2. <strong>Sudah lunas di awal, lalu menalangi di jalan:</strong> klik tombol <strong>+ Biaya di Jalan</strong> di bagian atas. Kelebihan talangan otomatis masuk ke <strong>Perlu Diganti</strong> atau memotong tunggakan terbuka.
                     </p>
                     <p>
-                      3. <strong>Saat mengembalikan uang:</strong> transfer/berikan tunai dari setoran peserta lain, lalu klik <strong>Ganti</strong> (bisa dicicil atau sekaligus).
+                      3. <strong>Saat mengembalikan uang:</strong> transfer atau serahkan tunai dari setoran peserta, lalu klik <strong>Ganti</strong>.
                     </p>
                   </div>
                 {/if}
               </div>
 
               {#if data.credit_members.length === 0}
-                <div class="px-4 pb-4">
-                  <p class="flex items-center gap-1.5 rounded-xl bg-base-200/70 p-3 text-xs text-base-content/65">
-                    <Icon name="check-circle" size={14} class="text-success shrink-0" />
+                <div class="px-4 pb-4 sm:px-5">
+                  <p class="flex items-center gap-2 rounded-xl bg-base-200/70 p-3 text-xs text-base-content/75">
+                    <Icon name="check-circle" size={15} class="text-success shrink-0" />
                     <span>Tidak ada talangan yang perlu diganti saat ini.</span>
                   </p>
                 </div>
@@ -1545,21 +1963,22 @@
                   {#each data.credit_members as cm (cm.member_id)}
                     {@const fronted = memberFrontedInSession(cm.member_id)}
                     {@const share = memberShareInSession(cm.member_id)}
-                    <div class="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
-                      <div class="min-w-0">
+                    <div class="px-4 py-3.5 flex flex-nowrap items-center justify-between gap-3 sm:px-5">
+                      <div class="min-w-0 flex-1">
                         <p class="font-semibold text-sm text-base-content">{cm.display_name}</p>
                         {#if fronted > 0}
-                          <p class="text-[11px] text-base-content/65 num">
+                          <p class="mt-0.5 text-xs text-base-content/70 num">
                             Talangan sesi ini {formatRupiah(fronted)}{share !== null ? ` minus Porsi ${formatRupiah(share)}` : ''}
                           </p>
                         {/if}
-                        <p class="text-xs text-success font-bold num mt-0.5">
+                        <p class="mt-0.5 text-sm text-info font-bold num">
                           +{formatRupiah(cm.balance)}
                         </p>
                       </div>
                       <button
                         type="button"
-                        class="btn btn-outline btn-success min-h-11 rounded-xl px-4 text-xs font-semibold"
+                        aria-label={`Catat penggantian untuk ${cm.display_name}`}
+                        class="btn btn-outline btn-success min-h-11 shrink-0 rounded-xl px-4 text-xs font-semibold"
                         onclick={() => openReimburseModal(cm)}
                       >
                         Ganti
@@ -1568,402 +1987,505 @@
                   {/each}
                 </div>
               {/if}
-
-              <div class="border-t border-base-300/70 bg-base-200/45 px-4 py-3 text-xs flex justify-between items-center">
-                <span class="text-base-content/70">Dana di Bendahara saat ini</span>
-                <strong class="num {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
-                  {formatRupiah(data.treasury_balance)}
-                </strong>
-              </div>
-            </div>
-
-            <!-- Pintasan Biaya Tambahan / Talangan di Jalan saat sesi sudah terbit -->
-            <div class="pt-inset-group border-primary/30 bg-primary/5 p-4 flex flex-col gap-3">
-              <div class="flex flex-col gap-1">
-                <h3 class="text-sm font-bold text-base-content">
-                  Ada belanjaan baru di jalan?
-                </h3>
-                <p class="text-xs text-base-content/75">
-                  Sesi ini sudah terkunci karena tagihan telah terbit. Buat <strong>Sesi Biaya Tambahan</strong> di grup ini: peserta yang sudah lunas lalu menalangi di jalan otomatis mendapat kredit <strong>Perlu Diganti</strong>, dan yang masih punya tunggakan otomatis terpotong lewat FIFO.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="btn btn-primary min-h-11 rounded-xl w-full gap-1.5"
-                onclick={openFollowupSessionModal}
-              >
-                <Icon name="plus" size={15} />
-                <span>Buat Sesi Biaya Tambahan</span>
-              </button>
             </div>
           </div>
-        </div>
 
-        <div class="card card-border border-warning/40 bg-base-100">
-          <form class="card-body gap-2 py-4" onsubmit={cancelIssue}>
-            <h3 class="text-sm font-semibold">Batalkan Tagihan (kembali ke Draf)</h3>
-            <p class="text-xs text-base-content/70">
-              Hanya dapat dilakukan jika belum ada pembayaran aktif pada sesi ini. Transaksi ledger &amp; alokasi FIFO otomatis dibalik.
-            </p>
-            <div class="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="text"
-                name="cancel_reason"
-                aria-label="Alasan pembatalan tagihan"
-                class="input input-sm flex-1"
-                placeholder="Alasan pembatalan (wajib, mis. revisi harga lapangan)"
-                bind:value={cancelReason}
-                required
-              />
-              <button type="submit" class="btn btn-warning btn-sm" disabled={cancelling}>
-                {cancelling ? 'Membatalkan…' : 'Batalkan Tagihan'}
-              </button>
-            </div>
-          </form>
-        </div>
-      {/if}
-    {:else if tab === 'costs'}
-      {#if data.session.status === 'draft'}
-        <div class="card card-border bg-base-100">
-          <form class="card-body gap-3" onsubmit={addCostItem}>
-            <h2 class="card-title text-base">Catat Pos Biaya Cepat</h2>
-            <div class="flex flex-wrap gap-1.5">
-              {#each data.suggested_categories as cat}
-                <button
-                  type="button"
-                  class={costCat === cat ? 'btn btn-xs btn-primary' : 'btn btn-xs btn-outline'}
-                  onclick={() => (costCat = cat)}
-                >
-                  {cat}
-                </button>
-              {/each}
-            </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <input
-                type="text"
-                name="cost_label"
-                aria-label="Nama pos biaya"
-                class="input input-sm w-full"
-                placeholder={`Nama item (default: ${costCat})`}
-                bind:value={costLabel}
-              />
-              <input
-                type="number"
-                name="cost_amount"
-                inputmode="numeric"
-                aria-label="Nominal pos biaya dalam Rupiah"
-                min="0"
-                step="1"
-                class="input input-sm num w-full"
-                placeholder="Nominal Rp (mis. 139500)"
-                bind:value={costAmount}
-                required
-              />
-            </div>
-
-            <div class="rounded-field bg-base-200/70 p-3 text-xs">
+          <!-- Disclosure Bahaya: Batalkan Tagihan (Lipat & Dinonaktifkan bila ada pembayaran / sesi Selesai) -->
+          {#if data.session.status === 'billed'}
+            <div class="pt-inset-group overflow-hidden">
               <button
                 type="button"
-                class="flex w-full items-center justify-between gap-2 text-left font-medium text-base-content"
-                aria-expanded={showAdvancedCost}
-                onclick={() => (showAdvancedCost = !showAdvancedCost)}
+                class="flex min-h-14 w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
+                aria-expanded={showCancelDanger}
+                aria-controls="sw-cancel-issue-panel"
+                onclick={() => (showCancelDanger = !showCancelDanger)}
               >
-                <span>Opsi lanjutan: jumlah × harga, Penalang, sebagian peserta (subset), catatan</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Icon name="alert" size={15} class="text-warning shrink-0" />
+                  <span class="font-display text-sm font-bold text-base-content">Batalkan Tagihan &amp; Kembali ke Draf</span>
+                </div>
                 <Icon
                   name="chevron-down"
-                  size={14}
-                  class={showAdvancedCost ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                  size={15}
+                  class={showCancelDanger ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
                 />
               </button>
-              {#if showAdvancedCost}
-                <div class="mt-3 flex flex-col gap-3" transition:drawerReveal>
-                  <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label class="flex flex-col gap-1">
-                      <span>Jumlah (qty integer ≥ 1)</span>
-                      <input type="number" min="1" step="1" class="input input-xs w-full" bind:value={costQty} />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span>Ditalangi oleh (Penalang)</span>
-                      <select class="select select-xs w-full" bind:value={costPayer}>
-                        {#each data.participants as p}
-                          <option value={p.member_id}>{p.display_name}</option>
-                        {/each}
-                      </select>
-                    </label>
-                  </div>
 
-                  <label class="flex items-center gap-2">
+              {#if showCancelDanger}
+                <form
+                  id="sw-cancel-issue-panel"
+                  class="border-t border-base-300/70 px-5 py-4 flex flex-col gap-3"
+                  onsubmit={requestCancelIssue}
+                  novalidate
+                  transition:drawerReveal
+                >
+                  {#if activePaymentsCount > 0}
+                    <p class="rounded-xl bg-warning/10 px-3.5 py-2.5 text-xs text-base-content/85">
+                      Sesi ini sudah memiliki <strong>{activePaymentsCount} pembayaran aktif</strong>. Batalkan atau koreksi pembayaran di tab <strong>Pemasukan</strong> terlebih dahulu jika ingin mengembalikan sesi ke Draf.
+                    </p>
+                  {:else}
+                    <p class="text-xs text-base-content/75">
+                      Seluruh tagihan sesi ini akan dibatalkan dan entri buku kas dibalik otomatis agar biaya atau peserta bisa diedit lagi.
+                    </p>
+                  {/if}
+                  <div class="flex flex-col gap-2 sm:flex-row">
                     <input
-                      type="checkbox"
-                      class="toggle toggle-xs toggle-primary"
-                      checked={costScope === 'subset'}
-                      onchange={(e) => {
-                        costScope = (e.currentTarget as HTMLInputElement).checked ? 'subset' : 'all';
-                      }}
+                      type="text"
+                      name="cancel_reason"
+                      aria-label="Alasan pembatalan tagihan"
+                      aria-invalid={Boolean(cancelFormErr)}
+                      aria-describedby={cancelFormErr ? 'sw-cancel-err' : undefined}
+                      class={cancelFormErr ? 'input input-error min-h-11 w-full rounded-xl sm:flex-1' : 'input min-h-11 w-full rounded-xl sm:flex-1'}
+                      placeholder="Alasan pembatalan (wajib, mis. revisi harga lapangan)"
+                      disabled={activePaymentsCount > 0 || cancelling}
+                      bind:value={cancelReason}
+                      oninput={() => (cancelFormErr = null)}
+                      required
                     />
-                    <span>Hanya untuk sebagian peserta (subset)</span>
-                  </label>
-
-                  {#if costScope === 'subset'}
-                    <div class="flex flex-wrap gap-2">
-                      {#each data.participants.filter((p) => p.is_billed) as p}
-                        <label class="flex items-center gap-1 rounded-field border border-base-300 px-2 py-1">
-                          <input
-                            type="checkbox"
-                            class="checkbox checkbox-xs"
-                            disabled={p.custom_amount !== null}
-                            checked={costSubsetIds.includes(p.member_id)}
-                            onchange={() => toggleSubsetMember(p.member_id)}
-                          />
-                          <span class={p.custom_amount !== null ? 'line-through opacity-50' : ''}>
-                            {p.display_name}{p.custom_amount !== null ? ' (Biaya Kustom)' : ''}
-                          </span>
-                        </label>
-                      {/each}
+                    <button
+                      type="submit"
+                      class="btn btn-warning min-h-11 w-full rounded-xl px-5 text-xs font-semibold sm:w-auto"
+                      disabled={activePaymentsCount > 0 || cancelling}
+                    >
+                      {cancelling ? 'Membatalkan…' : 'Batalkan Tagihan'}
+                    </button>
+                  </div>
+                  {#if cancelFormErr}
+                    <div id="sw-cancel-err" role="alert" class="alert alert-error alert-soft text-xs">
+                      <Icon name="alert" size={14} class="shrink-0" />
+                      <span>{cancelFormErr}</span>
                     </div>
                   {/if}
+                </form>
+              {/if}
+            </div>
+          {/if}
+        {/if}
+      </div>
 
+    <!-- PANEL 2: BIAYA -->
+    {:else if tab === 'costs'}
+      <div id="sw-panel-costs" role="tabpanel" aria-labelledby="sw-tab-costs" class="flex w-full min-w-0 flex-col gap-4">
+        {#if data.session.status === 'draft'}
+          <div class="pt-inset-group p-5">
+            <form class="flex flex-col gap-3.5" onsubmit={addCostItem} novalidate>
+              <h2 class="font-display text-base font-bold text-base-content">Catat Pos Biaya</h2>
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Pilih kategori biaya">
+                {#each data.suggested_categories as cat}
+                  <button
+                    type="button"
+                    aria-pressed={costCat === cat}
+                    class={costCat === cat ? 'btn btn-primary min-h-11 rounded-xl px-3.5 text-xs font-semibold' : 'btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold'}
+                    onclick={() => (costCat = cat)}
+                  >
+                    {cat}
+                  </button>
+                {/each}
+              </div>
+
+              <!-- Baris Utama: Nama, Nominal, dan Penalang (Selalu Terlihat) -->
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label class="flex flex-col gap-1.5 text-xs">
+                  <span class="font-semibold text-base-content/85">Nama Pos Biaya</span>
                   <input
                     type="text"
-                    aria-label="Catatan opsional pos biaya"
-                    class="input input-xs w-full"
-                    placeholder="Catatan opsional (mis. DP 50% ke pengelola vila)"
-                    bind:value={costNotes}
+                    name="cost_label"
+                    class="input min-h-11 w-full rounded-xl"
+                    placeholder={`Default: ${costCat}`}
+                    bind:value={costLabel}
                   />
-                </div>
-              {/if}
-            </div>
-
-            <div class="card-actions justify-end">
-              <button type="submit" class="btn btn-primary btn-sm">Simpan Pos Biaya</button>
-            </div>
-          </form>
-        </div>
-      {:else}
-        <div class="rounded-box border border-primary/30 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div class="flex items-start gap-2 max-w-xl">
-            <Icon name="info" size={16} class="text-primary mt-0.5 shrink-0" />
-            <p class="text-base-content/80">
-              Pos biaya sesi ini sudah dikunci karena tagihan sudah diterbitkan. Jika ada belanjaan atau <strong>talangan baru di jalan</strong> (meski sebagian peserta sudah lunas), catat di <strong>Sesi Biaya Tambahan</strong> agar buku kas tetap rapi &amp; terhubung otomatis.
-            </p>
-          </div>
-          <button
-            type="button"
-            class="btn btn-primary btn-xs gap-1"
-            onclick={openFollowupSessionModal}
-          >
-            <Icon name="plus" size={12} />
-            <span>Buat Sesi Biaya Tambahan</span>
-          </button>
-        </div>
-      {/if}
-
-      <div class="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          class={filterCat === 'ALL' ? 'btn btn-xs btn-neutral' : 'btn btn-xs btn-ghost'}
-          onclick={() => (filterCat = 'ALL')}
-        >
-          Semua ({data.cost_items.length})
-        </button>
-        {#each Object.keys(data.category_totals) as cat}
-          <button
-            type="button"
-            class={filterCat === cat ? 'btn btn-xs btn-neutral' : 'btn btn-xs btn-ghost'}
-            onclick={() => (filterCat = cat)}
-          >
-            {cat}
-          </button>
-        {/each}
-      </div>
-
-      <div class="flex flex-col gap-2">
-        {#each filteredCosts as item (item.id)}
-          <div class="card card-border bg-base-100">
-            <div class="card-body flex-row flex-wrap items-center justify-between gap-2 py-3">
-              <div>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="font-medium">{item.label}</span>
-                  <span class="badge badge-ghost badge-xs">{item.category}</span>
-                  {#if item.scope === 'subset'}
-                    <span class="badge badge-info badge-soft badge-xs">Sebagian ({item.subset_member_ids.length})</span>
-                  {:else}
-                    <span class="badge badge-neutral badge-soft badge-xs">Semua</span>
-                  {/if}
-                </div>
-                <p class="text-xs text-base-content/65">
-                  {#if item.quantity > 1}
-                    {item.quantity} × {formatRupiah(item.unit_price)} =
-                  {/if}
-                  <strong>{formatRupiah(item.total_amount)}</strong>
-                  · Penalang: {item.paid_by_name}
-                  {item.notes ? ` · ${item.notes}` : ''}
-                </p>
-              </div>
-              {#if data.session.status === 'draft'}
-                <button
-                  type="button"
-                  class="btn btn-xs btn-ghost text-error"
-                  onclick={() => removeCostItem(item.id)}
-                >
-                  Hapus
-                </button>
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {:else if tab === 'participants'}
-      {#if data.session.status === 'draft'}
-        <div class="card card-border bg-base-100">
-          <form class="card-body flex-row gap-2 py-3" onsubmit={addQuickGuest}>
-            <input
-              type="text"
-              name="quick_guest_name"
-              autocomplete="name"
-              aria-label="Nama tamu baru"
-              class="input input-sm flex-1"
-              placeholder="+ Tambah tamu cepat (cukup nama)"
-              bind:value={quickGuestName}
-              maxlength="60"
-            />
-            <button type="submit" class="btn btn-primary btn-sm">Tambah Tamu</button>
-          </form>
-        </div>
-      {/if}
-
-      <div class="flex flex-col gap-2">
-        {#each data.participants as p (p.member_id)}
-          <div class="card card-border bg-base-100">
-            <div class="card-body flex-row flex-wrap items-center justify-between gap-3 py-3">
-              <div class="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  class="checkbox checkbox-primary checkbox-sm"
-                  disabled={data.session.status !== 'draft'}
-                  checked={p.is_billed}
-                  onchange={(e) =>
-                    updateParticipant(p, { is_billed: (e.currentTarget as HTMLInputElement).checked })}
-                  aria-label="Ikut patungan"
-                />
-                <div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="font-medium">{p.display_name}</span>
-                    {#if p.rsvp === 'yes'}
-                      <span class="badge badge-success badge-soft badge-xs gap-1">
-                        <Icon name="check" size={10} />
-                        RSVP Ikut
-                      </span>
-                    {:else if p.rsvp === 'maybe'}
-                      <span class="badge badge-warning badge-soft badge-xs gap-1">
-                        <Icon name="clock" size={10} />
-                        Ragu
-                      </span>
-                    {:else if p.rsvp === 'no'}
-                      <span class="badge badge-error badge-soft badge-xs gap-1">
-                        <Icon name="x" size={10} />
-                        Tidak
-                      </span>
-                    {/if}
-                  </div>
-                  <p class="text-xs text-base-content/65">
-                    Bobot: {formatWeight(p.weight_centi)}
-                    {p.custom_amount !== null ? ` · Biaya Kustom: ${formatRupiah(p.custom_amount)}` : ''}
-                  </p>
-                </div>
-              </div>
-
-              {#if data.session.status === 'draft' && p.is_billed}
-                <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label={`Bobot porsi untuk ${p.display_name}`}
-                    class="select select-xs"
-                    value={p.weight_centi}
-                    disabled={p.custom_amount !== null}
-                    onchange={(e) =>
-                      updateParticipant(p, {
-                        weight_centi: Number((e.currentTarget as HTMLSelectElement).value),
-                      })}
-                  >
-                    <option value={50}>0,5×</option>
-                    <option value={100}>1×</option>
-                    <option value={120}>1,2×</option>
-                    <option value={200}>2×</option>
-                  </select>
+                </label>
+                <label class="flex flex-col gap-1.5 text-xs">
+                  <span class="font-semibold text-base-content/85">Nominal (Rp)</span>
                   <input
                     type="number"
+                    name="cost_amount"
                     inputmode="numeric"
-                    aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
-                    min="0"
+                    min="1"
                     step="1"
-                    class="input input-xs num w-28"
-                    placeholder="Kustom Rp"
-                    value={p.custom_amount ?? ''}
-                    onchange={(e) => {
-                      const raw = (e.currentTarget as HTMLInputElement).value.trim();
-                      updateParticipant(p, {
-                        custom_amount: raw === '' ? null : Math.max(0, Number(raw)),
-                      });
-                    }}
+                    aria-invalid={Boolean(costFormErr && (parsedCostUnitPrice === null || parsedCostUnitPrice <= 0))}
+                    aria-describedby={costFormErr ? 'sw-cost-err' : undefined}
+                    class={costFormErr && (parsedCostUnitPrice === null || parsedCostUnitPrice <= 0)
+                      ? 'input input-error num min-h-11 w-full rounded-xl'
+                      : 'input num min-h-11 w-full rounded-xl'}
+                    placeholder="Mis. 139500"
+                    bind:value={costAmount}
+                    oninput={() => (costFormErr = null)}
+                    required
                   />
+                </label>
+                <label class="flex flex-col gap-1.5 text-xs">
+                  <span class="font-semibold text-base-content/85">Ditalangi oleh (Penalang)</span>
+                  <select name="cost_payer" class="select min-h-11 w-full rounded-xl" bind:value={costPayer}>
+                    {#each data.participants as p}
+                      <option value={p.member_id}>{p.display_name}</option>
+                    {/each}
+                  </select>
+                </label>
+              </div>
+
+              <!-- Opsi Lanjutan: Jumlah Satuan, Sebagian Peserta, Catatan -->
+              <div class="rounded-xl bg-base-200/60 overflow-hidden">
+                <button
+                  type="button"
+                  class="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-semibold text-base-content"
+                  aria-expanded={showAdvancedCost}
+                  aria-controls="sw-advanced-cost"
+                  onclick={() => (showAdvancedCost = !showAdvancedCost)}
+                >
+                  <span>Opsi lanjutan: jumlah satuan, biaya sebagian peserta, catatan</span>
+                  <Icon
+                    name="chevron-down"
+                    size={14}
+                    class={showAdvancedCost ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                  />
+                </button>
+                {#if showAdvancedCost}
+                  <div id="sw-advanced-cost" class="border-t border-base-300/70 p-3.5 flex flex-col gap-3" transition:drawerReveal>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label class="flex flex-col gap-1.5 text-xs">
+                        <span class="font-semibold text-base-content/85">Jumlah Satuan</span>
+                        <input
+                          type="number"
+                          name="cost_qty"
+                          min="1"
+                          step="1"
+                          class="input num min-h-11 w-full rounded-xl bg-base-100"
+                          bind:value={costQty}
+                        />
+                        {#if costQty > 1 && costPreviewTotal > 0}
+                          <span class="text-xs text-primary font-medium num">
+                            Total: {costQty} × {formatRupiah(parsedCostUnitPrice ?? 0)} = {formatRupiah(costPreviewTotal)}
+                          </span>
+                        {/if}
+                      </label>
+                      <label class="flex flex-col gap-1.5 text-xs">
+                        <span class="font-semibold text-base-content/85">Catatan (opsional)</span>
+                        <input
+                          type="text"
+                          name="cost_notes"
+                          class="input min-h-11 w-full rounded-xl bg-base-100"
+                          placeholder="Mis. DP 50% ke pengelola vila"
+                          bind:value={costNotes}
+                        />
+                      </label>
+                    </div>
+
+                    <label class="inline-flex min-h-11 items-center gap-2.5 text-xs font-medium text-base-content cursor-pointer">
+                      <input
+                        type="checkbox"
+                        class="toggle toggle-primary"
+                        checked={costScope === 'subset'}
+                        onchange={(e) => {
+                          costScope = (e.currentTarget as HTMLInputElement).checked ? 'subset' : 'all';
+                          costFormErr = null;
+                        }}
+                      />
+                      <span>Hanya dibebankan ke sebagian peserta</span>
+                    </label>
+
+                    {#if costScope === 'subset'}
+                      <div class="flex flex-wrap gap-2">
+                        {#each data.participants.filter((p) => p.is_billed) as p}
+                          <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              class="checkbox checkbox-primary"
+                              disabled={p.custom_amount !== null}
+                              checked={costSubsetIds.includes(p.member_id)}
+                              onchange={() => toggleSubsetMember(p.member_id)}
+                            />
+                            <span class={p.custom_amount !== null ? 'line-through opacity-55' : ''}>
+                              {p.display_name}{p.custom_amount !== null ? ' (Biaya Kustom)' : ''}
+                            </span>
+                          </label>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+
+              {#if costFormErr}
+                <div id="sw-cost-err" role="alert" class="alert alert-error alert-soft text-sm">
+                  <Icon name="alert" size={16} class="shrink-0" />
+                  <span>{costFormErr}</span>
                 </div>
               {/if}
-            </div>
+
+              <div class="flex justify-end">
+                <button
+                  type="submit"
+                  class="btn btn-primary min-h-11 w-full rounded-xl px-5 text-xs font-semibold sm:w-auto"
+                  disabled={savingCost}
+                >
+                  {savingCost ? 'Menyimpan…' : 'Simpan Pos Biaya'}
+                </button>
+              </div>
+            </form>
           </div>
-        {/each}
+        {:else}
+          <div class="pt-inset-group p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex items-start gap-2.5 max-w-xl">
+              <Icon name="info" size={16} class="text-primary mt-0.5 shrink-0" />
+              <p class="text-base-content/80">
+                Pos biaya sesi ini dikunci karena tagihan sudah diterbitkan. Jika ada belanjaan atau <strong>talangan baru di jalan</strong>, catat lewat <strong>Biaya di Jalan</strong> agar buku kas tetap terhubung otomatis.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+              onclick={openFollowupSessionModal}
+            >
+              <Icon name="plus" size={14} />
+              <span>Biaya di Jalan</span>
+            </button>
+          </div>
+        {/if}
+
+        <!-- Filter Kategori Pos Biaya -->
+        {#if data.cost_items.length > 0}
+          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter pos biaya menurut kategori">
+            <button
+              type="button"
+              aria-pressed={filterCat === 'ALL'}
+              class={filterCat === 'ALL' ? 'btn btn-neutral min-h-11 rounded-xl px-3.5 text-xs font-semibold' : 'btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold'}
+              onclick={() => (filterCat = 'ALL')}
+            >
+              Semua ({data.cost_items.length})
+            </button>
+            {#each Object.keys(data.category_totals) as cat}
+              <button
+                type="button"
+                aria-pressed={filterCat === cat}
+                class={filterCat === cat ? 'btn btn-neutral min-h-11 rounded-xl px-3.5 text-xs font-semibold' : 'btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold'}
+                onclick={() => (filterCat = cat)}
+              >
+                {cat}
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <!-- Daftar Pos Biaya (Apple Inset Group) -->
+        {#if filteredCosts.length === 0}
+          <div class="pt-inset-group border-dashed p-6 text-center text-sm text-base-content/75">
+            Belum ada pos biaya yang dicatat untuk sesi ini.
+          </div>
+        {:else}
+          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            {#each filteredCosts as item (item.id)}
+              <div class="flex flex-nowrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="font-semibold text-sm text-base-content">{item.label}</span>
+                    <span class="badge badge-ghost badge-sm">{item.category}</span>
+                    {#if item.scope === 'subset'}
+                      <span class="badge badge-info badge-soft badge-sm">Sebagian ({item.subset_member_ids.length})</span>
+                    {/if}
+                  </div>
+                  <p class="mt-0.5 text-xs text-base-content/70 num">
+                    {#if item.quantity > 1}
+                      {item.quantity} × {formatRupiah(item.unit_price)} =
+                    {/if}
+                    <strong class="text-base-content">{formatRupiah(item.total_amount)}</strong>
+                    · Penalang: {item.paid_by_name}
+                    {item.notes ? ` · ${item.notes}` : ''}
+                  </p>
+                </div>
+                {#if data.session.status === 'draft'}
+                  <button
+                    type="button"
+                    aria-label={`Hapus pos biaya ${item.label}`}
+                    class="btn btn-ghost min-h-11 shrink-0 rounded-xl px-3.5 text-xs font-semibold text-error"
+                    onclick={() => requestRemoveCostItem(item)}
+                  >
+                    Hapus
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
       </div>
+
+    <!-- PANEL 3: PESERTA -->
+    {:else if tab === 'participants'}
+      <div id="sw-panel-participants" role="tabpanel" aria-labelledby="sw-tab-participants" class="flex w-full min-w-0 flex-col gap-4">
+        {#if data.session.status === 'draft'}
+          <div class="pt-inset-group p-4 sm:p-5">
+            <form class="flex flex-col gap-2 sm:flex-row" onsubmit={addQuickGuest}>
+              <input
+                type="text"
+                name="quick_guest_name"
+                autocomplete="name"
+                aria-label="Nama tamu baru"
+                class="input min-h-11 w-full rounded-xl sm:flex-1"
+                placeholder="+ Tambah tamu cepat (cukup nama)"
+                bind:value={quickGuestName}
+                maxlength="60"
+              />
+              <button
+                type="submit"
+                class="btn btn-primary min-h-11 w-full rounded-xl px-5 text-xs font-semibold sm:w-auto"
+                disabled={addingGuest || !quickGuestName.trim()}
+              >
+                {addingGuest ? 'Menambahkan…' : 'Tambah Tamu'}
+              </button>
+            </form>
+            <p class="mt-2 text-xs text-base-content/70">
+              Porsi mengatur perbandingan patungan (mis. 0,5× setengah porsi), atau isi Biaya Kustom bila nominalnya tetap.
+            </p>
+          </div>
+        {/if}
+
+        {#if data.participants.length === 0}
+          <div class="pt-inset-group border-dashed p-6 text-center text-sm text-base-content/75">
+            Belum ada peserta di sesi ini. Tambahkan tamu cepat di atas atau tambah anggota di beranda grup.
+          </div>
+        {:else}
+          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            {#each data.participants as p (p.member_id)}
+              <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <label class="flex min-h-11 min-w-0 flex-1 items-center gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-primary"
+                    disabled={data.session.status !== 'draft' || updatingMemberId === p.member_id}
+                    checked={p.is_billed}
+                    onchange={(e) =>
+                      updateParticipant(p, { is_billed: (e.currentTarget as HTMLInputElement).checked })}
+                    aria-label={`Ikut patungan untuk ${p.display_name}`}
+                  />
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-semibold text-sm text-base-content">{p.display_name}</span>
+                      {#if p.rsvp === 'yes'}
+                        <span class="badge badge-success badge-soft badge-sm gap-1">
+                          <Icon name="check" size={11} />
+                          RSVP Ikut
+                        </span>
+                      {:else if p.rsvp === 'maybe'}
+                        <span class="badge badge-warning badge-soft badge-sm gap-1">
+                          <Icon name="clock" size={11} />
+                          Ragu
+                        </span>
+                      {:else if p.rsvp === 'no'}
+                        <span class="badge badge-error badge-soft badge-sm gap-1">
+                          <Icon name="x" size={11} />
+                          Tidak
+                        </span>
+                      {/if}
+                    </div>
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                      Porsi: {formatWeight(p.weight_centi)}
+                      {p.custom_amount !== null ? ` · Biaya Kustom: ${formatRupiah(p.custom_amount)}` : ''}
+                    </p>
+                  </div>
+                </label>
+
+                {#if data.session.status === 'draft' && p.is_billed}
+                  <div class="flex items-center gap-2 shrink-0">
+                    <select
+                      aria-label={`Porsi patungan untuk ${p.display_name}`}
+                      class="select min-h-11 rounded-xl text-xs"
+                      value={p.weight_centi}
+                      disabled={p.custom_amount !== null || updatingMemberId === p.member_id}
+                      onchange={(e) =>
+                        updateParticipant(p, {
+                          weight_centi: Number((e.currentTarget as HTMLSelectElement).value),
+                        })}
+                    >
+                      <option value={50}>0,5×</option>
+                      <option value={100}>1×</option>
+                      <option value={120}>1,2×</option>
+                      <option value={200}>2×</option>
+                    </select>
+                    <input
+                      type="number"
+                      inputmode="numeric"
+                      aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
+                      min="0"
+                      step="1"
+                      class="input num min-h-11 w-32 rounded-xl text-xs"
+                      placeholder="Kustom Rp"
+                      disabled={updatingMemberId === p.member_id}
+                      value={p.custom_amount ?? ''}
+                      onchange={(e) => {
+                        const raw = (e.currentTarget as HTMLInputElement).value.trim();
+                        if (raw === '') {
+                          void updateParticipant(p, { custom_amount: null });
+                        } else {
+                          const parsed = parseRupiahInput(raw);
+                          if (parsed !== null && parsed >= 0) {
+                            void updateParticipant(p, { custom_amount: parsed });
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+    <!-- PANEL 4: PEMASUKAN -->
     {:else if tab === 'payments'}
-      <div class="card card-border bg-base-100">
-        <div class="card-body gap-3">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="card-title text-base">Log Pemasukan &amp; Cicilan Sesi</h2>
-            <span class="badge badge-neutral badge-soft badge-sm">
-              Total aktif: {formatRupiah(data.payments.filter((p) => !p.reversed_by_txn_id).reduce((acc, p) => acc + p.amount, 0))}
+      <div id="sw-panel-payments" role="tabpanel" aria-labelledby="sw-tab-payments" class="flex w-full min-w-0 flex-col gap-4">
+        <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+            <h2 class="font-display text-base font-bold text-base-content">Riwayat Pemasukan &amp; Cicilan</h2>
+            <span class="badge badge-neutral badge-soft badge-sm num">
+              Total aktif: {formatRupiah(activePaymentsTotal)}
             </span>
           </div>
 
           {#if data.payments.length === 0}
-            <p class="text-sm text-base-content/65">
+            <p class="p-5 text-sm text-base-content/70">
               Belum ada pembayaran yang dicatat untuk sesi ini.
             </p>
           {:else}
-            <div class="flex flex-col gap-2">
+            <div class="divide-y divide-base-300/70">
               {#each data.payments as p (p.id)}
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-box border border-base-300 p-3">
-                  <div>
+                <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+                  <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <span class={p.reversed_by_txn_id ? 'font-medium line-through opacity-60' : 'font-medium'}>
+                      <span class={p.reversed_by_txn_id ? 'font-semibold text-sm line-through opacity-60 num' : 'font-semibold text-sm text-base-content num'}>
                         {p.display_name} · {formatRupiah(p.amount)}
                       </span>
-                      <span class="badge badge-ghost badge-xs">
+                      <span class="badge badge-ghost badge-sm">
                         {PAYMENT_METHOD_LABELS[p.method] ?? p.method}
                       </span>
                       {#if p.reversed_by_txn_id}
-                        <span class="badge badge-error badge-soft badge-xs gap-1">
-                          <Icon name="x" size={10} />
+                        <span class="badge badge-error badge-soft badge-sm gap-1">
+                          <Icon name="x" size={11} />
                           Dibatalkan
                         </span>
                       {:else}
-                        <span class="badge badge-success badge-soft badge-xs gap-1">
-                          <Icon name="check" size={10} />
+                        <span class="badge badge-success badge-soft badge-sm gap-1">
+                          <Icon name="check" size={11} />
                           Tercatat
                         </span>
                       {/if}
                     </div>
-                    <p class="text-xs text-base-content/65">
-                      {formatDateTimeId(p.paid_at)}{p.notes ? ` · ${p.notes}` : ''}
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                      <time datetime={p.paid_at}>{formatDateTimeId(p.paid_at)}</time>{p.notes ? ` · ${p.notes}` : ''}
                     </p>
                   </div>
                   {#if !p.reversed_by_txn_id}
                     <button
                       type="button"
-                      class="btn btn-xs btn-ghost text-error"
+                      aria-label={`Koreksi pembayaran ${p.display_name}`}
+                      class="btn btn-ghost min-h-11 shrink-0 rounded-xl px-3.5 text-xs font-semibold text-error"
                       onclick={() => {
                         reversePaymentTarget = p;
                         reverseReason = '';
+                        reverseModalErr = null;
                       }}
                     >
-                      Koreksi / Batalkan
+                      Koreksi
                     </button>
                   {/if}
                 </div>
@@ -1975,74 +2497,79 @@
     {/if}
   {/if}
 
-  <!-- Modal Catat Pembayaran / Lunas / Cicilan (PP-PAY-01) -->
+  <!-- Fluid Sheet: Catat Pembayaran / Lunas / Cicilan (PP-PAY-01) -->
   <Modal open={Boolean(payModalBill)} label="Catat pembayaran" onClose={() => (payModalBill = null)}>
     {#if payModalBill}
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-lg font-bold">
-            {payModalMode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'}: {payModalBill.display_name}
-          </h3>
-          <p class="mt-1 text-xs text-base-content/70">
-            Sisa tagihan saat ini: <strong class="num">{formatRupiah(payModalBill.remaining_due)}</strong>
-          </p>
-        </div>
-      </div>
+      <h2 class="font-display text-lg font-bold text-base-content">
+        {payModalMode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'}: {payModalBill.display_name}
+      </h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Sisa tagihan saat ini: <strong class="num text-base-content">{formatRupiah(payModalBill.remaining_due)}</strong>
+      </p>
 
-      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitInstallment}>
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitInstallment} novalidate>
         {#if payModalMode === 'full'}
-          <div class="rounded-field border border-success/30 bg-success/8 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div class="rounded-xl border border-success/30 bg-success/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p class="text-xs text-base-content/70">Nominal Pelunasan Penuh</p>
+              <p class="text-xs text-base-content/75">Nominal Pelunasan Penuh</p>
               <p class="text-lg font-bold text-success num">
                 {formatRupiah(payModalBill.remaining_due)}
               </p>
             </div>
             <button
               type="button"
-              class="btn btn-xs btn-ghost text-primary"
+              class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
               onclick={() => {
                 payModalMode = 'partial';
                 payAmount = String(payModalBill?.remaining_due ?? '');
+                payModalErr = null;
               }}
             >
               Ubah jadi cicilan
             </button>
           </div>
         {:else}
-          <label class="flex flex-col gap-1 text-sm">
-            <div class="flex items-center justify-between">
-              <span class="font-medium">Nominal Cicilan (Rp)</span>
+          <div class="flex flex-col gap-1.5 text-sm">
+            <div class="flex items-center justify-between gap-2">
+              <label for="sw-pay-amount" class="font-medium">Nominal Cicilan (Rp)</label>
               <button
                 type="button"
-                class="btn btn-xs btn-ghost text-success h-5 min-h-0 px-1.5"
+                class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-success"
                 onclick={() => {
                   payModalMode = 'full';
                   payAmount = String(payModalBill?.remaining_due ?? '');
+                  payModalErr = null;
                 }}
               >
                 Lunasi penuh
               </button>
             </div>
             <input
+              id="sw-pay-amount"
               type="number"
+              name="pay_amount"
+              data-autofocus
               inputmode="numeric"
               min="1"
               max={payModalBill.remaining_due}
               step="1"
-              class="input num w-full"
+              aria-invalid={Boolean(payModalErr)}
+              aria-describedby={payModalErr ? 'sw-pay-err' : undefined}
+              class={payModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
               bind:value={payAmount}
+              oninput={() => (payModalErr = null)}
               required
             />
-          </label>
+          </div>
         {/if}
 
         <div class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Metode Pembayaran</span>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-2" role="group" aria-label="Pilih metode pembayaran">
             {#each (['bank_transfer', 'ewallet_qris', 'cash', 'other'] as PaymentMethod[]) as m}
               <button
                 type="button"
+                aria-pressed={payMethod === m}
                 class={payMethod === m
                   ? 'btn btn-primary min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold'
                   : 'btn btn-outline border-base-300 min-h-11 rounded-xl justify-start gap-2 text-xs font-normal'}
@@ -2055,11 +2582,12 @@
           </div>
         </div>
 
-        <label class="flex flex-col gap-1 text-sm">
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Catatan (opsional)</span>
           <input
             type="text"
-            class="input w-full"
+            name="pay_notes"
+            class="input min-h-11 w-full rounded-xl"
             placeholder={payModalMode === 'full'
               ? 'Mis. Transfer BCA / Bayar tunai di lokasi'
               : 'Mis. DP tahap 1 via BCA'}
@@ -2067,13 +2595,28 @@
             maxlength="200"
           />
         </label>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost min-h-11 rounded-xl" onclick={() => (payModalBill = null)}>
+
+        {#if payModalErr}
+          <div id="sw-pay-err" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{payModalErr}</span>
+          </div>
+        {/if}
+
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={paySaving}
+            onclick={() => (payModalBill = null)}
+          >
             Batal
           </button>
           <button
             type="submit"
-            class={payModalMode === 'full' ? 'btn btn-success min-h-11 rounded-xl' : 'btn btn-primary min-h-11 rounded-xl'}
+            class={payModalMode === 'full'
+              ? 'btn btn-success min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'
+              : 'btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'}
             disabled={paySaving}
           >
             {#if paySaving}
@@ -2089,72 +2632,123 @@
     {/if}
   </Modal>
 
-  <!-- Modal Buat Sesi Biaya Tambahan / Talangan di Jalan -->
+  <!-- Fluid Sheet: Buat Sesi Biaya Tambahan / Talangan di Jalan -->
   <Modal open={showFollowupModal} label="Buat sesi biaya tambahan" onClose={() => (showFollowupModal = false)}>
-    <h3 class="text-lg font-bold">Buat Sesi Biaya Tambahan</h3>
-    <p class="mt-1 text-xs text-base-content/70">
-      Cocok untuk mencatat belanjaan atau <strong>talangan di jalan</strong> setelah tagihan utama sudah terbit &amp; sebagian peserta sudah lunas. Seluruh anggota aktif grup otomatis dimasukkan ke sesi baru ini dan terhubung ke Buku Kas 3-Akun grup yang sama.
+    <h2 class="font-display text-lg font-bold text-base-content">Buat Sesi Biaya Tambahan</h2>
+    <p class="mt-1 text-xs text-base-content/75">
+      Cocok untuk mencatat belanjaan atau <strong>talangan di jalan</strong> setelah tagihan utama terbit. Anggota aktif otomatis masuk ke sesi baru dan terhubung ke Buku Kas grup yang sama.
     </p>
-    <form class="mt-4 flex flex-col gap-3" onsubmit={createFollowupSession}>
-      <label class="flex flex-col gap-1 text-sm">
+    <form class="mt-4 flex flex-col gap-3.5" onsubmit={createFollowupSession} novalidate>
+      <label class="flex flex-col gap-1.5 text-sm">
         <span class="font-medium">Judul Sesi Tambahan</span>
         <input
           type="text"
-          class="input w-full"
+          name="followup_title"
+          data-autofocus
+          aria-invalid={Boolean(followupModalErr)}
+          aria-describedby={followupModalErr ? 'sw-followup-err' : undefined}
+          class={followupModalErr ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
           placeholder="Mis. Biaya di Jalan & Konsumsi Vila"
           bind:value={followupTitle}
+          oninput={() => (followupModalErr = null)}
           maxlength="80"
           required
         />
       </label>
-      <div class="modal-action">
-        <button type="button" class="btn btn-ghost" onclick={() => (showFollowupModal = false)}>
+      {#if followupModalErr}
+        <div id="sw-followup-err" role="alert" class="alert alert-error alert-soft text-sm">
+          <Icon name="alert" size={16} class="shrink-0" />
+          <span>{followupModalErr}</span>
+        </div>
+      {/if}
+      <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={creatingFollowup}
+          onclick={() => (showFollowupModal = false)}
+        >
           Batal
         </button>
-        <button type="submit" class="btn btn-primary" disabled={creatingFollowup}>
+        <button
+          type="submit"
+          class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+          disabled={creatingFollowup}
+        >
           {creatingFollowup ? 'Membuat…' : 'Buat & Input Biaya'}
         </button>
       </div>
     </form>
   </Modal>
 
-  <!-- Modal Catat Penggantian Penalang (PP-PAY-03) -->
+  <!-- Fluid Sheet: Catat Penggantian Penalang (PP-PAY-03) -->
   <Modal open={Boolean(reimbMember)} label="Catat penggantian" onClose={() => (reimbMember = null)}>
     {#if reimbMember}
-      <h3 class="text-lg font-bold">Catat Penggantian: {reimbMember.display_name}</h3>
-      <p class="mt-1 text-xs text-base-content/70">
-        Saldo kredit / talangan tersedia: <strong class="num text-success">{formatRupiah(reimbMember.balance)}</strong>.
-        Penggantian tetap dapat dicatat meskipun belum semua anggota melunasi tagihan.
-      </p>
-      <form class="mt-4 flex flex-col gap-3" onsubmit={submitReimbursement}>
-        <label class="flex flex-col gap-1 text-sm">
+      <h2 class="font-display text-lg font-bold text-base-content">Catat Penggantian: {reimbMember.display_name}</h2>
+      <div class="mt-2 rounded-xl bg-base-200/70 px-3.5 py-2.5 text-xs flex flex-col gap-1">
+        <div class="flex justify-between gap-2">
+          <span class="text-base-content/75">Hak ganti tersedia</span>
+          <strong class="num text-info">{formatRupiah(reimbMember.balance)}</strong>
+        </div>
+        {#if data}
+          <div class="flex justify-between gap-2">
+            <span class="text-base-content/75">Dana di Bendahara saat ini</span>
+            <strong class="num {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
+              {formatRupiah(data.treasury_balance)}
+            </strong>
+          </div>
+        {/if}
+      </div>
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitReimbursement} novalidate>
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Nominal Penggantian (Rp)</span>
           <input
             type="number"
+            name="reimb_amount"
+            data-autofocus
             inputmode="numeric"
             min="1"
             max={reimbMember.balance}
             step="1"
-            class="input num w-full"
+            aria-invalid={Boolean(reimbModalErr)}
+            aria-describedby={reimbModalErr ? 'sw-reimb-err' : undefined}
+            class={reimbModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
             bind:value={reimbAmount}
+            oninput={() => (reimbModalErr = null)}
             required
           />
         </label>
-        <label class="flex flex-col gap-1 text-sm">
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Catatan (opsional)</span>
           <input
             type="text"
-            class="input w-full"
+            name="reimb_notes"
+            class="input min-h-11 w-full rounded-xl"
             placeholder="Mis. Transfer ganti DP lapangan"
             bind:value={reimbNotes}
             maxlength="200"
           />
         </label>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onclick={() => (reimbMember = null)}>
+        {#if reimbModalErr}
+          <div id="sw-reimb-err" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{reimbModalErr}</span>
+          </div>
+        {/if}
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={reimbSaving}
+            onclick={() => (reimbMember = null)}
+          >
             Batal
           </button>
-          <button type="submit" class="btn btn-success" disabled={reimbSaving}>
+          <button
+            type="submit"
+            class="btn btn-success min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={reimbSaving}
+          >
             {reimbSaving ? 'Menyimpan…' : 'Simpan Penggantian'}
           </button>
         </div>
@@ -2162,31 +2756,51 @@
     {/if}
   </Modal>
 
-  <!-- Modal Koreksi / Batalkan Pembayaran (PP-PAY-02 / PP-LDG-02) -->
-  <Modal open={Boolean(reversePaymentTarget)} label="Batalkan pembayaran" onClose={() => (reversePaymentTarget = null)}>
+  <!-- Fluid Sheet: Koreksi / Batalkan Pembayaran (PP-PAY-02 / PP-LDG-02) -->
+  <Modal open={Boolean(reversePaymentTarget)} label="Koreksi pembayaran" onClose={() => (reversePaymentTarget = null)}>
     {#if reversePaymentTarget}
-      <h3 class="text-lg font-bold">Koreksi / Batalkan Pembayaran</h3>
-      <p class="mt-1 text-xs text-base-content/70">
+      <h2 class="font-display text-lg font-bold text-base-content">Koreksi / Batalkan Pembayaran</h2>
+      <p class="mt-1 text-xs text-base-content/75">
         Membatalkan pembayaran <strong>{reversePaymentTarget.display_name}</strong> sebesar
-        <strong class="num">{formatRupiah(reversePaymentTarget.amount)}</strong> akan membuat entri koreksi (reversal) di buku kas dan memulihkan sisa tagihan.
+        <strong class="num text-base-content">{formatRupiah(reversePaymentTarget.amount)}</strong> akan membuat entri jurnal koreksi di buku kas dan memulihkan sisa tagihan.
       </p>
-      <form class="mt-4 flex flex-col gap-3" onsubmit={submitReversePayment}>
-        <label class="flex flex-col gap-1 text-sm">
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitReversePayment} novalidate>
+        <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Alasan Koreksi (wajib)</span>
           <input
             type="text"
-            class="input w-full"
+            name="reverse_reason"
+            data-autofocus
+            aria-invalid={Boolean(reverseModalErr)}
+            aria-describedby={reverseModalErr ? 'sw-reverse-err' : undefined}
+            class={reverseModalErr ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
             placeholder="Mis. Salah nominal atau transfer gagal masuk"
             bind:value={reverseReason}
+            oninput={() => (reverseModalErr = null)}
             maxlength="200"
             required
           />
         </label>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onclick={() => (reversePaymentTarget = null)}>
+        {#if reverseModalErr}
+          <div id="sw-reverse-err" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{reverseModalErr}</span>
+          </div>
+        {/if}
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={reversing}
+            onclick={() => (reversePaymentTarget = null)}
+          >
             Tutup
           </button>
-          <button type="submit" class="btn btn-error" disabled={reversing}>
+          <button
+            type="submit"
+            class="btn btn-error min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={reversing}
+          >
             {reversing ? 'Memproses…' : 'Batalkan Pembayaran'}
           </button>
         </div>
@@ -2194,20 +2808,65 @@
     {/if}
   </Modal>
 
-  <!-- Modal Pratinjau & Unduh/Bagikan Kartu Ringkasan PNG (PP-SHR-03) -->
-  <Modal open={Boolean(pngModal)} label="Kartu Ringkasan PNG" boxClass="max-w-xl" onClose={() => (pngModal = null)}>
-    {#if pngModal}
-      <h3 class="text-lg font-bold">Kartu Ringkasan Sesi (PNG 1080px, Bebas PII)</h3>
-      <p class="mt-1 text-xs text-base-content/70">
-        Dirender langsung di browser (0 CPU server). Siap dibagikan ke grup WhatsApp.
+  <!-- Fluid Sheet: Konfirmasi Bersama untuk Aksi Destruktif / Mengunci -->
+  <Modal open={Boolean(confirmAction)} label={confirmAction?.title ?? 'Konfirmasi aksi'} onClose={() => (confirmAction = null)}>
+    {#if confirmAction}
+      <h2 class="font-display text-lg font-bold text-base-content">{confirmAction.title}</h2>
+      <p class="mt-1.5 text-sm leading-relaxed text-base-content/75">
+        {confirmAction.description}
       </p>
-      <div class="mt-3 max-h-96 overflow-y-auto rounded-box border border-base-300 bg-base-200/40 p-2">
-        <img src={pngModal.dataUrl} alt="Pratinjau kartu ringkasan patungan" class="w-full rounded-box" />
-      </div>
-      <div class="modal-action flex-wrap">
+      {#if confirmErr}
+        <div role="alert" class="mt-3 alert alert-error alert-soft text-sm">
+          <Icon name="alert" size={16} class="shrink-0" />
+          <span>{confirmErr}</span>
+        </div>
+      {/if}
+      <div class="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
         <button
           type="button"
-          class="btn btn-outline btn-sm gap-1.5"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={confirmBusy}
+          onclick={() => (confirmAction = null)}
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          class={confirmAction.tone === 'error'
+            ? 'btn btn-error min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'
+            : confirmAction.tone === 'warning'
+              ? 'btn btn-warning min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'
+              : 'btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto'}
+          disabled={confirmBusy}
+          onclick={runConfirmedAction}
+        >
+          {confirmBusy ? 'Memproses…' : confirmAction.confirmLabel}
+        </button>
+      </div>
+    {/if}
+  </Modal>
+
+  <!-- Fluid Sheet: Pratinjau & Unduh/Bagikan Kartu Ringkasan PNG -->
+  <Modal open={Boolean(pngModal)} label="Kartu Ringkasan Siap Kirim" boxClass="max-w-xl" onClose={() => (pngModal = null)}>
+    {#if pngModal}
+      <h2 class="font-display text-lg font-bold text-base-content">Kartu Ringkasan Siap Kirim</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Dibuat langsung di browser tanpa menampilkan nomor HP, siap dibagikan ke grup WhatsApp.
+      </p>
+      <div class="mt-3 max-h-96 overflow-y-auto rounded-xl border border-base-300 bg-base-200/40 p-2">
+        <img src={pngModal.dataUrl} alt="Pratinjau kartu ringkasan patungan" class="w-full rounded-lg" />
+      </div>
+      <div class="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          onclick={() => (pngModal = null)}
+        >
+          Tutup
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline min-h-11 w-full rounded-xl px-4 text-xs font-semibold gap-1.5 sm:w-auto"
           onclick={() => {
             if (pngModal) {
               downloadPngBlob(pngModal.blob, pngModal.filename);
@@ -2218,12 +2877,13 @@
           <Icon name="download" size={14} />
           <span>Unduh PNG</span>
         </button>
-        <button type="button" class="btn btn-primary btn-sm gap-1.5" onclick={handleSharePng}>
+        <button
+          type="button"
+          class="btn btn-primary min-h-11 w-full rounded-xl px-5 text-xs font-semibold gap-1.5 sm:w-auto"
+          onclick={handleSharePng}
+        >
           <Icon name="share" size={14} />
           <span>Bagikan PNG</span>
-        </button>
-        <button type="button" class="btn btn-ghost btn-sm" onclick={() => (pngModal = null)}>
-          Tutup
         </button>
       </div>
     {/if}

@@ -25,7 +25,7 @@
       {#if onUndo}
         <button
           type="button"
-          class="btn btn-xs btn-primary rounded-full px-3 font-bold"
+          class="btn btn-primary min-h-11 rounded-full px-4 text-xs font-bold"
           onclick={onUndo}
         >
           {undoLabel}
