@@ -18,12 +18,24 @@
 
   let { open, label, boxClass = '', onClose, children }: Props = $props();
 
-  let portalEl = $state<HTMLDivElement | null>(null);
   let scrimEl = $state<HTMLDivElement | null>(null);
   let sheetEl = $state<HTMLDivElement | null>(null);
   let visible = $state(false);
   let lastFocused: HTMLElement | null = null;
   let sheetHeightCache = 440;
+
+  function setStageInert(isInert: boolean) {
+    if (typeof document === 'undefined') return;
+    const stage = document.getElementById('app-stage');
+    if (!stage) return;
+    if (isInert) {
+      stage.setAttribute('inert', '');
+      stage.setAttribute('aria-hidden', 'true');
+    } else {
+      stage.removeAttribute('inert');
+      stage.removeAttribute('aria-hidden');
+    }
+  }
 
   let drag: {
     pointerId: number;
@@ -63,11 +75,13 @@
   onDestroy(() => {
     spring.stop();
     applyStageDepth(0);
+    setStageInert(false);
   });
 
   $effect(() => {
     if (open) {
       visible = true;
+      setStageInert(true);
       lastFocused =
         typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -80,12 +94,18 @@
         }
         spring.to(0, { damping: 0.92, response: 0.34 });
 
-        const focusable = sheetEl?.querySelector<HTMLElement>(
-          'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+        const preferred = sheetEl?.querySelector<HTMLElement>(
+          '[data-autofocus]:not([disabled])',
         );
+        const focusable =
+          preferred ??
+          sheetEl?.querySelector<HTMLElement>(
+            'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+          );
         (focusable ?? sheetEl)?.focus({ preventScroll: true });
       });
     } else if (visible) {
+      setStageInert(false);
       // Lepaskan pointer-events langsung agar input tidak pernah terkunci saat menutup (Apple §3)
       const dismissY = Math.max(420, sheetHeightCache + 60);
       spring.to(dismissY, {
@@ -106,10 +126,43 @@
     }
   });
 
+  function getFocusableInSheet(): HTMLElement[] {
+    if (!sheetEl) return [];
+    const selector =
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(sheetEl.querySelectorAll<HTMLElement>(selector)).filter(
+      (el) => el.offsetParent !== null || el === document.activeElement,
+    );
+  }
+
   function handleKeydown(e: KeyboardEvent) {
-    if (open && e.key === 'Escape') {
+    if (!open) return;
+    if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = getFocusableInSheet();
+      if (focusables.length === 0) {
+        e.preventDefault();
+        sheetEl?.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || !sheetEl?.contains(active)) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        }
+      } else {
+        if (!active || active === last || !sheetEl?.contains(active)) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
     }
   }
 
@@ -172,7 +225,6 @@
 {#if visible}
   <div
     use:portalToBody
-    bind:this={portalEl}
     class={`pt-sheet-portal is-visible ${open ? 'is-active' : ''}`}
     role="dialog"
     aria-modal="true"

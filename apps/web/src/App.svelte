@@ -19,6 +19,7 @@
   let loading = $state(true);
   let me = $state<MeProfile | null>(null);
   let groups = $state<GroupSummary[]>([]);
+  let groupsError = $state<string | null>(null);
   let showLogoutConfirm = $state(false);
   let loggingOut = $state(false);
 
@@ -65,13 +66,21 @@
   }
 
   async function refreshSession() {
+    groupsError = null;
     try {
       const profile = await apiRequest<MeProfile>('/api/me');
       me = profile;
-      groups = await apiRequest<GroupSummary[]>('/api/groups');
     } catch {
       me = null;
       groups = [];
+      loading = false;
+      return;
+    }
+
+    try {
+      groups = await apiRequest<GroupSummary[]>('/api/groups');
+    } catch {
+      groupsError = 'Gagal memuat daftar grup. Periksa koneksi Anda lalu coba lagi.';
     } finally {
       loading = false;
     }
@@ -236,18 +245,18 @@
         onGroupsChanged={refreshSession}
       />
     {:else}
-      <HomePage {me} {groups} onRefresh={refreshSession} onNavigate={navigate} />
+      <HomePage {me} {groups} {groupsError} onRefresh={refreshSession} onNavigate={navigate} />
     {/if}
   </main>
 
-  <footer class="border-t border-base-300/70 bg-base-100/70 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs text-base-content/65">
-    <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4">
-      <p>Petepete (Kas Lapangan) · Pencatatan patungan &amp; buku kas 3-akun · petepete.zaycho.id</p>
+  <footer class="border-t border-base-300/70 bg-base-100/70 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-base-content/70">
+    <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4">
+      <p>Petepete (Kas Lapangan) · Pencatatan patungan &amp; kas grup · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
-        <button type="button" class="link link-hover py-2" onclick={() => navigate('/privacy')}>
+        <button type="button" class="link link-hover inline-flex min-h-11 items-center" onclick={() => navigate('/privacy')}>
           Kebijakan Privasi
         </button>
-        <button type="button" class="link link-hover py-2" onclick={() => navigate('/terms')}>
+        <button type="button" class="link link-hover inline-flex min-h-11 items-center" onclick={() => navigate('/terms')}>
           Syarat &amp; Ketentuan
         </button>
       </div>

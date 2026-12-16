@@ -15,16 +15,18 @@
   interface Props {
     me: MeProfile | null;
     groups: GroupSummary[];
+    groupsError?: string | null;
     onRefresh: () => Promise<void>;
     onNavigate: (path: string) => void;
   }
-  let { me, groups, onRefresh, onNavigate }: Props = $props();
+  let { me, groups, groupsError = null, onRefresh, onNavigate }: Props = $props();
 
   const RECURRING_TEMPLATES = [
     { id: 'futsal', label: 'Futsal' },
     { id: 'badminton', label: 'Badminton' },
     { id: 'padel', label: 'Padel' },
     { id: 'mini_soccer', label: 'Mini Soccer' },
+    { id: 'umum', label: 'Rutin Lainnya' },
   ] as const;
 
   const ONEOFF_TEMPLATES = [
@@ -38,7 +40,7 @@
     padel: 'Padel',
     mini_soccer: 'Mini Soccer',
     liburan: 'Liburan / Outing',
-    umum: 'Acara Umum',
+    umum: 'Umum / Komunitas',
   };
 
   function formatTemplateLabel(id: string): string {
@@ -66,9 +68,9 @@
   type DemoKey = 'futsal' | 'vila';
   type DemoRow = {
     name: string;
-    share: number;
     status: 'credit' | 'paid' | 'partial' | 'unpaid';
     due: number;
+    creditAmount: number;
     note: string;
   };
 
@@ -83,7 +85,6 @@
       const billedTotal = perPerson * demoPlayers;
       const kasDelta = billedTotal - totalCost;
       const payerNet = totalCost - perPerson;
-      // Cicilan proporsional selalu < perPerson & > 0 di seluruh rentang 3..20 peserta
       const partialPaid = Math.max(
         rounding,
         Math.min(perPerson - rounding, Math.floor((perPerson * 0.5) / rounding) * rounding),
@@ -93,30 +94,30 @@
       const allRows: DemoRow[] = [
         {
           name: 'Raka (Penalang)',
-          share: perPerson,
           status: 'credit',
           due: 0,
-          note: `Talangi Rp 450.000 · +${formatRupiah(payerNet)} perlu diganti`,
+          creditAmount: payerNet,
+          note: `Talangi Rp 450.000 · Porsi ${formatRupiah(perPerson)}`,
         },
         {
           name: 'Andi',
-          share: perPerson,
           status: 'paid',
           due: 0,
+          creditAmount: 0,
           note: 'Lunas via Transfer',
         },
         {
           name: 'Budi',
-          share: perPerson,
           status: 'partial',
           due: partialDue,
+          creditAmount: 0,
           note: `Cicilan ${formatRupiah(partialPaid)}`,
         },
         {
           name: 'Citra',
-          share: perPerson,
           status: 'unpaid',
           due: perPerson,
+          creditAmount: 0,
           note: 'Menunggu transfer',
         },
       ];
@@ -124,7 +125,6 @@
       return {
         title: 'Futsal Kamis Malam',
         subtitle: 'Lapangan Rp 350.000 + Wasit Rp 100.000',
-        totalCost,
         rounding,
         perPerson,
         kasDelta,
@@ -152,48 +152,48 @@
         dimasDiff > 0
           ? {
               name: 'Dimas (Penalang Konsumsi)',
-              share: perPerson,
               status: 'credit',
               due: 0,
-              note: `Talangi Rp 600.000 · +${formatRupiah(dimasDiff)} perlu diganti`,
+              creditAmount: dimasDiff,
+              note: `Talangi Rp 600.000 · Porsi ${formatRupiah(perPerson)}`,
             }
           : dimasDiff === 0
             ? {
                 name: 'Dimas (Penalang Konsumsi)',
-                share: perPerson,
                 status: 'paid',
                 due: 0,
+                creditAmount: 0,
                 note: 'Talangi Rp 600.000 · Impas',
               }
             : {
                 name: 'Dimas (Penalang Konsumsi)',
-                share: perPerson,
                 status: 'partial',
                 due: Math.abs(dimasDiff),
+                creditAmount: 0,
                 note: 'Potong talangan Rp 600.000',
               };
 
       const allRows: DemoRow[] = [
         {
           name: 'Nadia (Penalang Vila)',
-          share: perPerson,
           status: 'credit',
           due: 0,
-          note: `Talangi Rp 1.800.000 · +${formatRupiah(nadiaNet)} perlu diganti`,
+          creditAmount: nadiaNet,
+          note: `Talangi Rp 1.800.000 · Porsi ${formatRupiah(perPerson)}`,
         },
         dimasRow,
         {
           name: 'Tania',
-          share: perPerson,
           status: 'partial',
           due: partialDue,
+          creditAmount: 0,
           note: `DP ${formatRupiah(partialPaid)}`,
         },
         {
           name: 'Fajar',
-          share: perPerson,
           status: 'unpaid',
           due: perPerson,
+          creditAmount: 0,
           note: 'Menunggu transfer',
         },
       ];
@@ -201,7 +201,6 @@
       return {
         title: 'Outing Vila Puncak',
         subtitle: 'Sewa Vila Rp 1.800.000 + Konsumsi Rp 600.000',
-        totalCost,
         rounding,
         perPerson,
         kasDelta,
@@ -215,13 +214,14 @@
     if (typeof document === 'undefined') return;
     const el = document.getElementById('demo-specimen');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const firstBtn = el?.querySelector<HTMLButtonElement>('button');
-    firstBtn?.focus({ preventScroll: true });
+    const plusBtn = el?.querySelector<HTMLButtonElement>('button[aria-label="Tambah peserta"]');
+    plusBtn?.focus({ preventScroll: true });
   }
 
   // --- Operate Home: Pencarian grup & Fluid Sheet buat grup ---
   let groupSearch = $state('');
   let showCreateSheet = $state(false);
+  let retryingGroups = $state(false);
 
   const filteredGroups = $derived.by(() => {
     const q = groupSearch.trim().toLowerCase();
@@ -232,6 +232,15 @@
         formatTemplateLabel(g.template).toLowerCase().includes(q),
     );
   });
+
+  async function retryLoadGroups() {
+    retryingGroups = true;
+    try {
+      await onRefresh();
+    } finally {
+      retryingGroups = false;
+    }
+  }
 
   // --- Form onboarding Host (PP-GRP-01) ---
   let mode = $state<'recurring' | 'one_off'>('recurring');
@@ -247,12 +256,18 @@
   let formError = $state<string | null>(null);
   let nameError = $state<string | null>(null);
   let dateError = $state<string | null>(null);
+  let timeError = $state<string | null>(null);
+
+  const hasDraftInput = $derived(
+    Boolean(name.trim() || targetBudget.trim() || endDate.trim() || addSchedule),
+  );
 
   function selectMode(next: 'recurring' | 'one_off') {
     mode = next;
     template = next === 'recurring' ? 'futsal' : 'liburan';
     formError = null;
     dateError = null;
+    timeError = null;
   }
 
   function resetForm() {
@@ -266,12 +281,14 @@
     formError = null;
     nameError = null;
     dateError = null;
+    timeError = null;
   }
 
   function openCreateSheet() {
     formError = null;
     nameError = null;
     dateError = null;
+    timeError = null;
     if (!startDate) startDate = todayLocalIso();
     showCreateSheet = true;
   }
@@ -280,7 +297,13 @@
     const onKeyDown = (e: KeyboardEvent) => {
       if (!me || groups.length === 0 || showCreateSheet) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
         return;
       }
       if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -297,14 +320,24 @@
     formError = null;
     nameError = null;
     dateError = null;
+    timeError = null;
 
     const trimmedName = name.trim();
     if (!trimmedName) {
       nameError = mode === 'recurring' ? 'Nama grup tidak boleh kosong.' : 'Nama acara tidak boleh kosong.';
       return;
     }
-    if (mode === 'one_off' && endDate.trim() && endDate < startDate) {
-      dateError = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+    if (mode === 'one_off') {
+      if (!startDate.trim()) {
+        dateError = 'Tanggal mulai wajib diisi.';
+        return;
+      }
+      if (endDate.trim() && endDate < startDate) {
+        dateError = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+        return;
+      }
+    } else if (addSchedule && !schedTime.trim()) {
+      timeError = 'Jam mulai rutin wajib diisi saat jadwal otomatis aktif.';
       return;
     }
 
@@ -354,31 +387,38 @@
 
 {#snippet createGroupForm(inSheet: boolean)}
   <form class={inSheet ? 'flex flex-col gap-4 pt-2' : 'flex flex-col gap-4 p-5'} onsubmit={handleCreateGroup} novalidate>
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
-      <h2 class="text-base font-bold text-base-content">Buat Grup atau Acara Baru</h2>
-      <div role="group" aria-label="Pilih jenis grup" class="pt-segmented">
-        <button
-          type="button"
-          aria-pressed={mode === 'recurring'}
-          class="pt-seg-btn min-h-11 text-xs"
-          onclick={() => selectMode('recurring')}
-        >
-          Grup Rutin
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'one_off'}
-          class="pt-seg-btn min-h-11 text-xs"
-          onclick={() => selectMode('one_off')}
-        >
-          Acara Sekali Jalan
-        </button>
+    <div class="flex flex-col gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <h2 class="text-base font-bold text-base-content">Buat Grup atau Acara Baru</h2>
+        <div role="group" aria-label="Pilih jenis grup" class="pt-segmented w-full sm:w-auto">
+          <button
+            type="button"
+            aria-pressed={mode === 'recurring'}
+            class="pt-seg-btn flex-1 sm:flex-initial text-xs"
+            onclick={() => selectMode('recurring')}
+          >
+            Grup Rutin
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'one_off'}
+            class="pt-seg-btn flex-1 sm:flex-initial text-xs"
+            onclick={() => selectMode('one_off')}
+          >
+            Acara Sekali Jalan
+          </button>
+        </div>
       </div>
+      <p class="text-xs text-base-content/70">
+        {mode === 'recurring'
+          ? 'Untuk jadwal berulang (olahraga atau komunitas) dengan saldo kas berkelanjutan.'
+          : 'Untuk satu acara khusus (outing, vila, reuni) dengan rentang tanggal dan target budget.'}
+      </p>
     </div>
 
     <div class="flex flex-col gap-2">
       <span class="text-xs font-semibold text-base-content/80">
-        {mode === 'recurring' ? 'Pilih Kategori Olahraga / Rutin' : 'Pilih Jenis Acara'}
+        {mode === 'recurring' ? 'Pilih Kategori Rutin' : 'Pilih Jenis Acara'}
       </span>
       <div role="group" aria-label="Kategori grup" class="flex flex-wrap gap-2">
         {#each mode === 'recurring' ? RECURRING_TEMPLATES : ONEOFF_TEMPLATES as t}
@@ -387,7 +427,7 @@
             aria-pressed={template === t.id}
             class={template === t.id
               ? 'btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold'
-              : 'btn btn-outline min-h-11 rounded-xl px-4 text-xs font-medium'}
+              : 'btn min-h-11 rounded-xl border border-base-300 bg-base-200/75 px-4 text-xs font-medium text-base-content hover:bg-base-200'}
             onclick={() => (template = t.id)}
           >
             {t.label}
@@ -403,6 +443,7 @@
       <input
         type="text"
         name="group_name"
+        data-autofocus
         class={nameError ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
         placeholder={mode === 'recurring' ? 'Mis. Futsal Kamis Malam' : 'Mis. Liburan Vila Puncak'}
         bind:value={name}
@@ -411,10 +452,11 @@
         }}
         maxlength="80"
         aria-invalid={Boolean(nameError)}
+        aria-describedby={nameError ? 'group-name-error' : undefined}
         required
       />
       {#if nameError}
-        <span role="alert" class="text-xs font-medium text-error">{nameError}</span>
+        <span id="group-name-error" role="alert" class="text-xs font-medium text-error">{nameError}</span>
       {/if}
     </label>
 
@@ -425,10 +467,12 @@
           <input
             type="date"
             name="start_date"
-            class="input min-h-11 w-full rounded-xl"
+            class={dateError && !startDate.trim() ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
             bind:value={startDate}
+            aria-invalid={Boolean(dateError && !startDate.trim())}
+            aria-describedby={dateError ? 'group-date-error' : undefined}
             onchange={() => {
-              if (endDate && endDate < startDate) endDate = startDate;
+              if (endDate && startDate && endDate < startDate) endDate = startDate;
               dateError = null;
             }}
             required
@@ -440,8 +484,10 @@
             type="date"
             name="end_date"
             min={startDate}
-            class={dateError ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
+            class={dateError && Boolean(endDate.trim()) ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
             bind:value={endDate}
+            aria-invalid={Boolean(dateError && Boolean(endDate.trim()))}
+            aria-describedby={dateError ? 'group-date-error' : undefined}
             onchange={() => (dateError = null)}
           />
         </label>
@@ -461,7 +507,7 @@
         </label>
       </div>
       {#if dateError}
-        <p role="alert" class="text-xs font-medium text-error">{dateError}</p>
+        <p id="group-date-error" role="alert" class="text-xs font-medium text-error">{dateError}</p>
       {/if}
     {:else}
       <label class="flex min-h-11 items-center gap-3 rounded-xl px-1 text-sm cursor-pointer">
@@ -470,9 +516,12 @@
           name="add_schedule"
           class="checkbox checkbox-primary h-5 w-5 shrink-0"
           bind:checked={addSchedule}
+          onchange={() => {
+            if (!addSchedule) timeError = null;
+          }}
         />
         <span class="leading-snug text-base-content/90">
-          Pasang jadwal mingguan otomatis <span class="text-base-content/65">(draf sesi dibuat 3 hari sebelum main)</span>
+          Pasang jadwal mingguan otomatis <span class="text-base-content/70">(sesi baru dibuat otomatis 3 hari sebelum main)</span>
         </span>
       </label>
       {#if addSchedule}
@@ -494,12 +543,18 @@
             <input
               type="time"
               name="sched_time"
-              class="input num min-h-11 w-full rounded-xl"
+              class={timeError ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
               bind:value={schedTime}
+              aria-invalid={Boolean(timeError)}
+              aria-describedby={timeError ? 'group-time-error' : undefined}
+              onchange={() => (timeError = null)}
               required
             />
           </label>
         </div>
+        {#if timeError}
+          <p id="group-time-error" role="alert" class="text-xs font-medium text-error">{timeError}</p>
+        {/if}
       {/if}
     {/if}
 
@@ -510,20 +565,21 @@
       </div>
     {/if}
 
-    <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+    <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-end">
       {#if inSheet}
         <button
           type="button"
-          class="btn btn-ghost min-h-11 rounded-xl"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
           disabled={creating}
           onclick={() => (showCreateSheet = false)}
         >
           Batal
         </button>
-      {:else if name || targetBudget || endDate || addSchedule}
+      {/if}
+      {#if hasDraftInput}
         <button
           type="button"
-          class="btn btn-ghost min-h-11 rounded-xl"
+          class="btn btn-ghost min-h-11 w-full rounded-xl text-base-content/75 sm:w-auto"
           disabled={creating}
           onclick={resetForm}
         >
@@ -532,7 +588,7 @@
       {/if}
       <button
         type="submit"
-        class="btn btn-primary min-h-11 rounded-xl px-5 font-semibold gap-1.5 w-full sm:w-auto"
+        class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold gap-1.5 sm:w-auto"
         disabled={creating}
       >
         <Icon name="plus" size={16} />
@@ -550,8 +606,8 @@
         <h1 class="text-3xl font-extrabold leading-[1.1] text-base-content sm:text-4xl lg:text-[2.75rem]">
           Patungan grup rapi, buku kas jelas tanpa spreadsheet.
         </h1>
-        <p class="max-w-[54ch] text-base leading-relaxed text-base-content/75">
-          Catat siapa yang menalangi lapangan atau vila, bagi per porsi maupun nominal khusus, pantau cicilan, lalu kirim satu tautan ke grup WhatsApp. Teman langsung cek tagihan dan rekening tanpa login atau install aplikasi.
+        <p class="max-w-[50ch] text-base leading-relaxed text-base-content/75">
+          Catat talangan lapangan atau vila, bagi per porsi, pantau cicilan, lalu kirim satu tautan ke WhatsApp. Teman cek tagihan dan rekening tanpa login.
         </p>
 
         <div class="flex flex-wrap items-center gap-3 pt-1">
@@ -565,7 +621,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-outline min-h-12 rounded-xl px-5 text-sm font-medium"
+            class="btn btn-outline min-h-12 rounded-xl px-5 text-sm font-medium lg:hidden"
             onclick={jumpToDemo}
           >
             Coba Simulasi
@@ -585,11 +641,11 @@
               <p class="font-display text-base font-bold text-base-content">{demoScenario.title}</p>
               <p class="text-xs text-base-content/70">{demoScenario.subtitle}</p>
             </div>
-            <div role="group" aria-label="Pilih contoh acara" class="pt-segmented shrink-0">
+            <div role="group" aria-label="Pilih contoh acara" class="pt-segmented w-full shrink-0 sm:w-auto">
               <button
                 type="button"
                 aria-pressed={demoKey === 'futsal'}
-                class="pt-seg-btn min-h-11 text-xs"
+                class="pt-seg-btn flex-1 sm:flex-initial text-xs"
                 onclick={() => {
                   demoKey = 'futsal';
                   demoPlayers = 8;
@@ -600,7 +656,7 @@
               <button
                 type="button"
                 aria-pressed={demoKey === 'vila'}
-                class="pt-seg-btn min-h-11 text-xs"
+                class="pt-seg-btn flex-1 sm:flex-initial text-xs"
                 onclick={() => {
                   demoKey = 'vila';
                   demoPlayers = 10;
@@ -639,7 +695,7 @@
           </div>
 
           <!-- Strip 3 Angka Datar (Hairline-Divided, Zero Nested Cards) -->
-          <div class="pt-specimen-strip" aria-label="Hasil perhitungan simulasi">
+          <div class="pt-specimen-strip" aria-label="Hasil perhitungan simulasi" aria-live="polite">
             <div class="pt-specimen-cell">
               <span class="text-[11px] font-medium text-base-content/70">Per Orang</span>
               <strong class="num text-sm font-bold text-primary sm:text-base">
@@ -649,7 +705,7 @@
             <div class="pt-specimen-cell">
               <span class="text-[11px] font-medium text-base-content/70">Kas Grup</span>
               <strong class="num text-sm font-bold text-success sm:text-base">
-                +{formatRupiah(demoScenario.kasDelta)}
+                {demoScenario.kasDelta > 0 ? '+' : ''}{formatRupiah(demoScenario.kasDelta)}
               </strong>
             </div>
             <div class="pt-specimen-cell">
@@ -658,6 +714,12 @@
                 Rp {demoScenario.rounding.toLocaleString('id-ID')}
               </strong>
             </div>
+          </div>
+
+          <!-- Header kolom ringkas -->
+          <div class="flex items-center justify-between border-b border-base-300/70 bg-base-200/25 px-4 py-1.5 text-[11px] font-semibold text-base-content/70 sm:px-5">
+            <span>Peserta</span>
+            <span>Status &amp; Nominal</span>
           </div>
 
           <!-- Daftar ringkas settlement (flat rows, hairline dividers) -->
@@ -672,7 +734,7 @@
                   {#if row.status === 'credit'}
                     <span class="badge badge-success badge-soft badge-xs gap-1">
                       <Icon name="check" size={11} />
-                      Kredit
+                      Diganti
                     </span>
                   {:else if row.status === 'paid'}
                     <span class="badge badge-success badge-soft badge-xs gap-1">
@@ -690,9 +752,15 @@
                       Menunggu
                     </span>
                   {/if}
-                  <span class="num min-w-[5.75rem] text-right font-bold text-base-content">
-                    {row.due > 0 ? formatRupiah(row.due) : 'Rp 0'}
-                  </span>
+                  {#if row.status === 'credit' && row.creditAmount > 0}
+                    <span class="num min-w-[6.25rem] text-right font-bold text-success">
+                      +{formatRupiah(row.creditAmount)}
+                    </span>
+                  {:else}
+                    <span class="num min-w-[6.25rem] text-right font-bold text-base-content">
+                      {row.due > 0 ? formatRupiah(row.due) : 'Rp 0'}
+                    </span>
+                  {/if}
                 </div>
               </div>
             {/each}
@@ -765,6 +833,23 @@
       {/if}
     </div>
 
+    {#if groupsError}
+      <div role="alert" class="alert alert-warning alert-soft flex flex-wrap items-center justify-between gap-3 text-sm">
+        <div class="flex items-center gap-2">
+          <Icon name="alert" size={16} />
+          <span>{groupsError}</span>
+        </div>
+        <button
+          type="button"
+          class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold"
+          disabled={retryingGroups}
+          onclick={retryLoadGroups}
+        >
+          {retryingGroups ? 'Memuat…' : 'Coba Lagi'}
+        </button>
+      </div>
+    {/if}
+
     <!-- Daftar Grup Aktif (Prioritas Utama untuk Host yang Kembali) -->
     <div class="flex flex-col gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -783,20 +868,30 @@
         {/if}
       </div>
 
-      {#if groups.length === 0}
+      {#if groups.length === 0 && !groupsError}
         <div class="pt-inset-group border-dashed p-6 text-center">
           <p class="font-semibold text-sm text-base-content">Belum ada grup yang dibuat</p>
           <p class="mt-1 text-xs text-base-content/70">
-            Isi formulir di bawah untuk memulai grup olahraga rutin atau acara patungan pertama Anda.
+            Isi formulir di bawah untuk memulai grup rutin atau acara patungan pertama Anda.
           </p>
         </div>
-      {:else if filteredGroups.length === 0}
-        <div class="pt-inset-group p-6 text-center text-sm text-base-content/70">
-          Tidak ada grup yang cocok dengan pencarian "{groupSearch}".
+      {:else if groups.length > 0 && filteredGroups.length === 0}
+        <div class="pt-inset-group flex flex-col items-center gap-3 p-6 text-center" aria-live="polite">
+          <p class="text-sm text-base-content/75">
+            Tidak ada grup yang cocok dengan pencarian "{groupSearch}".
+          </p>
+          <button
+            type="button"
+            class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold"
+            onclick={() => (groupSearch = '')}
+          >
+            Hapus Pencarian
+          </button>
         </div>
-      {:else}
-        <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+      {:else if filteredGroups.length > 0}
+        <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70" aria-live="polite">
           {#each filteredGroups as g (g.id)}
+            {@const acctCount = g.payment_instructions?.accounts?.length ?? 0}
             <button
               type="button"
               class="pt-row-interactive flex min-h-16 w-full items-center justify-between gap-3 px-4 py-4 text-left sm:px-5"
@@ -805,12 +900,7 @@
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="font-display text-base font-bold text-base-content truncate">{g.name}</span>
-                  {#if g.status === 'active'}
-                    <span class="badge badge-success badge-soft badge-xs gap-1">
-                      <Icon name="circle-dot" size={10} />
-                      Aktif
-                    </span>
-                  {:else}
+                  {#if g.status !== 'active'}
                     <span class="badge badge-neutral badge-soft badge-xs gap-1">
                       <Icon name="archive" size={10} />
                       Diarsipkan
@@ -822,11 +912,21 @@
                       Host Pro
                     </span>
                   {/if}
+                  {#if g.status === 'active' && acctCount === 0}
+                    <span class="badge badge-warning badge-soft badge-xs gap-1">
+                      <Icon name="wallet" size={10} />
+                      Rekening belum diatur
+                    </span>
+                  {/if}
                 </div>
                 <p class="mt-1 text-xs text-base-content/70">
                   {formatTemplateLabel(g.template)} · Pembulatan
                   <span class="num font-medium text-base-content/85">Rp {g.rounding_unit.toLocaleString('id-ID')}</span>
-                  · Kelola sesi &amp; buku kas
+                  {#if acctCount > 0}
+                    · {acctCount} rekening siap
+                  {:else if g.status === 'active'}
+                    · Tambah rekening agar peserta mudah transfer
+                  {/if}
                 </p>
               </div>
               <span class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
@@ -840,12 +940,12 @@
     </div>
 
     <!-- Form Onboarding Inline hanya muncul otomatis saat Host belum punya grup -->
-    {#if groups.length === 0}
+    {#if groups.length === 0 && !groupsError}
       <div class="pt-inset-group">
         {@render createGroupForm(false)}
       </div>
-    {:else}
-      <p class="text-xs text-base-content/65">
+    {:else if groups.length > 0}
+      <p class="hidden text-xs text-base-content/70 sm:block">
         Pintasan keyboard: tekan <kbd class="kbd kbd-xs">N</kbd> kapan saja untuk membuat grup atau acara baru.
       </p>
     {/if}
