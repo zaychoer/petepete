@@ -85,8 +85,8 @@
 
 @layer base {
   :root {
-    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Figtree", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: "Figtree", -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif;
     --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -307,7 +307,7 @@
 }
 
 .pt-seg-btn {
-  min-height: 2.35rem;
+  min-height: 2.75rem;
   padding: 0 0.85rem;
   border-radius: 0.62rem;
   font-size: 0.84rem;
@@ -324,6 +324,54 @@
   background-color: var(--pt-elevated);
   color: var(--color-base-content);
   box-shadow: var(--pt-pill-shadow);
+}
+
+/* Accessible Form Controls (WCAG 1.4.11 border >= 3:1, AA placeholder >= 4.5:1, crisp square checkboxes) */
+.input,
+.select,
+.textarea {
+  border-color: rgba(19, 26, 23, 0.48);
+}
+.input::placeholder,
+.textarea::placeholder {
+  color: rgba(19, 26, 23, 0.62);
+  opacity: 1;
+}
+html[data-theme="petepete-dark"] .input,
+html[data-theme="petepete-dark"] .select,
+html[data-theme="petepete-dark"] .textarea {
+  border-color: rgba(242, 247, 244, 0.44);
+}
+html[data-theme="petepete-dark"] .input::placeholder,
+html[data-theme="petepete-dark"] .textarea::placeholder {
+  color: rgba(242, 247, 244, 0.64);
+  opacity: 1;
+}
+.checkbox {
+  border-radius: 0.35rem;
+  border-color: rgba(19, 26, 23, 0.5);
+}
+html[data-theme="petepete-dark"] .checkbox {
+  border-color: rgba(242, 247, 244, 0.5);
+}
+
+/* Flattened 3-column Specimen KPI Strip (zero nested cards) */
+.pt-specimen-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 0.5px solid var(--pt-sep);
+  border-bottom: 0.5px solid var(--pt-sep);
+  background-color: color-mix(in srgb, var(--pt-grouped) 30%, var(--color-base-100));
+}
+.pt-specimen-cell {
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.pt-specimen-cell + .pt-specimen-cell {
+  border-left: 0.5px solid var(--pt-sep);
 }
 
 /* Dark theme neutral soft badges remain high-contrast */

@@ -155,12 +155,23 @@
       spring.to(0, { damping: 0.82, response: 0.32, velocity: vel });
     }
   }
+  function portalToBody(node: HTMLElement) {
+    if (typeof document !== 'undefined' && node.parentNode !== document.body) {
+      document.body.appendChild(node);
+    }
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
 {#if visible}
   <div
+    use:portalToBody
     bind:this={portalEl}
     class={`pt-sheet-portal is-visible ${open ? 'is-active' : ''}`}
     role="dialog"

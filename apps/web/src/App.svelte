@@ -3,6 +3,7 @@
   import { apiRequest, type GroupSummary, type MeProfile } from './lib/api';
   import { themeStore } from './lib/theme.svelte';
   import Icon from './components/Icon.svelte';
+  import Modal from './components/Modal.svelte';
   import HomePage from './pages/HomePage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
   import AccountPage from './pages/AccountPage.svelte';
@@ -18,6 +19,8 @@
   let loading = $state(true);
   let me = $state<MeProfile | null>(null);
   let groups = $state<GroupSummary[]>([]);
+  let showLogoutConfirm = $state(false);
+  let loggingOut = $state(false);
 
   const rsvpTokenMatch = $derived(pathname.match(/^\/rsvp\/([^/]+)$/)?.[1] ?? null);
   const billTokenMatch = $derived(pathname.match(/^\/bill\/([^/]+)$/)?.[1] ?? null);
@@ -75,9 +78,12 @@
   }
 
   async function handleLogout() {
+    loggingOut = true;
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' });
     } finally {
+      loggingOut = false;
+      showLogoutConfirm = false;
       me = null;
       groups = [];
       navigate('/');
@@ -128,7 +134,7 @@
       <div class="flex items-center gap-1.5">
         <button
           type="button"
-          class="btn btn-sm min-h-11 rounded-full border-0 bg-base-300/60 px-3 text-base-content hover:bg-base-300 gap-1.5"
+          class="btn btn-sm min-h-11 min-w-11 rounded-full border-0 bg-base-300/60 px-3 text-base-content hover:bg-base-300 gap-1.5"
           aria-pressed={themeStore.mode === 'dark'}
           aria-label={themeStore.mode === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema malam'}
           onclick={() => themeStore.toggle()}
@@ -142,7 +148,7 @@
         {#if me}
           <button
             type="button"
-            class="btn btn-sm min-h-11 rounded-full border-0 bg-base-100 text-base-content hover:bg-base-300/60 gap-1.5"
+            class="btn btn-sm min-h-11 rounded-full border-0 bg-base-100 px-3.5 text-base-content hover:bg-base-300/60 gap-1.5"
             onclick={() => navigate('/account')}
           >
             <Icon name="user" size={14} />
@@ -150,9 +156,9 @@
           </button>
           <button
             type="button"
-            class="btn btn-sm min-h-11 btn-ghost rounded-full text-base-content/75 hover:bg-base-300/50 hover:text-base-content gap-1.5"
-            aria-label="Keluar"
-            onclick={handleLogout}
+            class="btn btn-sm min-h-11 min-w-11 btn-ghost rounded-full px-3 text-base-content/75 hover:bg-base-300/50 hover:text-base-content gap-1.5"
+            aria-label="Keluar dari akun"
+            onclick={() => (showLogoutConfirm = true)}
           >
             <Icon name="logout" size={14} />
             <span class="hidden sm:inline">Keluar</span>
@@ -160,7 +166,9 @@
         {:else if !isPublicPage && pathname !== '/login'}
           <button
             type="button"
-            class="btn btn-sm min-h-11 rounded-full btn-primary px-4 font-semibold"
+            class={pathname === '/'
+              ? 'btn btn-sm min-h-11 rounded-full border border-base-300 bg-base-100 px-4 font-semibold text-base-content hover:bg-base-300/50'
+              : 'btn btn-sm min-h-11 rounded-full btn-primary px-4 font-semibold'}
             onclick={() => navigate('/login')}
           >
             Masuk Host
@@ -236,13 +244,39 @@
     <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4">
       <p>Petepete (Kas Lapangan) · Pencatatan patungan &amp; buku kas 3-akun · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
-        <button type="button" class="link link-hover" onclick={() => navigate('/privacy')}>
+        <button type="button" class="link link-hover py-2" onclick={() => navigate('/privacy')}>
           Kebijakan Privasi
         </button>
-        <button type="button" class="link link-hover" onclick={() => navigate('/terms')}>
+        <button type="button" class="link link-hover py-2" onclick={() => navigate('/terms')}>
           Syarat &amp; Ketentuan
         </button>
       </div>
     </div>
   </footer>
+
+  <!-- Konfirmasi Keluar Akun (mencegah logout tak sengaja 1-tap di mobile) -->
+  <Modal open={showLogoutConfirm} label="Konfirmasi keluar akun" onClose={() => (showLogoutConfirm = false)}>
+    <h3 class="text-lg font-bold text-base-content">Keluar dari akun Host?</h3>
+    <p class="mt-1.5 text-sm text-base-content/75">
+      Anda perlu masuk kembali lewat Google atau Kode Email untuk mengelola grup dan mencatat pembayaran.
+    </p>
+    <div class="modal-action">
+      <button
+        type="button"
+        class="btn btn-ghost min-h-11 rounded-xl"
+        disabled={loggingOut}
+        onclick={() => (showLogoutConfirm = false)}
+      >
+        Batal
+      </button>
+      <button
+        type="button"
+        class="btn btn-error min-h-11 rounded-xl"
+        disabled={loggingOut}
+        onclick={handleLogout}
+      >
+        {loggingOut ? 'Keluar…' : 'Ya, Keluar'}
+      </button>
+    </div>
+  </Modal>
 </div>
