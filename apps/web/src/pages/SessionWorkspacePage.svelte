@@ -213,6 +213,19 @@
   let savingCost = $state(false);
   let costFormErr = $state<string | null>(null);
 
+  // Fluid Sheet Edit Pos Biaya (PATCH /api/sessions/:sid/costs/:cid)
+  let editCostItem = $state<CostItemDetail | null>(null);
+  let editCostCat = $state('Lapangan');
+  let editCostLabel = $state('');
+  let editCostAmount = $state('');
+  let editCostQty = $state(1);
+  let editCostPayer = $state('');
+  let editCostScope = $state<'all' | 'subset'>('all');
+  let editCostSubsetIds = $state<string[]>([]);
+  let editCostNotes = $state('');
+  let editCostSaving = $state(false);
+  let editCostErr = $state<string | null>(null);
+
   // Tambah tamu cepat di Tab Peserta (PP-SES-05)
   let quickGuestName = $state('');
   let addingGuest = $state(false);
@@ -382,6 +395,7 @@
         actionErr = null;
         treasuryInfo = null;
         costPayer = '';
+        editCostItem = null;
         filterCat = 'ALL';
         billSearch = '';
         billFilter = 'all';
@@ -494,6 +508,92 @@
       costFormErr = err instanceof ApiClientError ? err.message : 'Gagal menambah pos biaya.';
     } finally {
       savingCost = false;
+    }
+  }
+
+  const parsedEditCostUnitPrice = $derived(parseRupiahInput(editCostAmount));
+  const editCostPreviewTotal = $derived(
+    parsedEditCostUnitPrice !== null && parsedEditCostUnitPrice > 0
+      ? parsedEditCostUnitPrice * Math.max(1, Math.floor(Number(editCostQty) || 1))
+      : 0,
+  );
+  const editCostCategories = $derived.by(() => {
+    const base = data?.suggested_categories ?? [];
+    if (editCostItem && !base.includes(editCostItem.category)) {
+      return [...base, editCostItem.category];
+    }
+    return base;
+  });
+
+  function openEditCostModal(item: CostItemDetail) {
+    editCostItem = item;
+    editCostCat = item.category;
+    editCostLabel = item.label;
+    editCostAmount = formatRupiahInput(item.unit_price);
+    editCostQty = Math.max(1, item.quantity);
+    editCostPayer = item.paid_by_member_id;
+    editCostScope = item.scope;
+    editCostSubsetIds =
+      item.scope === 'subset'
+        ? item.subset_member_ids.filter((id) =>
+            (data?.participants ?? []).some(
+              (p) => p.member_id === id && p.is_billed && p.custom_amount === null,
+            ),
+          )
+        : [];
+    editCostNotes = item.notes ?? '';
+    editCostErr = null;
+  }
+
+  function toggleEditSubsetMember(mid: string) {
+    if (editCostSubsetIds.includes(mid)) {
+      editCostSubsetIds = editCostSubsetIds.filter((id) => id !== mid);
+    } else {
+      editCostSubsetIds = [...editCostSubsetIds, mid];
+    }
+    editCostErr = null;
+  }
+
+  async function saveEditedCostItem(e: Event) {
+    e.preventDefault();
+    if (!editCostItem || editCostSaving) return;
+    editCostErr = null;
+    const unitPrice = parseRupiahInput(editCostAmount);
+    if (unitPrice === null || unitPrice <= 0) {
+      editCostErr = `Nominal pos biaya harus lebih dari ${formatRupiah(0)}.`;
+      return;
+    }
+    const qty = Math.max(1, Math.floor(Number(editCostQty) || 1));
+    if (editCostScope === 'subset' && editCostSubsetIds.length === 0) {
+      editCostErr = 'Pilih minimal 1 peserta yang menanggung biaya sebagian.';
+      return;
+    }
+    const nextLabel = editCostLabel.trim() || editCostCat;
+    editCostSaving = true;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}/costs/${editCostItem.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          category: editCostCat,
+          label: nextLabel,
+          quantity: qty,
+          unit_price: unitPrice,
+          paid_by_member_id: editCostPayer || undefined,
+          scope: editCostScope,
+          subset_member_ids: editCostScope === 'subset' ? editCostSubsetIds : [],
+          notes: editCostNotes.trim() || null,
+        }),
+      });
+      editCostItem = null;
+      showToast(`Pos biaya "${nextLabel}" diperbarui.`);
+      await loadSession(false);
+      if (filterCat !== 'ALL' && data && !(filterCat in data.category_totals)) {
+        filterCat = 'ALL';
+      }
+    } catch (err) {
+      editCostErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui pos biaya.';
+    } finally {
+      editCostSaving = false;
     }
   }
 
@@ -2281,7 +2381,7 @@
         {:else}
           <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
             {#each filteredCosts as item (item.id)}
-              <div class="flex flex-nowrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
+              <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-3.5 sm:flex-nowrap sm:items-start sm:px-5">
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span class="font-semibold text-sm text-base-content">{item.label}</span>
@@ -2300,14 +2400,24 @@
                   </p>
                 </div>
                 {#if data.session.status === 'draft'}
-                  <button
-                    type="button"
-                    aria-label={`Hapus pos biaya ${item.label}`}
-                    class="btn btn-ghost min-h-11 shrink-0 rounded-xl px-3.5 text-xs font-semibold text-error"
-                    onclick={() => requestRemoveCostItem(item)}
-                  >
-                    Hapus
-                  </button>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={`Edit pos biaya ${item.label}`}
+                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
+                      onclick={() => openEditCostModal(item)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hapus pos biaya ${item.label}`}
+                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
+                      onclick={() => requestRemoveCostItem(item)}
+                    >
+                      Hapus
+                    </button>
+                  </div>
                 {/if}
               </div>
             {/each}
@@ -2504,6 +2614,181 @@
       </div>
     {/if}
   {/if}
+
+  <!-- Fluid Sheet: Edit Pos Biaya (draft only) -->
+  <Modal
+    open={Boolean(editCostItem)}
+    label="Edit pos biaya"
+    boxClass="max-w-lg"
+    onClose={() => {
+      if (!editCostSaving) editCostItem = null;
+    }}
+  >
+    {#if editCostItem && data}
+      <h2 class="font-display text-lg font-bold text-base-content">Edit Pos Biaya</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Perubahan langsung memperbarui pratinjau pembagian patungan sesi ini.
+      </p>
+
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={saveEditedCostItem} novalidate>
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs font-semibold text-base-content/85">Kategori</span>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Ubah kategori biaya">
+            {#each editCostCategories as cat}
+              <button
+                type="button"
+                aria-pressed={editCostCat === cat}
+                class={editCostCat === cat
+                  ? 'btn btn-primary min-h-11 rounded-xl px-3.5 text-xs font-semibold'
+                  : 'btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold'}
+                onclick={() => (editCostCat = cat)}
+              >
+                {cat}
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Nama Pos Biaya</span>
+          <input
+            type="text"
+            name="edit_cost_label"
+            data-autofocus
+            class="input min-h-11 w-full rounded-xl"
+            placeholder={`Default: ${editCostCat}`}
+            bind:value={editCostLabel}
+            maxlength="80"
+          />
+        </label>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="flex flex-col gap-1.5 text-xs">
+            <span class="font-semibold text-base-content/85">Nominal (Rp)</span>
+            <input
+              type="text"
+              name="edit_cost_amount"
+              inputmode="numeric"
+              autocomplete="off"
+              aria-invalid={Boolean(editCostErr && (parsedEditCostUnitPrice === null || parsedEditCostUnitPrice <= 0))}
+              aria-describedby={editCostErr ? 'sw-edit-cost-err' : undefined}
+              class={editCostErr && (parsedEditCostUnitPrice === null || parsedEditCostUnitPrice <= 0)
+                ? 'input input-error num min-h-11 w-full rounded-xl'
+                : 'input num min-h-11 w-full rounded-xl'}
+              placeholder="Mis. 139.500"
+              value={editCostAmount}
+              oninput={(e) => {
+                editCostAmount = applyRupiahInput(e.currentTarget);
+                editCostErr = null;
+              }}
+              required
+            />
+          </label>
+
+          <label class="flex flex-col gap-1.5 text-xs">
+            <span class="font-semibold text-base-content/85">Jumlah Satuan</span>
+            <input
+              type="number"
+              name="edit_cost_qty"
+              min="1"
+              step="1"
+              class="input num min-h-11 w-full rounded-xl"
+              bind:value={editCostQty}
+            />
+          </label>
+        </div>
+
+        {#if editCostQty > 1 && editCostPreviewTotal > 0}
+          <p class="-mt-1 text-xs font-medium text-primary num">
+            Total: {editCostQty} × {formatRupiah(parsedEditCostUnitPrice ?? 0)} = {formatRupiah(editCostPreviewTotal)}
+          </p>
+        {/if}
+
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Ditalangi oleh (Penalang)</span>
+          <select name="edit_cost_payer" class="select min-h-11 w-full rounded-xl" bind:value={editCostPayer}>
+            {#if !data.participants.some((p) => p.member_id === editCostItem?.paid_by_member_id)}
+              <option value={editCostItem.paid_by_member_id}>{editCostItem.paid_by_name}</option>
+            {/if}
+            {#each data.participants as p}
+              <option value={p.member_id}>{p.display_name}</option>
+            {/each}
+          </select>
+        </label>
+
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Catatan (opsional)</span>
+          <input
+            type="text"
+            name="edit_cost_notes"
+            class="input min-h-11 w-full rounded-xl"
+            placeholder="Mis. DP 50% ke pengelola vila"
+            bind:value={editCostNotes}
+            maxlength="200"
+          />
+        </label>
+
+        <div class="rounded-xl bg-base-200/60 p-3 flex flex-col gap-2.5">
+          <label class="inline-flex min-h-11 items-center gap-2.5 text-xs font-medium text-base-content cursor-pointer">
+            <input
+              type="checkbox"
+              class="toggle toggle-primary"
+              checked={editCostScope === 'subset'}
+              onchange={(e) => {
+                editCostScope = (e.currentTarget as HTMLInputElement).checked ? 'subset' : 'all';
+                editCostErr = null;
+              }}
+            />
+            <span>Hanya dibebankan ke sebagian peserta</span>
+          </label>
+
+          {#if editCostScope === 'subset'}
+            <div class="flex flex-wrap gap-2">
+              {#each data.participants.filter((p) => p.is_billed) as p}
+                <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-primary"
+                    disabled={p.custom_amount !== null}
+                    checked={editCostSubsetIds.includes(p.member_id)}
+                    onchange={() => toggleEditSubsetMember(p.member_id)}
+                  />
+                  <span class={p.custom_amount !== null ? 'line-through opacity-55' : ''}>
+                    {p.display_name}{p.custom_amount !== null ? ' (Biaya Kustom)' : ''}
+                  </span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        {#if editCostErr}
+          <div id="sw-edit-cost-err" role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{editCostErr}</span>
+          </div>
+        {/if}
+
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={editCostSaving}
+            onclick={() => (editCostItem = null)}
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={editCostSaving}
+          >
+            {editCostSaving ? 'Menyimpan…' : 'Simpan Perubahan'}
+          </button>
+        </div>
+      </form>
+    {/if}
+  </Modal>
 
   <!-- Fluid Sheet: Catat Pembayaran / Lunas / Cicilan (PP-PAY-01) -->
   <Modal open={Boolean(payModalBill)} label="Catat pembayaran" onClose={() => (payModalBill = null)}>
