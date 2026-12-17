@@ -1,0 +1,844 @@
+#!/usr/bin/env node
+/**
+ * Petepete - End-to-End Positive & Negative Test Suite untuk Revisi Tagihan (Session Revision)
+ * Menjalankan seluruh skenario terhadap Cloudflare Worker lokal (http://127.0.0.1:8787) + D1 lokal.
+ */
+
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+
+const BASE = process.env.API_BASE ?? 'http://127.0.0.1:8787';
+const ORIGIN = process.env.APP_ORIGIN ?? 'http://localhost:5173';
+const WRANGLER_LOG = process.env.WRANGLER_LOG;
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✅ ${name}`);
+  } catch (err) {
+    failed++;
+    failures.push({ name, error: err?.message ?? String(err) });
+    console.error(`  ❌ ${name}\n     ↳ ${err?.message ?? err}`);
+  }
+}
+
+async function req(path, { method = 'GET', body, cookie, origin = ORIGIN, headers = {} } = {}) {
+  const h = { ...headers };
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  if (cookie) h['Cookie'] = cookie;
+  if (origin && method !== 'GET' && method !== 'HEAD') h['Origin'] = origin;
+
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: h,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+function readLatestOtpFromLog(prevCount) {
+  if (!WRANGLER_LOG || !fs.existsSync(WRANGLER_LOG)) {
+    throw new Error(`WRANGLER_LOG tidak ditemukan: ${WRANGLER_LOG}`);
+  }
+  const content = fs.readFileSync(WRANGLER_LOG, 'utf8');
+  const matches = [...content.matchAll(/Kode OTP = (\d{6})/g)];
+  if (matches.length <= prevCount) return null;
+  return { code: matches[matches.length - 1][1], count: matches.length };
+}
+
+function countOtpsInLog() {
+  if (!WRANGLER_LOG || !fs.existsSync(WRANGLER_LOG)) return 0;
+  const content = fs.readFileSync(WRANGLER_LOG, 'utf8');
+  return [...content.matchAll(/Kode OTP = (\d{6})/g)].length;
+}
+
+async function loginViaConsoleOtp(email, displayName) {
+  const before = countOtpsInLog();
+  const r1 = await req('/api/auth/email-otp/request', {
+    method: 'POST',
+    body: { email },
+  });
+  assert.equal(r1.status, 200, `OTP request gagal (${r1.status}): ${r1.text}`);
+
+  let found = null;
+  for (let i = 0; i < 30; i++) {
+    found = readLatestOtpFromLog(before);
+    if (found) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(found, 'Kode OTP 6 digit tidak muncul di log Wrangler');
+
+  const r2 = await req('/api/auth/email-otp/verify', {
+    method: 'POST',
+    body: { email, code: found.code, display_name: displayName },
+  });
+  assert.equal(r2.status, 200, `OTP verify gagal (${r2.status}): ${r2.text}`);
+  const setCookie = r2.headers.get('set-cookie');
+  assert.ok(setCookie && setCookie.includes('petepete_session='), 'Cookie sesi tidak dikembalikan');
+  return { cookie: setCookie.split(';')[0] };
+}
+
+let idemSeq = 1;
+function idem(prefix = 'rev') {
+  return `${prefix}_${Date.now()}_${idemSeq++}`;
+}
+
+async function run() {
+  console.log('\n🚀 Menjalankan Session Revision E2E Suite (Positive & Negative)\n');
+
+  const runId = Date.now().toString(36);
+  const { cookie } = await loginViaConsoleOtp(`e2e_rev_${runId}@example.com`, 'Andi Host');
+
+  // Setup Grup A untuk skenario 1, 2, 4, 5
+  let gid = '';
+  let shareToken = '';
+  let hostMid = '';
+  let budiMid = '';
+  let citraMid = '';
+  let doniMid = '';
+  let s1Id = '';
+  let cost1Id = '';
+  let budiBillId = '';
+  let budiBillToken = '';
+  let citraBillId = '';
+  let citraBillToken = '';
+  let rev1TxnId = '';
+
+  await test('[SETUP] Buat grup, anggota (Host, Budi, Citra, Doni), sesi S1 & terbitkan lalu lunasi penuh', async () => {
+    const g = await req('/api/groups', {
+      method: 'POST',
+      cookie,
+      body: { name: `Outing Vila ${runId}`, template: 'liburan', rounding_unit: 1000 },
+    });
+    assert.equal(g.status, 200, g.text);
+    gid = g.json.data.group.id;
+    shareToken = g.json.data.group.share_token;
+
+    const addMem = async (name) => {
+      const r = await req(`/api/groups/${gid}/members`, {
+        method: 'POST',
+        cookie,
+        body: { display_name: name, role: 'member' },
+      });
+      assert.equal(r.status, 200, r.text);
+      return r.json.data.id;
+    };
+    budiMid = await addMem('Budi');
+    citraMid = await addMem('Citra');
+    doniMid = await addMem('Doni');
+
+    const s = await req(`/api/groups/${gid}/sessions`, {
+      method: 'POST',
+      cookie,
+      body: { title: 'Outing Vila Puncak', starts_at: '2026-12-20T10:00:00Z' },
+    });
+    assert.equal(s.status, 200, s.text);
+    s1Id = s.json.data.id;
+
+    const ws0 = await req(`/api/sessions/${s1Id}`, { cookie });
+    assert.equal(ws0.status, 200, ws0.text);
+    hostMid = ws0.json.data.host_member_id;
+
+    // Doni tidak ikut dulu di S1 awal
+    const setDoni = await req(`/api/sessions/${s1Id}/participants/${doniMid}`, {
+      method: 'PUT',
+      cookie,
+      body: { is_billed: false, weight_centi: 100, custom_amount: null },
+    });
+    assert.equal(setDoni.status, 200, setDoni.text);
+
+    // Tambah biaya vila Rp 300.000 ditalangi Host
+    const c1 = await req(`/api/sessions/${s1Id}/costs`, {
+      method: 'POST',
+      cookie,
+      body: {
+        category: 'Akomodasi',
+        label: 'DP Vila Puncak',
+        quantity: 1,
+        unit_price: 300000,
+        paid_by_member_id: hostMid,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    assert.equal(c1.status, 200, c1.text);
+    cost1Id = c1.json.data.id;
+
+    // Terbitkan tagihan
+    const iss = await req(`/api/sessions/${s1Id}/issue`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': idem('iss') },
+    });
+    assert.equal(iss.status, 200, iss.text);
+
+    const ws1 = await req(`/api/sessions/${s1Id}`, { cookie });
+    const budiBill = ws1.json.data.bills.find((b) => b.member_id === budiMid);
+    const citraBill = ws1.json.data.bills.find((b) => b.member_id === citraMid);
+    assert.equal(budiBill.remaining_due, 100000);
+    assert.equal(citraBill.remaining_due, 100000);
+    budiBillId = budiBill.id;
+    budiBillToken = budiBill.bill_token;
+    citraBillId = citraBill.id;
+    citraBillToken = citraBill.bill_token;
+
+    // Lunasi Budi & Citra -> sesi jadi settled
+    for (const bid of [budiBillId, citraBillId]) {
+      const p = await req(`/api/bills/${bid}/payments`, {
+        method: 'POST',
+        cookie,
+        headers: { 'Idempotency-Key': idem('pay') },
+        body: { amount: 100000, method: 'bank_transfer', notes: 'Lunas awal' },
+      });
+      assert.equal(p.status, 200, p.text);
+    }
+
+    const ws2 = await req(`/api/sessions/${s1Id}`, { cookie });
+    assert.equal(ws2.json.data.session.status, 'settled');
+  });
+
+  await test('[POS-1] Revisi tambah biaya pada sesi settled membuka ulang paid -> partial dan settled -> billed', async () => {
+    const ws = await req(`/api/sessions/${s1Id}`, { cookie });
+    const ver = ws.json.data.session.rsvp_version;
+    const payload = {
+      cost_items: [
+        {
+          id: cost1Id,
+          category: 'Akomodasi',
+          label: 'DP Vila Puncak',
+          quantity: 1,
+          unit_price: 300000,
+          paid_by_member_id: hostMid,
+          scope: 'all',
+          subset_member_ids: [],
+        },
+        {
+          id: null,
+          category: 'Konsumsi',
+          label: 'Belanja BBQ Malam',
+          quantity: 1,
+          unit_price: 150000,
+          paid_by_member_id: hostMid,
+          scope: 'all',
+          subset_member_ids: [],
+        },
+      ],
+      participants: [
+        { member_id: hostMid, is_billed: true, weight_centi: 100, custom_amount: null },
+        { member_id: budiMid, is_billed: true, weight_centi: 100, custom_amount: null },
+        { member_id: citraMid, is_billed: true, weight_centi: 100, custom_amount: null },
+        { member_id: doniMid, is_billed: false, weight_centi: 100, custom_amount: null },
+      ],
+    };
+
+    const prev = await req(`/api/sessions/${s1Id}/revise/preview`, {
+      method: 'POST',
+      cookie,
+      body: payload,
+    });
+    assert.equal(prev.status, 200, prev.text);
+    assert.equal(prev.json.data.valid, true);
+    assert.equal(prev.json.data.summary.prev_total_cost, 300000);
+    assert.equal(prev.json.data.summary.new_total_cost, 450000);
+    assert.equal(prev.json.data.summary.next_session_status, 'billed');
+
+    const budiDiff = prev.json.data.member_diffs.find((d) => d.member_id === budiMid);
+    assert.equal(budiDiff.prev_status, 'paid');
+    assert.equal(budiDiff.new_status, 'partial');
+    assert.equal(budiDiff.paid_amount, 100000);
+    assert.equal(budiDiff.new_remaining_due, 50000);
+
+    const app = await req(`/api/sessions/${s1Id}/revise`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': idem('apply1') },
+      body: { ...payload, reason: 'Tambah belanja BBQ malam', expected_rsvp_version: ver },
+    });
+    assert.equal(app.status, 200, app.text);
+    assert.equal(app.json.data.revision_no, 1);
+    assert.equal(app.json.data.status, 'billed');
+    rev1TxnId = app.json.data.ledger_txn_id;
+    assert.ok(rev1TxnId, 'ledger_txn_id harus terisi');
+
+    const wsAfter = await req(`/api/sessions/${s1Id}`, { cookie });
+    assert.equal(wsAfter.json.data.session.status, 'billed');
+    assert.equal(wsAfter.json.data.session.revision_count, 1);
+    assert.equal(wsAfter.json.data.revisions.length, 1);
+    const budiBill = wsAfter.json.data.bills.find((b) => b.member_id === budiMid);
+    assert.equal(budiBill.id, budiBillId, 'Bill ID harus tetap sama');
+    assert.equal(budiBill.bill_token, budiBillToken, 'bill_token harus tetap sama');
+    assert.equal(budiBill.paid_amount, 100000);
+    assert.equal(budiBill.remaining_due, 50000);
+    assert.equal(budiBill.status, 'partial');
+
+    // Verifikasi ledger menampilkan kind='session_revision' dan filter ?kind=session_revision bekerja
+    const ldg = await req(`/api/groups/${gid}/ledger?kind=session_revision`, { cookie });
+    assert.equal(ldg.status, 200, ldg.text);
+    assert.equal(ldg.json.data.items.length, 1);
+    assert.equal(ldg.json.data.items[0].kind, 'session_revision');
+    assert.equal(ldg.json.data.items[0].can_reverse, false);
+    assert.ok(ldg.json.data.items[0].summary_text.includes('Tambah belanja BBQ malam'));
+  });
+
+  await test('[NEG-1] Direct reversal pada ledger session_revision ditolak dengan 400 USE_SESSION_REVISION_OR_CANCEL', async () => {
+    const r = await req(`/api/groups/${gid}/ledger/${rev1TxnId}/reverse`, {
+      method: 'POST',
+      cookie,
+      body: { reason: 'Coba balik langsung' },
+    });
+    assert.equal(r.status, 400, r.text);
+    assert.equal(r.json.error.code, 'USE_SESSION_REVISION_OR_CANCEL');
+  });
+
+  await test('[NEG-2] STALE_SESSION_VERSION menolak expected_rsvp_version lama dengan 409', async () => {
+    const ws = await req(`/api/sessions/${s1Id}`, { cookie });
+    const staleVer = ws.json.data.session.rsvp_version - 1;
+    const r = await req(`/api/sessions/${s1Id}/revise`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': idem('stale') },
+      body: {
+        cost_items: ws.json.data.cost_items.map((c) => ({
+          id: c.id,
+          category: c.category,
+          label: c.label,
+          quantity: c.quantity,
+          unit_price: c.unit_price,
+          paid_by_member_id: c.paid_by_member_id,
+          scope: c.scope,
+          subset_member_ids: c.subset_member_ids,
+        })),
+        participants: ws.json.data.participants.map((p) => ({
+          member_id: p.member_id,
+          is_billed: p.is_billed,
+          weight_centi: p.weight_centi,
+          custom_amount: p.custom_amount,
+        })),
+        reason: 'Uji stale version',
+        expected_rsvp_version: staleVer,
+      },
+    });
+    assert.equal(r.status, 409, r.text);
+    assert.equal(r.json.error.code, 'STALE_SESSION_VERSION');
+  });
+
+  await test('[POS-2] Anggota yang sudah lunas menalangi biaya susulan -> tetap Lunas dan dapat kredit Perlu Diganti', async () => {
+    // Budi bayar sisa Rp 50.000 sehingga Budi lunas (total paid 150.000)
+    const payBudi = await req(`/api/bills/${budiBillId}/payments`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': idem('paybudi2') },
+      body: { amount: 50000, method: 'ewallet_qris', notes: 'Pelunasan revisi 1' },
+    });
+    assert.equal(payBudi.status, 200, payBudi.text);
+
+    const ws = await req(`/api/sessions/${s1Id}`, { cookie });
+    const budiBefore = ws.json.data.bills.find((b) => b.member_id === budiMid);
+    assert.equal(budiBefore.status, 'paid');
+
+    // Budi nalangin bensin/tol Rp 150.000 -> total jadi Rp 600.000 (bagian 200.000 per orang)
+    // Budi sudah bayar 150.000 + nalangin 150.000 = 300.000 vs bagian 200.000 -> tetap Lunas, kredit +100.000!
+    const nextCosts = [
+      ...ws.json.data.cost_items.map((c) => ({
+        id: c.id,
+        category: c.category,
+        label: c.label,
+        quantity: c.quantity,
+        unit_price: c.unit_price,
+        paid_by_member_id: c.paid_by_member_id,
+        scope: c.scope,
+        subset_member_ids: c.subset_member_ids,
+      })),
+      {
+        id: null,
+        category: 'Transport',
+        label: 'Tol & Bensin di Jalan',
+        quantity: 1,
+        unit_price: 150000,
+        paid_by_member_id: budiMid,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    ];
+    const parts = ws.json.data.participants.map((p) => ({
+      member_id: p.member_id,
+      is_billed: p.is_billed,
+      weight_centi: p.weight_centi,
+      custom_amount: p.custom_amount,
+    }));
+
+    const app = await req(`/api/sessions/${s1Id}/revise`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': idem('apply2') },
+      body: {
+        cost_items: nextCosts,
+        participants: parts,
+        reason: 'Budi nalangin tol dan bensin di jalan',
+        expected_rsvp_version: ws.json.data.session.rsvp_version,
+      },
+    });
+    assert.equal(app.status, 200, app.text);
+    assert.equal(app.json.data.revision_no, 2);
+
+    const wsAfter = await req(`/api/sessions/${s1Id}`, { cookie });
+    const budiAfter = wsAfter.json.data.bills.find((b) => b.member_id === budiMid);
+    assert.equal(budiAfter.status, 'paid');
+    assert.equal(budiAfter.remaining_due, 0);
+    const budiCredit = wsAfter.json.data.credit_members.find((cm) => cm.member_id === budiMid);
+    assert.ok(budiCredit, 'Budi harus muncul di Perlu Diganti');
+    assert.equal(budiCredit.balance, 100000);
+  });
+
+  await test('[POS-3] Keluarkan anggota yang sudah bayar (Citra -> void + kredit Rp 100.000) & tambah Doni + PublicBill 200 OK', async () => {
+    const ws = await req(`/api/sessions/${s1Id}`, { cookie });
+    const costs = ws.json.data.cost_items.map((c) => ({
+      id: c.id,
+      category: c.category,
+      label: c.label,
+      quantity: c.quantity,
+      unit_price: c.unit_price,
+      paid_by_member_id: c.paid_by_member_id,
+      scope: c.scope,
+      subset_member_ids: c.subset_member_ids,
+    }));
+    const parts = [
+      { member_id: hostMid, is_billed: true, weight_centi: 100, custom_amount: null },
+      { member_id: budiMid, is_billed: true, weight_centi: 100, custom_amount: null },
+      { member_id: citraMid, is_billed: false, weight_centi: 100, custom_amount: null },
+      { member_id: doniMid, is_billed: true, weight_centi: 100, custom_amount: null },
+    ];
+
+    const app = await req(`/api/sessions/${s1Id}/revise`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': idem('apply3') },
+      body: {
+        cost_items: costs,
+        participants: parts,
+        reason: 'Citra batal ikut, digantikan Doni',
+        expected_rsvp_version: ws.json.data.session.rsvp_version,
+      },
+    });
+    assert.equal(app.status, 200, app.text);
+    assert.equal(app.json.data.revision_no, 3);
+
+    const wsAfter = await req(`/api/sessions/${s1Id}`, { cookie });
+    const citraBill = wsAfter.json.data.bills.find((b) => b.member_id === citraMid);
+    const doniBill = wsAfter.json.data.bills.find((b) => b.member_id === doniMid);
+    assert.equal(citraBill.status, 'void');
+    assert.equal(citraBill.remaining_due, 0);
+    assert.equal(doniBill.status, 'unpaid');
+    assert.equal(doniBill.remaining_due, 200000);
+
+    // Citra sudah bayar 100k, sekarang void -> Citra punya saldo kredit +100.000
+    const citraCredit = wsAfter.json.data.credit_members.find((cm) => cm.member_id === citraMid);
+    assert.ok(citraCredit, 'Citra harus punya kredit 100.000 dari pembayaran lamanya');
+    assert.equal(citraCredit.balance, 100000);
+
+    // PublicBillPage untuk Citra (void) harus 200 OK dengan revision_history & member_credit_balance
+    const pubCitra = await req(`/api/public/bills/${citraBillToken}`);
+    assert.equal(pubCitra.status, 200, pubCitra.text);
+    assert.equal(pubCitra.json.data.bill.status, 'void');
+    assert.equal(pubCitra.json.data.bill.remaining_due, 0);
+    assert.equal(pubCitra.json.data.revision_count, 3);
+    assert.equal(pubCitra.json.data.member_credit_balance, 100000);
+    assert.equal(pubCitra.json.data.latest_revision.new_status, 'void');
+    assert.equal(pubCitra.json.data.revision_history.length, 3);
+
+    // PublicSharePage menampilkan revision_count & revisions PII-free
+    const pubShare = await req(`/api/public/share/${shareToken}`);
+    assert.equal(pubShare.status, 200, pubShare.text);
+    const s1Share = pubShare.json.data.sessions.find((s) => s.id === s1Id);
+    assert.equal(s1Share.revision_count, 3);
+    assert.equal(s1Share.revisions.length, 3);
+    assert.ok(pubShare.json.data.ledger.some((l) => l.kind === 'session_revision'));
+  });
+
+  await test('[POS-4] Revisi non-nominal (Rp 0) tetap idempotent saat replay dengan Idempotency-Key yang sama', async () => {
+    const ws = await req(`/api/sessions/${s1Id}`, { cookie });
+    const costs = ws.json.data.cost_items.map((c, idx) => ({
+      id: c.id,
+      category: c.category,
+      label: idx === 0 ? 'DP Vila Puncak (Lunas)' : c.label,
+      quantity: c.quantity,
+      unit_price: c.unit_price,
+      paid_by_member_id: c.paid_by_member_id,
+      scope: c.scope,
+      subset_member_ids: c.subset_member_ids,
+    }));
+    const parts = ws.json.data.participants.map((p) => ({
+      member_id: p.member_id,
+      is_billed: p.is_billed,
+      weight_centi: p.weight_centi,
+      custom_amount: p.custom_amount,
+    }));
+    const key = idem('rp0_replay');
+    const body = {
+      cost_items: costs,
+      participants: parts,
+      reason: 'Perjelas label DP Vila Puncak',
+      expected_rsvp_version: ws.json.data.session.rsvp_version,
+    };
+
+    const r1 = await req(`/api/sessions/${s1Id}/revise`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': key },
+      body,
+    });
+    assert.equal(r1.status, 200, r1.text);
+    assert.equal(r1.json.data.revision_no, 4);
+    assert.equal(r1.json.data.has_ledger_changes, false);
+    assert.equal(r1.json.data.ledger_txn_id, null);
+
+    // Replay dengan key yang sama!
+    const r2 = await req(`/api/sessions/${s1Id}/revise`, {
+      method: 'POST',
+      cookie,
+      headers: { 'Idempotency-Key': key },
+      body,
+    });
+    assert.equal(r2.status, 200, r2.text);
+    assert.equal(r2.json.data.idempotent_replay, true);
+    assert.equal(r2.json.data.revision_no, 4);
+
+    const wsAfter = await req(`/api/sessions/${s1Id}`, { cookie });
+    assert.equal(wsAfter.json.data.session.revision_count, 4);
+  });
+
+  await test('[POS-5] Koreksi salah Penalang melakukan rollback FIFO sesi lama atomik & reopen sesi lama settled -> billed', async () => {
+    const { cookie: cookie2 } = await loginViaConsoleOtp(`e2e_rev_fifo_${runId}@example.com`, 'Host FIFO');
+    const g2 = await req('/api/groups', {
+      method: 'POST',
+      cookie: cookie2,
+      body: { name: `FIFO Group ${runId}`, template: 'liburan', rounding_unit: 1000 },
+    });
+    assert.equal(g2.status, 200, g2.text);
+    const gid2 = g2.json.data.group.id;
+
+    const mBudi = (
+      await req(`/api/groups/${gid2}/members`, {
+        method: 'POST',
+        cookie: cookie2,
+        body: { display_name: 'Budi', role: 'member' },
+      })
+    ).json.data.id;
+    const mCitra = (
+      await req(`/api/groups/${gid2}/members`, {
+        method: 'POST',
+        cookie: cookie2,
+        body: { display_name: 'Citra', role: 'member' },
+      })
+    ).json.data.id;
+
+    // Sesi 1 (Lama): Host nalangin 300k -> Budi bayar 100k, Citra belum bayar (utang 100k)
+    const sOldId = (
+      await req(`/api/groups/${gid2}/sessions`, {
+        method: 'POST',
+        cookie: cookie2,
+        body: { title: 'Sesi Lama', starts_at: '2026-12-10T10:00:00Z' },
+      })
+    ).json.data.id;
+    const wsOld0 = await req(`/api/sessions/${sOldId}`, { cookie: cookie2 });
+    const mHost = wsOld0.json.data.host_member_id;
+
+    await req(`/api/sessions/${sOldId}/costs`, {
+      method: 'POST',
+      cookie: cookie2,
+      body: {
+        category: 'Lapangan',
+        label: 'Sewa Lama',
+        quantity: 1,
+        unit_price: 300000,
+        paid_by_member_id: mHost,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    await req(`/api/sessions/${sOldId}/issue`, {
+      method: 'POST',
+      cookie: cookie2,
+      headers: { 'Idempotency-Key': idem('fifo_iss1') },
+    });
+    const wsOld1 = await req(`/api/sessions/${sOldId}`, { cookie: cookie2 });
+    const budiOldBill = wsOld1.json.data.bills.find((b) => b.member_id === mBudi);
+    await req(`/api/bills/${budiOldBill.id}/payments`, {
+      method: 'POST',
+      cookie: cookie2,
+      headers: { 'Idempotency-Key': idem('fifo_pay1') },
+      body: { amount: 100000, method: 'cash' },
+    });
+
+    // Sesi 2 (Baru): Host SALAH pilih Citra sebagai penalang Rp 300.000 (seharusnya Budi!)
+    const sNewId = (
+      await req(`/api/groups/${gid2}/sessions`, {
+        method: 'POST',
+        cookie: cookie2,
+        body: { title: 'Sesi Baru', starts_at: '2026-12-15T10:00:00Z' },
+      })
+    ).json.data.id;
+    const cNew = await req(`/api/sessions/${sNewId}/costs`, {
+      method: 'POST',
+      cookie: cookie2,
+      body: {
+        category: 'Lapangan',
+        label: 'Sewa Baru',
+        quantity: 1,
+        unit_price: 300000,
+        paid_by_member_id: mCitra,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    const cNewId = cNew.json.data.id;
+    await req(`/api/sessions/${sNewId}/issue`, {
+      method: 'POST',
+      cookie: cookie2,
+      headers: { 'Idempotency-Key': idem('fifo_iss2') },
+    });
+
+    // Pastikan Sesi Lama otomatis SETTLED karena excess talangan Citra di Sesi Baru menutup utang Citra di Sesi Lama via FIFO!
+    const wsOldAfterFifo = await req(`/api/sessions/${sOldId}`, { cookie: cookie2 });
+    assert.equal(wsOldAfterFifo.json.data.session.status, 'settled', 'Sesi Lama harus otomatis settled oleh FIFO');
+    const citraOldPaid = wsOldAfterFifo.json.data.bills.find((b) => b.member_id === mCitra);
+    assert.equal(citraOldPaid.fifo_credit_applied, 100000);
+    assert.equal(citraOldPaid.status, 'paid');
+
+    // Sekarang REVISI Sesi Baru: ganti penalang Citra -> Budi!
+    const wsNew = await req(`/api/sessions/${sNewId}`, { cookie: cookie2 });
+    const revBody = {
+      cost_items: [
+        {
+          id: cNewId,
+          category: 'Lapangan',
+          label: 'Sewa Baru',
+          quantity: 1,
+          unit_price: 300000,
+          paid_by_member_id: mBudi,
+          scope: 'all',
+          subset_member_ids: [],
+        },
+      ],
+      participants: wsNew.json.data.participants.map((p) => ({
+        member_id: p.member_id,
+        is_billed: p.is_billed,
+        weight_centi: p.weight_centi,
+        custom_amount: p.custom_amount,
+      })),
+    };
+
+    const prev = await req(`/api/sessions/${sNewId}/revise/preview`, {
+      method: 'POST',
+      cookie: cookie2,
+      body: revBody,
+    });
+    assert.equal(prev.status, 200, prev.text);
+    assert.ok(
+      prev.json.data.warnings.fifo_impacted_sessions.includes('Sesi Lama'),
+      'Preview harus memberi peringatan sesi FIFO terdampak',
+    );
+
+    const app = await req(`/api/sessions/${sNewId}/revise`, {
+      method: 'POST',
+      cookie: cookie2,
+      headers: { 'Idempotency-Key': idem('fifo_rev') },
+      body: {
+        ...revBody,
+        reason: 'Koreksi salah pilih penalang dari Citra ke Budi',
+        expected_rsvp_version: wsNew.json.data.session.rsvp_version,
+      },
+    });
+    assert.equal(app.status, 200, app.text);
+
+    // Sesi Lama harus kembali ke billed & utang Citra Rp 100.000 terbuka lagi!
+    const wsOldReverted = await req(`/api/sessions/${sOldId}`, { cookie: cookie2 });
+    assert.equal(wsOldReverted.json.data.session.status, 'billed', 'Sesi Lama harus kembali billed pasca rollback FIFO');
+    const citraOldReverted = wsOldReverted.json.data.bills.find((b) => b.member_id === mCitra);
+    assert.equal(citraOldReverted.fifo_credit_applied, 0);
+    assert.equal(citraOldReverted.status, 'unpaid');
+    assert.equal(citraOldReverted.remaining_due, 100000);
+
+    // Dan Budi sekarang punya kredit +200.000 dari talangan Sesi Baru!
+    const wsNewAfter = await req(`/api/sessions/${sNewId}`, { cookie: cookie2 });
+    const budiCredit = wsNewAfter.json.data.credit_members.find((cm) => cm.member_id === mBudi);
+    assert.equal(budiCredit?.balance, 200000);
+  });
+
+  await test('[NEG-3 + POS-6] Guard KAS_WOULD_BE_NEGATIVE & cancel-issue pada sesi 0-payment yang sudah direvisi', async () => {
+    const { cookie: cookie3 } = await loginViaConsoleOtp(`e2e_rev_kas_${runId}@example.com`, 'Host Kas');
+    const g3 = await req('/api/groups', {
+      method: 'POST',
+      cookie: cookie3,
+      body: { name: `Kas Guard ${runId}`, template: 'liburan', rounding_unit: 1000 },
+    });
+    assert.equal(g3.status, 200, g3.text);
+    const gid3 = g3.json.data.group.id;
+    await req(`/api/groups/${gid3}/members`, {
+      method: 'POST',
+      cookie: cookie3,
+      body: { display_name: 'Budi', role: 'member' },
+    });
+    await req(`/api/groups/${gid3}/members`, {
+      method: 'POST',
+      cookie: cookie3,
+      body: { display_name: 'Citra', role: 'member' },
+    });
+
+    // Sesi dengan rounding_unit 1000, biaya 10.000 dibagi 3 -> 3.333 -> bulat ke 4.000 x 3 = 12.000 -> kas_delta = +2.000
+    const s3Id = (
+      await req(`/api/groups/${gid3}/sessions`, {
+        method: 'POST',
+        cookie: cookie3,
+        body: { title: 'Sesi Kas', starts_at: '2026-12-18T10:00:00Z' },
+      })
+    ).json.data.id;
+    const ws30 = await req(`/api/sessions/${s3Id}`, { cookie: cookie3 });
+    const mHost = ws30.json.data.host_member_id;
+
+    const c3 = await req(`/api/sessions/${s3Id}/costs`, {
+      method: 'POST',
+      cookie: cookie3,
+      body: {
+        category: 'Minuman',
+        label: 'Air Mineral',
+        quantity: 1,
+        unit_price: 10000,
+        paid_by_member_id: mHost,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    const c3Id = c3.json.data.id;
+
+    await req(`/api/sessions/${s3Id}/issue`, {
+      method: 'POST',
+      cookie: cookie3,
+      headers: { 'Idempotency-Key': idem('kas_iss') },
+    });
+
+    // Habiskan kas +2.000 lewat kas-expenses sehingga kas_balance = 0
+    const ke = await req(`/api/groups/${gid3}/kas-expenses`, {
+      method: 'POST',
+      cookie: cookie3,
+      headers: { 'Idempotency-Key': idem('kas_exp') },
+      body: { amount: 2000, reason: 'Beli bola pakai kas' },
+    });
+    assert.equal(ke.status, 200, ke.text);
+
+    // Coba revisi biaya menjadi 12.000 (habis dibagi 3 = 4.000 -> kas_delta = 0, delta_kas = -2.000 -> kas jadi -2.000!)
+    const ws31 = await req(`/api/sessions/${s3Id}`, { cookie: cookie3 });
+    const negRevBody = {
+      cost_items: [
+        {
+          id: c3Id,
+          category: 'Minuman',
+          label: 'Air Mineral',
+          quantity: 1,
+          unit_price: 12000,
+          paid_by_member_id: mHost,
+          scope: 'all',
+          subset_member_ids: [],
+        },
+      ],
+      participants: ws31.json.data.participants.map((p) => ({
+        member_id: p.member_id,
+        is_billed: p.is_billed,
+        weight_centi: p.weight_centi,
+        custom_amount: p.custom_amount,
+      })),
+    };
+
+    const prevNeg = await req(`/api/sessions/${s3Id}/revise/preview`, {
+      method: 'POST',
+      cookie: cookie3,
+      body: negRevBody,
+    });
+    assert.equal(prevNeg.status, 200, prevNeg.text);
+    assert.equal(prevNeg.json.data.valid, false);
+    assert.equal(prevNeg.json.data.kas_negative_blocked, true);
+
+    const appNeg = await req(`/api/sessions/${s3Id}/revise`, {
+      method: 'POST',
+      cookie: cookie3,
+      headers: { 'Idempotency-Key': idem('kas_neg') },
+      body: {
+        ...negRevBody,
+        reason: 'Coba bikin kas minus',
+        expected_rsvp_version: ws31.json.data.session.rsvp_version,
+      },
+    });
+    assert.equal(appNeg.status, 400, appNeg.text);
+    assert.equal(appNeg.json.error.code, 'KAS_WOULD_BE_NEGATIVE');
+
+    // Sekarang uji revisi valid (biaya 13.000 -> 4.333 -> 5.000 x 3 = 15.000 -> kas_delta = +2.000, delta_kas = 0)
+    // atau 16.000 -> 5.333 -> 6.000 x 3 = 18.000 -> kas_delta = +2.000, lalu cancel-issue!
+    const posRevBody = {
+      cost_items: [
+        {
+          id: c3Id,
+          category: 'Minuman',
+          label: 'Air Mineral',
+          quantity: 1,
+          unit_price: 16000,
+          paid_by_member_id: mHost,
+          scope: 'all',
+          subset_member_ids: [],
+        },
+      ],
+      participants: negRevBody.participants,
+    };
+    const appPos = await req(`/api/sessions/${s3Id}/revise`, {
+      method: 'POST',
+      cookie: cookie3,
+      headers: { 'Idempotency-Key': idem('kas_pos') },
+      body: {
+        ...posRevBody,
+        reason: 'Tambah galon',
+        expected_rsvp_version: ws31.json.data.session.rsvp_version,
+      },
+    });
+    assert.equal(appPos.status, 200, appPos.text);
+
+    const cancelRes = await req(`/api/sessions/${s3Id}/cancel-issue`, {
+      method: 'POST',
+      cookie: cookie3,
+      body: { reason: 'Batal total sesi uji' },
+    });
+    assert.equal(cancelRes.status, 200, cancelRes.text);
+    assert.equal(cancelRes.json.data.status, 'draft');
+    assert.equal(cancelRes.json.data.reversed_txn_count, 2, 'Harus membalik session_issue DAN session_revision');
+
+    const ws3Final = await req(`/api/sessions/${s3Id}`, { cookie: cookie3 });
+    assert.equal(ws3Final.json.data.session.status, 'draft');
+    assert.equal(ws3Final.json.data.session.revision_count, 0);
+    assert.equal(ws3Final.json.data.revisions.length, 0);
+  });
+
+  console.log(`\n══════════════════════════════════════════════════`);
+  console.log(`Hasil Session Revision E2E: ${passed} LULUS, ${failed} GAGAL`);
+  console.log(`══════════════════════════════════════════════════\n`);
+  if (failed > 0) {
+    for (const f of failures) {
+      console.error(`- ${f.name}: ${f.error}`);
+    }
+    process.exit(1);
+  }
+}
+
+run().catch((err) => {
+  console.error('Fatal E2E error:', err);
+  process.exit(1);
+});

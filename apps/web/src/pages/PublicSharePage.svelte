@@ -15,6 +15,7 @@
   import Modal from '../components/Modal.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
   import Toast from '../components/Toast.svelte';
+  import { drawerReveal } from '../lib/motion';
 
   interface Props {
     shareToken: string;
@@ -33,6 +34,7 @@
 
   const LEDGER_KIND_BADGE: Record<LedgerTxnItem['kind'], { label: string; cls: string }> = {
     session_issue: { label: 'Terbit Tagihan', cls: 'badge-primary badge-soft' },
+    session_revision: { label: 'Revisi Tagihan', cls: 'badge-secondary badge-soft' },
     bill_payment: { label: 'Pembayaran', cls: 'badge-success badge-soft' },
     reimbursement: { label: 'Penggantian', cls: 'badge-info badge-soft' },
     kas_expense: { label: 'Pengeluaran Kas', cls: 'badge-warning badge-soft' },
@@ -68,6 +70,7 @@
   let copiedKey = $state<string | null>(null);
   let copyError = $state<string | null>(null);
   let toastText = $state<string | null>(null);
+  let showSessionRevisions = $state(false);
 
   let copiedTimer: ReturnType<typeof setTimeout> | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -465,11 +468,12 @@
                   selectedSessionId = (e.currentTarget as HTMLSelectElement).value;
                   billSearch = '';
                   billFilter = 'all';
+                  showSessionRevisions = false;
                 }}
               >
                 {#each data.sessions as s (s.id)}
                   <option value={s.id}>
-                    {s.title} · {formatDateId(s.starts_at)} ({SESSION_STATUS_LABELS[s.status]})
+                    {s.title} · {formatDateId(s.starts_at)} ({SESSION_STATUS_LABELS[s.status]}{(s.revision_count ?? 0) > 0 ? `, Revisi ×${s.revision_count}` : ''})
                   </option>
                 {/each}
               </select>
@@ -503,6 +507,11 @@
                       <span class="badge badge-success badge-soft badge-sm gap-1">
                         <Icon name="check" size={11} />
                         Selesai
+                      </span>
+                    {/if}
+                    {#if (activeSession.revision_count ?? 0) > 0}
+                      <span class="badge badge-secondary badge-soft badge-sm num">
+                        Direvisi ×{activeSession.revision_count}
                       </span>
                     {/if}
                   </div>
@@ -544,6 +553,50 @@
                   {#each Object.entries(activeSession.category_totals) as [cat, amt]}
                     <span class="badge badge-ghost badge-sm num whitespace-nowrap">{cat}: {formatRupiah(amt)}</span>
                   {/each}
+                </div>
+              {/if}
+
+              {#if activeSession.revisions && activeSession.revisions.length > 0}
+                <div class="rounded-xl border border-base-300/70 bg-base-200/40 overflow-hidden">
+                  <button
+                    type="button"
+                    class="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-semibold text-base-content"
+                    aria-expanded={showSessionRevisions}
+                    aria-controls="ps-session-revisions"
+                    onclick={() => (showSessionRevisions = !showSessionRevisions)}
+                  >
+                    <span class="inline-flex items-center gap-1.5">
+                      <Icon name="sliders" size={13} class="text-primary shrink-0" />
+                      <span>Riwayat Revisi Sesi ({activeSession.revisions.length})</span>
+                    </span>
+                    <Icon
+                      name="chevron-down"
+                      size={13}
+                      class={showSessionRevisions ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                    />
+                  </button>
+                  {#if showSessionRevisions}
+                    <div
+                      id="ps-session-revisions"
+                      class="border-t border-base-300/70 divide-y divide-base-300/60 bg-base-100/80"
+                      transition:drawerReveal
+                    >
+                      {#each activeSession.revisions as rev (rev.revision_no)}
+                        <div class="px-3.5 py-2.5 text-xs flex flex-col gap-0.5">
+                          <div class="flex flex-wrap items-center justify-between gap-1.5">
+                            <span class="font-semibold text-base-content">Revisi #{rev.revision_no}</span>
+                            <time datetime={rev.created_at} class="text-base-content/70">
+                              {formatDateTimeId(rev.created_at)}
+                            </time>
+                          </div>
+                          <p class="text-base-content/80">{rev.reason}</p>
+                          <p class="text-base-content/70 num">
+                            Total biaya: {formatRupiah(rev.prev_total_cost)} → <strong class="text-base-content">{formatRupiah(rev.new_total_cost)}</strong>
+                          </p>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               {/if}
             </div>

@@ -50,6 +50,8 @@ struct PublicBillRow {
     starts_at: String,
     ends_at: Option<String>,
     session_status: String,
+    revision_count: i64,
+    last_revised_at: Option<String>,
     member_id: String,
     display_name: String,
     share: i64,
@@ -90,6 +92,26 @@ struct PublicBillPaymentRow {
     notes: Option<String>,
 }
 
+#[derive(Deserialize, Serialize)]
+struct PublicBillRevisionRow {
+    revision_no: i64,
+    reason: String,
+    created_at: String,
+    prev_is_billed: i64,
+    new_is_billed: i64,
+    prev_share: i64,
+    new_share: i64,
+    prev_talangan: i64,
+    new_talangan: i64,
+    prev_status: Option<String>,
+    new_status: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MemberBalanceRow {
+    balance: i64,
+}
+
 /// `GET /api/public/bills/:bill_token` — halaman tagihan pribadi tanpa login & bebas PII anggota lain (`PP-PAY-04`).
 #[worker::send]
 pub async fn get_public_bill(
@@ -103,6 +125,7 @@ pub async fn get_public_bill(
             "SELECT b.id AS bill_id, b.session_id, s.group_id, g.name AS group_name,
                     g.status AS group_status, g.rounding_unit, g.payment_instructions_json,
                     s.title AS session_title, s.starts_at, s.ends_at, s.status AS session_status,
+                    s.revision_count, s.last_revised_at,
                     b.member_id, gm.display_name, b.share, b.credit_applied, b.amount_due,
                     b.paid_amount, b.fifo_credit_applied, b.status,
                     sp.custom_amount, sp.weight_centi
@@ -211,7 +234,76 @@ pub async fn get_public_bill(
 
     let total_session_cost: i64 = all_costs.iter().map(|c| c.total_amount).sum();
     let covered = bill.paid_amount + bill.fifo_credit_applied;
-    let remaining_due = (bill.amount_due - covered).max(0);
+    let remaining_due = if bill.status == "void" {
+        0
+    } else {
+        (bill.amount_due - covered).max(0)
+    };
+
+    // Riwayat revisi khusus pemilik tagihan ini (bebas PII anggota lain)
+    let revision_rows: Vec<PublicBillRevisionRow> = if bill.revision_count > 0 {
+        db.prepare(
+            "SELECT sr.revision_no, sr.reason, sr.created_at,
+                    COALESCE(d.prev_is_billed, 1) AS prev_is_billed,
+                    COALESCE(d.new_is_billed, 1) AS new_is_billed,
+                    COALESCE(d.prev_share, ?3) AS prev_share,
+                    COALESCE(d.new_share, ?3) AS new_share,
+                    COALESCE(d.prev_talangan, 0) AS prev_talangan,
+                    COALESCE(d.new_talangan, 0) AS new_talangan,
+                    d.prev_status, d.new_status
+             FROM session_revisions sr
+             LEFT JOIN session_revision_member_deltas d
+               ON d.revision_id = sr.id AND d.member_id = ?2
+             WHERE sr.session_id = ?1
+             ORDER BY sr.revision_no DESC",
+        )
+        .bind(&[
+            bill.session_id.clone().into(),
+            bill.member_id.clone().into(),
+            (bill.share as f64).into(),
+        ])?
+        .all()
+        .await?
+        .results()?
+    } else {
+        Vec::new()
+    };
+
+    let member_ledger_balance: i64 = db
+        .prepare(
+            "SELECT COALESCE(SUM(amount), 0) AS balance
+             FROM ledger_entries
+             WHERE group_id = ?1 AND account = ?2",
+        )
+        .bind(&[
+            bill.group_id.clone().into(),
+            format!("member:{}", bill.member_id).into(),
+        ])?
+        .first::<MemberBalanceRow>(None)
+        .await?
+        .map(|r| r.balance)
+        .unwrap_or(0);
+
+    let revision_history: Vec<serde_json::Value> = revision_rows
+        .iter()
+        .map(|r| {
+            json!({
+                "revision_no": r.revision_no,
+                "reason": r.reason,
+                "created_at": r.created_at,
+                "prev_is_billed": r.prev_is_billed == 1,
+                "new_is_billed": r.new_is_billed == 1,
+                "prev_share": r.prev_share,
+                "new_share": r.new_share,
+                "share_delta": r.new_share - r.prev_share,
+                "prev_talangan": r.prev_talangan,
+                "new_talangan": r.new_talangan,
+                "prev_status": r.prev_status,
+                "new_status": r.new_status,
+            })
+        })
+        .collect();
+    let latest_revision = revision_history.first().cloned();
 
     // Catat kunjungan tautan publik Bill tanpa PII (PP-REL-02)
     crate::routes::insights::record_public_link_view(&db, &bill.group_id, "bill").await;
@@ -223,6 +315,11 @@ pub async fn get_public_bill(
         "starts_at": bill.starts_at,
         "ends_at": bill.ends_at,
         "session_status": bill.session_status,
+        "revision_count": bill.revision_count,
+        "last_revised_at": bill.last_revised_at,
+        "latest_revision": latest_revision,
+        "revision_history": revision_history,
+        "member_credit_balance": member_ledger_balance.max(0),
         "total_session_cost": total_session_cost,
         "bill": {
             "id": bill.bill_id,
@@ -265,6 +362,18 @@ struct PublicSessionRow {
     ends_at: Option<String>,
     target_budget: Option<i64>,
     status: String,
+    revision_count: i64,
+    last_revised_at: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PublicSessionRevisionRow {
+    session_id: String,
+    revision_no: i64,
+    reason: String,
+    prev_total_cost: i64,
+    new_total_cost: i64,
+    created_at: String,
 }
 
 #[derive(Deserialize)]
@@ -328,7 +437,7 @@ pub async fn get_public_share(
     // Ambil maksimal 12 sesi terbaru (bebas PII)
     let sessions: Vec<PublicSessionRow> = db
         .prepare(
-            "SELECT id, title, starts_at, ends_at, target_budget, status
+            "SELECT id, title, starts_at, ends_at, target_budget, status, revision_count, last_revised_at
              FROM sessions
              WHERE group_id = ?1
              ORDER BY starts_at DESC, created_at DESC
@@ -341,6 +450,7 @@ pub async fn get_public_share(
 
     let mut costs_by_session: BTreeMap<String, Vec<PublicSessionCostRow>> = BTreeMap::new();
     let mut bills_by_session: BTreeMap<String, Vec<PublicSessionBillRow>> = BTreeMap::new();
+    let mut revisions_by_session: BTreeMap<String, Vec<PublicSessionRevisionRow>> = BTreeMap::new();
 
     if !sessions.is_empty() {
         let placeholders: Vec<String> = (1..=sessions.len()).map(|i| format!("?{i}")).collect();
@@ -385,6 +495,23 @@ pub async fn get_public_share(
         for b in bill_rows {
             bills_by_session.entry(b.session_id.clone()).or_default().push(b);
         }
+
+        let rev_sql = format!(
+            "SELECT session_id, revision_no, reason, prev_total_cost, new_total_cost, created_at
+             FROM session_revisions
+             WHERE session_id IN ({})
+             ORDER BY revision_no DESC",
+            placeholders.join(", ")
+        );
+        let rev_rows: Vec<PublicSessionRevisionRow> = db
+            .prepare(&rev_sql)
+            .bind(&binds)?
+            .all()
+            .await?
+            .results()?;
+        for r in rev_rows {
+            revisions_by_session.entry(r.session_id.clone()).or_default().push(r);
+        }
     }
 
     let session_items: Vec<serde_json::Value> = sessions
@@ -392,6 +519,7 @@ pub async fn get_public_share(
         .map(|s| {
             let costs = costs_by_session.remove(&s.id).unwrap_or_default();
             let bills = bills_by_session.remove(&s.id).unwrap_or_default();
+            let revisions = revisions_by_session.remove(&s.id).unwrap_or_default();
             let total_cost: i64 = costs.iter().map(|c| c.total_amount).sum();
             let mut category_totals: BTreeMap<String, i64> = BTreeMap::new();
             for c in &costs {
@@ -407,6 +535,15 @@ pub async fn get_public_share(
                 "ends_at": s.ends_at,
                 "target_budget": s.target_budget,
                 "status": s.status,
+                "revision_count": s.revision_count,
+                "last_revised_at": s.last_revised_at,
+                "revisions": revisions.into_iter().map(|r| json!({
+                    "revision_no": r.revision_no,
+                    "reason": r.reason,
+                    "prev_total_cost": r.prev_total_cost,
+                    "new_total_cost": r.new_total_cost,
+                    "created_at": r.created_at,
+                })).collect::<Vec<_>>(),
                 "total_cost": total_cost,
                 "category_totals": category_totals,
                 "billed_count": billed_count,

@@ -275,6 +275,16 @@ fn describe_ledger_txn(
             let total_pos: i64 = entries.iter().filter(|e| e.amount > 0).map(|e| e.amount).sum();
             format!("Tagihan sesi \"{title}\" diterbitkan ({})", format_rupiah_id(total_pos))
         }
+        "session_revision" => {
+            let title = ref_id
+                .and_then(|id| session_titles.get(id))
+                .map(String::as_str)
+                .unwrap_or("Sesi");
+            match reason.filter(|s| !s.trim().is_empty()) {
+                Some(r) => format!("Revisi tagihan \"{title}\" ({r})"),
+                None => format!("Revisi tagihan \"{title}\""),
+            }
+        }
         "bill_payment" => {
             if let Some(m) = entries.iter().find(|e| e.account.starts_with("member:")) {
                 format!("{} bayar {}", m.account_label, format_rupiah_id(m.amount.abs()))
@@ -340,16 +350,27 @@ pub async fn load_group_ledger_history(
     if let Some(k) = kind.map(str::trim).filter(|s| !s.is_empty()) {
         if !matches!(
             k,
-            "session_issue" | "bill_payment" | "reimbursement" | "kas_expense" | "reversal"
+            "session_issue"
+                | "session_revision"
+                | "bill_payment"
+                | "reimbursement"
+                | "kas_expense"
+                | "reversal"
         ) {
             return Err(ApiError::bad_request(
                 "INVALID_LEDGER_KIND",
                 "Filter jenis transaksi tidak dikenali.",
             ));
         }
-        sql.push_str(&format!(" AND t.kind = ?{idx}"));
-        binds.push(k.into());
-        idx += 1;
+        if k == "session_revision" {
+            sql.push_str(" AND t.kind = 'session_issue' AND t.ref_type = 'session_revision'");
+        } else if k == "session_issue" {
+            sql.push_str(" AND t.kind = 'session_issue' AND (t.ref_type IS NULL OR t.ref_type != 'session_revision')");
+        } else {
+            sql.push_str(&format!(" AND t.kind = ?{idx}"));
+            binds.push(k.into());
+            idx += 1;
+        }
     }
 
     if let Some(mid) = member_id.map(str::trim).filter(|s| !s.is_empty()) {
@@ -473,15 +494,21 @@ pub async fn load_group_ledger_history(
     let items = txn_rows
         .into_iter()
         .map(|t| {
+            let effective_kind =
+                if t.kind == "session_issue" && t.ref_type.as_deref() == Some("session_revision") {
+                    "session_revision".to_string()
+                } else {
+                    t.kind
+                };
             let entries = entries_by_txn.remove(&t.id).unwrap_or_default();
             let is_reversed = t.reversed_by_txn_id.is_some();
             let can_reverse = !is_reversed
                 && matches!(
-                    t.kind.as_str(),
+                    effective_kind.as_str(),
                     "bill_payment" | "reimbursement" | "kas_expense"
                 );
             let summary_text = describe_ledger_txn(
-                &t.kind,
+                &effective_kind,
                 t.ref_id.as_deref(),
                 t.reason.as_deref(),
                 &entries,
@@ -489,7 +516,7 @@ pub async fn load_group_ledger_history(
             );
             LedgerTxnItem {
                 id: t.id,
-                kind: t.kind,
+                kind: effective_kind,
                 ref_type: t.ref_type,
                 ref_id: t.ref_id,
                 reverses_txn_id: t.reverses_txn_id,
@@ -594,9 +621,14 @@ pub async fn reverse_ledger_txn(
     }
 
     if target.kind == "session_issue" {
+        let code = if target.ref_type.as_deref() == Some("session_revision") {
+            "USE_SESSION_REVISION_OR_CANCEL"
+        } else {
+            "USE_CANCEL_ISSUE"
+        };
         return Err(ApiError::bad_request(
-            "USE_CANCEL_ISSUE",
-            "Untuk membatalkan penerbitan tagihan sesi, gunakan tombol \"Batalkan Tagihan\" di Ruang Kerja Sesi agar status tagihan dan kredit FIFO ikut dipulihkan.",
+            code,
+            "Transaksi penerbitan atau revisi tagihan tidak bisa dibatalkan langsung dari Buku Kas. Gunakan tombol \"Revisi Tagihan\" atau \"Batalkan Tagihan\" di Ruang Kerja Sesi agar status tagihan dan FIFO tetap sinkron.",
         ));
     }
 

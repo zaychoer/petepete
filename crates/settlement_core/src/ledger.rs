@@ -25,6 +25,7 @@ impl LedgerAccount {
 #[serde(rename_all = "snake_case")]
 pub enum LedgerTxnKind {
     SessionIssue,
+    SessionRevision,
     BillPayment,
     Reimbursement,
     KasExpense,
@@ -35,6 +36,7 @@ impl LedgerTxnKind {
     pub fn as_str(&self) -> &'static str {
         match self {
             LedgerTxnKind::SessionIssue => "session_issue",
+            LedgerTxnKind::SessionRevision => "session_revision",
             LedgerTxnKind::BillPayment => "bill_payment",
             LedgerTxnKind::Reimbursement => "reimbursement",
             LedgerTxnKind::KasExpense => "kas_expense",
@@ -131,7 +133,7 @@ impl BalancedLedgerTxn {
                     return Err(LedgerError::MissingReason { kind });
                 }
             }
-            LedgerTxnKind::KasExpense => {
+            LedgerTxnKind::KasExpense | LedgerTxnKind::SessionRevision => {
                 if reverses_txn_id.is_some() {
                     return Err(LedgerError::UnexpectedReversalTarget);
                 }

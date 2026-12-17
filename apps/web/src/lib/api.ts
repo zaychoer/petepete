@@ -100,6 +100,8 @@ export interface SessionListItem {
   total_cost: number;
   billed_count: number;
   paid_count: number;
+  revision_count?: number;
+  last_revised_at?: string | null;
   created_at: string;
 }
 
@@ -197,12 +199,73 @@ export interface SessionPreviewResult {
   participants: PreviewParticipantResult[];
 }
 
+export interface SessionRevisionSummary {
+  id: string;
+  revision_no: number;
+  reason: string;
+  ledger_txn_id: string | null;
+  prev_total_cost: number;
+  new_total_cost: number;
+  kas_delta_change: number;
+  created_at: string;
+}
+
+export interface RevisionMemberDiff {
+  member_id: string;
+  display_name: string;
+  prev_is_billed: boolean;
+  new_is_billed: boolean;
+  prev_share: number;
+  new_share: number;
+  prev_talangan: number;
+  new_talangan: number;
+  paid_amount: number;
+  prev_remaining_due: number;
+  new_remaining_due: number;
+  prev_status: 'unpaid' | 'partial' | 'paid' | 'void' | null;
+  new_status: 'unpaid' | 'partial' | 'paid' | 'void' | null;
+  ledger_delta: number;
+  projected_balance: number;
+}
+
+export interface RevisionPreviewPayload {
+  valid: boolean;
+  validation_error: string | null;
+  kas_negative_blocked: boolean;
+  summary: {
+    prev_total_cost: number;
+    new_total_cost: number;
+    prev_kas_delta: number;
+    new_kas_delta: number;
+    delta_kas: number;
+    has_ledger_changes: boolean;
+    next_session_status: 'billed' | 'settled';
+  } | null;
+  member_diffs: RevisionMemberDiff[];
+  warnings: {
+    over_reimbursed: Array<{
+      member_id: string;
+      display_name: string;
+      total_reimbursed: number;
+      projected_balance: number;
+    }>;
+    prior_credit_consumed: Array<{
+      member_id: string;
+      display_name: string;
+      session_title: string;
+      credit_applied: number;
+    }>;
+    fifo_impacted_sessions: string[];
+  };
+}
+
 export interface SessionWorkspacePayload {
   session: {
     id: string;
     group_id: string;
     group_name: string;
     group_plan: 'free' | 'pro';
+    group_status?: 'active' | 'archived';
     group_share_token: string;
     rounding_unit: number;
     schedule_id: string | null;
@@ -214,6 +277,8 @@ export interface SessionWorkspacePayload {
     rsvp_token: string;
     rsvp_version: number;
     issued_txn_id: string | null;
+    revision_count?: number;
+    last_revised_at?: string | null;
     created_at: string;
   };
   host_member_id: string;
@@ -227,6 +292,7 @@ export interface SessionWorkspacePayload {
   bills: BillItem[];
   payments: SessionPaymentItem[];
   credit_members: CreditMemberSummary[];
+  revisions?: SessionRevisionSummary[];
   preview: {
     valid: boolean;
     result: SessionPreviewResult | null;
@@ -262,7 +328,13 @@ export interface LedgerEntryItem {
 
 export interface LedgerTxnItem {
   id: string;
-  kind: 'session_issue' | 'bill_payment' | 'reimbursement' | 'kas_expense' | 'reversal';
+  kind:
+    | 'session_issue'
+    | 'session_revision'
+    | 'bill_payment'
+    | 'reimbursement'
+    | 'kas_expense'
+    | 'reversal';
   ref_type: string | null;
   ref_id: string | null;
   reverses_txn_id: string | null;
@@ -280,6 +352,21 @@ export interface LedgerHistoryPayload {
   next_cursor: string | null;
 }
 
+export interface PublicBillRevisionItem {
+  revision_no: number;
+  reason: string;
+  created_at: string;
+  prev_is_billed: boolean;
+  new_is_billed: boolean;
+  prev_share: number;
+  new_share: number;
+  share_delta: number;
+  prev_talangan: number;
+  new_talangan: number;
+  prev_status: 'unpaid' | 'partial' | 'paid' | 'void' | null;
+  new_status: 'unpaid' | 'partial' | 'paid' | 'void' | null;
+}
+
 export interface PublicBillPayload {
   group_name: string;
   rounding_unit: number;
@@ -287,6 +374,11 @@ export interface PublicBillPayload {
   starts_at: string;
   ends_at: string | null;
   session_status: 'draft' | 'billed' | 'settled';
+  revision_count?: number;
+  last_revised_at?: string | null;
+  latest_revision?: PublicBillRevisionItem | null;
+  revision_history?: PublicBillRevisionItem[];
+  member_credit_balance?: number;
   total_session_cost: number;
   bill: {
     id: string;
@@ -329,6 +421,15 @@ export interface PublicShareSession {
   ends_at: string | null;
   target_budget: number | null;
   status: 'draft' | 'billed' | 'settled';
+  revision_count?: number;
+  last_revised_at?: string | null;
+  revisions?: Array<{
+    revision_no: number;
+    reason: string;
+    prev_total_cost: number;
+    new_total_cost: number;
+    created_at: string;
+  }>;
   total_cost: number;
   category_totals: Record<string, number>;
   billed_count: number;

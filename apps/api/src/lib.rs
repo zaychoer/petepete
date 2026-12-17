@@ -107,6 +107,14 @@ fn build_router(env: Arc<Env>) -> Router {
             "/api/sessions/{sid}/cancel-issue",
             post(routes::sessions::cancel_issue_session),
         )
+        .route(
+            "/api/sessions/{sid}/revise/preview",
+            post(routes::sessions::preview_session_revision),
+        )
+        .route(
+            "/api/sessions/{sid}/revise",
+            post(routes::sessions::apply_session_revision),
+        )
         // Pembayaran Manual, Penggantian, Buku Kas & Reversal (PP-PAY-01, PP-PAY-03, PP-LDG-01..02)
         .route(
             "/api/bills/{bid}/payments",

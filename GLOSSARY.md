@@ -86,6 +86,10 @@ _Avoid_: Net Bill, Debt, Balance
 Catatan kewajiban pembayaran milik seorang Peserta Sesi pada satu Sesi yang telah diterbitkan, dengan status pelunasan (`Menunggu`, `Cicilan`, `Lunas`, atau `Dibatalkan`).
 _Avoid_: Invoice, Debt, Charge
 
+**Session Revision (Revisi Tagihan)**:
+Pembaruan resmi atas Pos Biaya atau Peserta Sesi pada sebuah Sesi yang sudah diterbitkan, dengan menghitung ulang selisih kewajiban peserta secara append-only tanpa menghapus riwayat pembayaran sebelumnya.
+_Avoid_: Re-bill, Edit Bill, Override
+
 **Payment (Pembayaran)**:
 Catatan setoran manual dari seorang Anggota atas sebuah Tagihan—baik cicilan sebagian maupun pelunasan penuh—beserta metode pembayaran dan catatannya.
 _Avoid_: Installment (sebagai entitas terpisah), Transfer, Deposit

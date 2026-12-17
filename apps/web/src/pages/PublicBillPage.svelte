@@ -14,6 +14,7 @@
   import Icon from '../components/Icon.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
   import Toast from '../components/Toast.svelte';
+  import { drawerReveal } from '../lib/motion';
 
   interface Props {
     billToken: string;
@@ -27,6 +28,7 @@
   let copiedKey = $state<string | null>(null);
   let copyError = $state<string | null>(null);
   let toastText = $state<string | null>(null);
+  let showRevisionHistory = $state(false);
 
   let copiedTimer: ReturnType<typeof setTimeout> | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -77,6 +79,7 @@
         data = null;
         copyError = null;
         copiedKey = null;
+        showRevisionHistory = false;
         void loadBill(false);
       });
     }
@@ -252,7 +255,12 @@
               <time datetime={data.starts_at}>{dateRangeLabel}</time>
             </p>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            {#if (data.revision_count ?? 0) > 0}
+              <span class="badge badge-secondary badge-soft badge-sm font-semibold num">
+                Revisi #{data.revision_count}
+              </span>
+            {/if}
             {#if data.bill.status === 'paid'}
               <span class="badge badge-success badge-soft badge-sm gap-1 font-semibold">
                 <Icon name="check" size={12} />
@@ -329,9 +337,20 @@
         {#if data.bill.status === 'void'}
           <div role="status" class="rounded-xl bg-error/10 px-4 py-3 text-xs text-base-content flex items-start gap-2.5">
             <Icon name="alert" size={16} class="text-error mt-0.5 shrink-0" />
-            <span>
-              <strong>Tagihan ini dibatalkan oleh Host.</strong> Kamu tidak perlu melakukan transfer untuk tagihan ini.
-            </span>
+            <div class="min-w-0 flex flex-col gap-1">
+              <p>
+                {#if data.latest_revision?.new_status === 'void'}
+                  <strong>Tidak ikut patungan (dikeluarkan pada Revisi #{data.latest_revision.revision_no}).</strong> Kamu tidak perlu melakukan transfer untuk tagihan ini.
+                {:else}
+                  <strong>Tagihan ini dibatalkan oleh Host.</strong> Kamu tidak perlu melakukan transfer untuk tagihan ini.
+                {/if}
+              </p>
+              {#if data.bill.paid_amount > 0}
+                <p class="text-base-content/80 num">
+                  Pembayaranmu sebelumnya sebesar <strong>{formatRupiah(data.bill.paid_amount)}</strong> tetap tercatat aman sebagai saldo kredit yang perlu diganti oleh Host.
+                </p>
+              {/if}
+            </div>
           </div>
         {:else if data.bill.status === 'paid'}
           <div role="status" class="rounded-xl bg-success/12 px-4 py-3.5 text-xs text-base-content flex items-start gap-2.5">
@@ -361,6 +380,92 @@
               max="100"
               aria-label={`Progres pelunasan tagihan ${payPercent} persen`}
             ></progress>
+          </div>
+        {/if}
+
+        <!-- Saldo Kredit / Perlu Diganti (jika ada kelebihan bayar atau talangan) -->
+        {#if (data.member_credit_balance ?? 0) > 0}
+          <div role="status" class="rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-xs text-base-content flex items-start gap-2.5">
+            <Icon name="wallet" size={16} class="text-success mt-0.5 shrink-0" />
+            <div class="min-w-0">
+              <p class="font-semibold text-success num">
+                Kelebihan {formatRupiah(data.member_credit_balance ?? 0)} masuk Saldo Kredit / Perlu Diganti
+              </p>
+              <p class="mt-0.5 text-base-content/75">
+                Saldo ini akan diganti oleh Bendahara atau otomatis memotong tagihanmu pada sesi berikutnya.
+              </p>
+            </div>
+          </div>
+        {/if}
+
+        <!-- Banner Transparansi Revisi Tagihan (khusus pemilik tagihan ini, bebas PII) -->
+        {#if (data.revision_count ?? 0) > 0 && data.latest_revision}
+          {@const rev = data.latest_revision}
+          <div class="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3 text-xs text-base-content flex flex-col gap-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="font-semibold text-primary inline-flex items-center gap-1.5">
+                <Icon name="sliders" size={13} />
+                <span>Diperbarui · Revisi #{rev.revision_no}</span>
+              </span>
+              <time datetime={rev.created_at} class="text-base-content/70">
+                {formatDateTimeId(rev.created_at)}
+              </time>
+            </div>
+            <p class="text-base-content/85">Alasan: {rev.reason}</p>
+            {#if rev.prev_share !== rev.new_share}
+              <p class="text-base-content/80 num">
+                Bagian kamu: {formatRupiah(rev.prev_share)} → <strong class="text-base-content">{formatRupiah(rev.new_share)}</strong>
+                ({rev.share_delta > 0 ? '+' : ''}{formatRupiah(rev.share_delta)})
+              </p>
+            {/if}
+            {#if rev.prev_talangan !== rev.new_talangan}
+              <p class="text-base-content/80 num">
+                Talangan kamu: {formatRupiah(rev.prev_talangan)} → <strong class="text-base-content">{formatRupiah(rev.new_talangan)}</strong>
+              </p>
+            {/if}
+
+            {#if (data.revision_history?.length ?? 0) > 1}
+              <div class="pt-1">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs min-h-9 rounded-lg px-2 text-xs font-semibold text-primary gap-1"
+                  aria-expanded={showRevisionHistory}
+                  aria-controls="pb-revision-history"
+                  onclick={() => (showRevisionHistory = !showRevisionHistory)}
+                >
+                  <span>Lihat riwayat revisi ({data.revision_history?.length})</span>
+                  <Icon
+                    name="chevron-down"
+                    size={12}
+                    class={showRevisionHistory ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                  />
+                </button>
+                {#if showRevisionHistory && data.revision_history}
+                  <div
+                    id="pb-revision-history"
+                    class="mt-2 rounded-lg bg-base-100/80 divide-y divide-base-300/60"
+                    transition:drawerReveal
+                  >
+                    {#each data.revision_history as item (item.revision_no)}
+                      <div class="px-3 py-2 flex flex-col gap-0.5 text-xs">
+                        <div class="flex flex-wrap items-center justify-between gap-1">
+                          <span class="font-semibold text-base-content">Revisi #{item.revision_no}</span>
+                          <time datetime={item.created_at} class="text-base-content/65">
+                            {formatDateTimeId(item.created_at)}
+                          </time>
+                        </div>
+                        <p class="text-base-content/80">{item.reason}</p>
+                        {#if item.prev_share !== item.new_share}
+                          <p class="text-base-content/70 num">
+                            Bagian: {formatRupiah(item.prev_share)} → {formatRupiah(item.new_share)}
+                          </p>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </div>
         {/if}
       </div>

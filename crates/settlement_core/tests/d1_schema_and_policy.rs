@@ -11,6 +11,7 @@ use settlement_core::money::{encode_rupiah_for_d1, D1BoundRupiah};
 
 const INIT_SQL: &str = include_str!("../../../migrations/0001_init.sql");
 const METRICS_SQL: &str = include_str!("../../../migrations/0002_metrics.sql");
+const REVISIONS_SQL: &str = include_str!("../../../migrations/0003_session_revisions.sql");
 
 fn setup_db() -> Connection {
     let conn = Connection::open_in_memory().expect("open in-memory sqlite");
@@ -857,4 +858,136 @@ fn metrics_migration_tracks_zero_pii_public_views_and_rejects_invalid_kind() {
         )
         .unwrap();
     assert_eq!(count, 3);
+}
+
+#[test]
+fn session_revisions_migration_preserves_existing_ledger_and_enforces_triggers() {
+    let mut conn = setup_db();
+    conn.execute_batch(METRICS_SQL)
+        .expect("apply migrations/0002_metrics.sql cleanly");
+    seed_user_and_group(&conn, "u_rev", "rev@example.com", "g_rev");
+
+    // Seed existing issued session + sealed ledger_txns + ledger_entries BEFORE migration 0003
+    conn.execute(
+        "INSERT INTO group_members (id, group_id, display_name, role)
+         VALUES ('mem_budi', 'g_rev', 'Budi', 'member')",
+        [],
+    )
+    .unwrap();
+    {
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO ledger_txns (id, group_id, kind, ref_type, ref_id, created_by_user_id, sealed)
+             VALUES ('txn_old', 'g_rev', 'session_issue', 'session', 'ses_rev', 'u_rev', 0)",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO ledger_entries (id, txn_id, group_id, account, amount)
+             VALUES ('e1', 'txn_old', 'g_rev', 'member:mem_u_rev', 100000),
+                    ('e2', 'txn_old', 'g_rev', 'member:mem_budi', -100000)",
+            [],
+        )
+        .unwrap();
+        tx.execute("UPDATE ledger_txns SET sealed = 1 WHERE id = 'txn_old'", [])
+            .unwrap();
+        tx.execute(
+            "INSERT INTO sessions (id, group_id, title, starts_at, status, rsvp_token, issued_txn_id)
+             VALUES ('ses_rev', 'g_rev', 'Mini Soccer', '2026-12-17T13:00:00Z', 'billed', 'tok_rev', 'txn_old')",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+
+    // Apply migration 0003 on live-like data (inside transaction, matching Cloudflare D1 runner)
+    {
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(REVISIONS_SQL)
+            .expect("apply migrations/0003_session_revisions.sql cleanly");
+        tx.commit().unwrap();
+    }
+
+    // Verify existing rows preserved & FK integrity intact
+    let fk_violations: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(fk_violations, 0, "migrasi 0003 tidak boleh meninggalkan pelanggaran FK");
+
+    let old_cnt: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM ledger_txns WHERE id = 'txn_old' AND sealed = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(old_cnt, 1);
+
+    // Append-only trigger still rejects DELETE on ledger_txns
+    assert!(conn
+        .execute("DELETE FROM ledger_txns WHERE id = 'txn_old'", [])
+        .is_err());
+
+    // `session_revision` (`kind='session_issue', ref_type='session_revision'`) without reason must fail trigger
+    assert!(conn
+        .execute(
+            "INSERT INTO ledger_txns (id, group_id, kind, ref_type, ref_id, created_by_user_id, sealed)
+             VALUES ('txn_noreason', 'g_rev', 'session_issue', 'session_revision', 'ses_rev', 'u_rev', 0)",
+            [],
+        )
+        .is_err());
+
+    // Balanced `session_revision` with reason succeeds + seals cleanly + records history tables
+    {
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO ledger_txns (id, group_id, kind, ref_type, ref_id, reason, created_by_user_id, sealed)
+             VALUES ('txn_rev1', 'g_rev', 'session_issue', 'session_revision', 'ses_rev', 'Tambah konsumsi', 'u_rev', 0)",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO ledger_entries (id, txn_id, group_id, account, amount)
+             VALUES ('e3', 'txn_rev1', 'g_rev', 'member:mem_u_rev', 20000),
+                    ('e4', 'txn_rev1', 'g_rev', 'member:mem_budi', -20000)",
+            [],
+        )
+        .unwrap();
+        tx.execute("UPDATE ledger_txns SET sealed = 1 WHERE id = 'txn_rev1'", [])
+            .unwrap();
+        tx.execute(
+            "INSERT INTO session_revisions (id, session_id, revision_no, reason, ledger_txn_id, prev_total_cost, new_total_cost, kas_delta_change, idempotency_key, created_by_user_id)
+             VALUES ('rev_1', 'ses_rev', 1, 'Tambah konsumsi', 'txn_rev1', 200000, 240000, 0, 'idem_rev_1', 'u_rev')",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO session_revision_member_deltas (id, revision_id, member_id, prev_is_billed, new_is_billed, prev_share, new_share, prev_talangan, new_talangan, prev_status, new_status)
+             VALUES ('d_1', 'rev_1', 'mem_budi', 1, 1, 100000, 120000, 0, 0, 'unpaid', 'unpaid')",
+            [],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+
+    // Unbalanced `session_revision` seal must still be rejected by trigger
+    {
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO ledger_txns (id, group_id, kind, ref_type, ref_id, reason, created_by_user_id, sealed)
+             VALUES ('txn_bad', 'g_rev', 'session_issue', 'session_revision', 'ses_rev', 'Tidak seimbang', 'u_rev', 0)",
+            [],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO ledger_entries (id, txn_id, group_id, account, amount)
+             VALUES ('e5', 'txn_bad', 'g_rev', 'member:mem_u_rev', 10000),
+                    ('e6', 'txn_bad', 'g_rev', 'member:mem_budi', -5000)",
+            [],
+        )
+        .unwrap();
+        assert!(tx
+            .execute("UPDATE ledger_txns SET sealed = 1 WHERE id = 'txn_bad'", [])
+            .is_err());
+    }
 }

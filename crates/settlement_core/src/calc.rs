@@ -560,6 +560,272 @@ pub fn compute_fifo_allocations(
     out
 }
 
+/// Efek kumulatif ledger yang pernah dibukukan oleh Sesi ini (`session_issue` + semua `session_revision` sebelumnya).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PriorSessionLedgerEffect {
+    /// Total kumulatif entri ledger `member:<id>` (`talangan - share`) milik Sesi ini.
+    pub member_net_effects: BTreeMap<String, i64>,
+    /// Total kumulatif entri ledger `kas` milik Sesi ini.
+    pub kas_delta: i64,
+}
+
+/// Snapshot tagihan eksisting milik seorang anggota pada Sesi ini sebelum revisi diterapkan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExistingBillSnapshot {
+    pub member_id: String,
+    pub is_billed: bool,
+    pub share: i64,
+    pub talangan_in_session: i64,
+    pub amount_due: i64,
+    pub paid_amount: i64,
+    pub fifo_credit_applied: i64,
+    pub status: String,
+}
+
+/// Ringkasan dampak revisi per anggota (sebelum vs sesudah).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevisedBillState {
+    pub member_id: String,
+    pub prev_is_billed: bool,
+    pub new_is_billed: bool,
+    pub prev_share: i64,
+    pub new_share: i64,
+    pub prev_talangan: i64,
+    pub new_talangan: i64,
+    pub new_credit_applied: i64,
+    pub new_amount_due: i64,
+    pub paid_amount: i64,
+    pub fifo_credit_applied: i64,
+    pub prev_remaining_due: i64,
+    pub new_remaining_due: i64,
+    pub prev_status: Option<String>,
+    pub new_status: Option<String>,
+    /// Selisih bersih ledger pada `member:<id>`: `new_net - old_net`.
+    pub ledger_delta: i64,
+    /// Proyeksi saldo buku kas anggota setelah revisi diterapkan.
+    pub projected_balance: i64,
+    /// Kelebihan talangan sesi ini di atas `new_share` untuk rekonsiliasi FIFO.
+    pub session_excess_talangan: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRevisionPlan {
+    pub preview: SessionPreviewResult,
+    pub delta_kas: i64,
+    pub ledger_txn: Option<BalancedLedgerTxn>,
+    pub member_states: Vec<RevisedBillState>,
+    pub next_session_status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevisionError {
+    Calc(CalcError),
+    Ledger(LedgerError),
+    KasWouldBeNegative { current_kas: i64, delta_kas: i64 },
+}
+
+impl std::fmt::Display for RevisionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RevisionError::Calc(e) => write!(f, "{e}"),
+            RevisionError::Ledger(e) => write!(f, "{e}"),
+            RevisionError::KasWouldBeNegative {
+                current_kas,
+                delta_kas,
+            } => write!(
+                f,
+                "Revisi ini menurunkan kontribusi Kas Grup sebesar Rp{} sementara saldo Kas Grup saat ini hanya Rp{}. Koreksi pengeluaran kas terkait terlebih dahulu.",
+                delta_kas.abs(),
+                current_kas
+            ),
+        }
+    }
+}
+
+impl std::error::Error for RevisionError {}
+
+/// Menghitung rencana **Session Revision (Revisi Tagihan)** secara deterministik:
+/// - `input.participants[i].prior_balance` WAJIB sudah berupa `base_prior_credit` (saldo ledger di luar efek sesi ini dan pembayaran aktif sesi ini) agar `paid_amount` tidak terhitung ganda ke `credit_applied`.
+/// - Menghasilkan transaksi `session_revision` berbasis delta neto (`SUM = 0`), atau `None` bila seluruh delta Rp 0.
+/// - Menolak revisi yang menyebabkan `current_kas_balance + delta_kas < 0`.
+pub fn plan_session_revision(
+    input: &SessionCalcInput,
+    prior_effect: &PriorSessionLedgerEffect,
+    existing_bills: &BTreeMap<String, ExistingBillSnapshot>,
+    current_ledger_balances: &BTreeMap<String, i64>,
+    current_kas_balance: i64,
+    reason: &str,
+) -> Result<SessionRevisionPlan, RevisionError> {
+    let preview = preview_session(input).map_err(RevisionError::Calc)?;
+    let delta_kas = preview
+        .kas_delta
+        .checked_sub(prior_effect.kas_delta)
+        .ok_or(RevisionError::Calc(CalcError::ArithmeticOverflow))?;
+
+    let projected_kas = (current_kas_balance as i128) + (delta_kas as i128);
+    if projected_kas < 0 {
+        return Err(RevisionError::KasWouldBeNegative {
+            current_kas: current_kas_balance,
+            delta_kas,
+        });
+    }
+
+    let preview_by_member: BTreeMap<&str, &ParticipantShareResult> = preview
+        .participants
+        .iter()
+        .map(|p| (p.member_id.as_str(), p))
+        .collect();
+
+    let mut member_order: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for p in &preview.participants {
+        if seen.insert(p.member_id.clone()) {
+            member_order.push(p.member_id.clone());
+        }
+    }
+    for mid in existing_bills.keys() {
+        if seen.insert(mid.clone()) {
+            member_order.push(mid.clone());
+        }
+    }
+    for mid in prior_effect.member_net_effects.keys() {
+        if seen.insert(mid.clone()) {
+            member_order.push(mid.clone());
+        }
+    }
+
+    let mut entries: Vec<LedgerEntryDraft> = Vec::new();
+    let mut member_states: Vec<RevisedBillState> = Vec::with_capacity(member_order.len());
+    let mut all_billed_paid = true;
+
+    for mid in member_order {
+        let new_p = preview_by_member.get(mid.as_str()).copied();
+        let prev_bill = existing_bills.get(&mid);
+        let old_net = prior_effect
+            .member_net_effects
+            .get(&mid)
+            .copied()
+            .unwrap_or(0);
+
+        let new_is_billed = new_p.map(|p| p.is_billed).unwrap_or(false);
+        let new_share = new_p.map(|p| p.share).unwrap_or(0);
+        let new_talangan = new_p.map(|p| p.talangan_in_session).unwrap_or(0);
+        let new_credit_applied = new_p.map(|p| p.credit_applied).unwrap_or(0);
+        let new_amount_due = new_p.map(|p| p.amount_due).unwrap_or(0);
+        let session_excess_talangan = new_p.map(|p| p.session_excess_talangan).unwrap_or(0);
+
+        let new_net = new_talangan
+            .checked_sub(new_share)
+            .ok_or(RevisionError::Calc(CalcError::ArithmeticOverflow))?;
+        let ledger_delta = new_net
+            .checked_sub(old_net)
+            .ok_or(RevisionError::Calc(CalcError::ArithmeticOverflow))?;
+
+        if ledger_delta != 0 {
+            entries.push(LedgerEntryDraft {
+                account: LedgerAccount::Member(mid.clone()),
+                amount: ledger_delta,
+            });
+        }
+
+        let prev_is_billed = prev_bill.map(|b| b.is_billed).unwrap_or(false);
+        let prev_share = prev_bill.map(|b| b.share).unwrap_or(0);
+        let prev_talangan = prev_bill
+            .map(|b| b.talangan_in_session)
+            .unwrap_or_else(|| (old_net + prev_share).max(0));
+        let paid_amount = prev_bill.map(|b| b.paid_amount).unwrap_or(0);
+        let fifo_credit_applied = prev_bill.map(|b| b.fifo_credit_applied).unwrap_or(0);
+        let prev_status = prev_bill.map(|b| b.status.clone());
+        let prev_remaining_due = match prev_bill {
+            Some(b) if b.status != "void" => {
+                (b.amount_due - b.paid_amount - b.fifo_credit_applied).max(0)
+            }
+            _ => 0,
+        };
+
+        let (new_remaining_due, new_status) = if !new_is_billed {
+            if prev_bill.is_some() {
+                (0, Some("void".to_string()))
+            } else {
+                (0, None)
+            }
+        } else {
+            let covered = paid_amount.saturating_add(fifo_credit_applied);
+            let rem = (new_amount_due - covered).max(0);
+            let st = if rem == 0 {
+                "paid"
+            } else if covered > 0 {
+                "partial"
+            } else {
+                "unpaid"
+            };
+            if st != "paid" {
+                all_billed_paid = false;
+            }
+            (rem, Some(st.to_string()))
+        };
+
+        let current_bal = current_ledger_balances.get(&mid).copied().unwrap_or(0);
+        let projected_balance = current_bal
+            .checked_add(ledger_delta)
+            .ok_or(RevisionError::Calc(CalcError::ArithmeticOverflow))?;
+
+        member_states.push(RevisedBillState {
+            member_id: mid,
+            prev_is_billed,
+            new_is_billed,
+            prev_share,
+            new_share,
+            prev_talangan,
+            new_talangan,
+            new_credit_applied,
+            new_amount_due,
+            paid_amount,
+            fifo_credit_applied,
+            prev_remaining_due,
+            new_remaining_due,
+            prev_status,
+            new_status,
+            ledger_delta,
+            projected_balance,
+            session_excess_talangan,
+        });
+    }
+
+    if delta_kas != 0 {
+        entries.push(LedgerEntryDraft {
+            account: LedgerAccount::Kas,
+            amount: delta_kas,
+        });
+    }
+
+    let ledger_txn = if entries.is_empty() {
+        None
+    } else {
+        Some(
+            BalancedLedgerTxn::new(
+                LedgerTxnKind::SessionRevision,
+                entries,
+                None,
+                Some(reason.to_string()),
+            )
+            .map_err(RevisionError::Ledger)?,
+        )
+    };
+
+    Ok(SessionRevisionPlan {
+        preview,
+        delta_kas,
+        ledger_txn,
+        member_states,
+        next_session_status: if all_billed_paid {
+            "settled".to_string()
+        } else {
+            "billed".to_string()
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1127,6 +1393,609 @@ mod tests {
                     amount: 5_000,
                 },
             ]
+        );
+    }
+
+    fn find_rev<'a>(plan: &'a SessionRevisionPlan, id: &str) -> &'a RevisedBillState {
+        plan.member_states
+            .iter()
+            .find(|m| m.member_id == id)
+            .expect("member state present")
+    }
+
+    /// REV-GC-1: Outing multi-hari biaya naik setelah peserta lunas (`paid -> partial`, Sesi `settled -> billed`)
+    #[test]
+    fn rev_gc1_outing_cost_increase_reopens_paid_bill_to_partial() {
+        // Awal: Vila Rp 2.000.000 (10 org @200k), Budi nalangi 2.000.000, 9 peserta lain sudah bayar 200k (semua lunas)
+        let members: Vec<String> = (1..=10).map(|i| format!("M{i}")).collect();
+        let mut prior_net = BTreeMap::new();
+        let mut existing = BTreeMap::new();
+        let mut cur_bal = BTreeMap::new();
+        for (idx, mid) in members.iter().enumerate() {
+            let is_budi = idx == 0;
+            let tal = if is_budi { 2_000_000 } else { 0 };
+            let paid = if is_budi { 0 } else { 200_000 };
+            prior_net.insert(mid.clone(), tal - 200_000);
+            existing.insert(
+                mid.clone(),
+                ExistingBillSnapshot {
+                    member_id: mid.clone(),
+                    is_billed: true,
+                    share: 200_000,
+                    talangan_in_session: tal,
+                    amount_due: if is_budi { 0 } else { 200_000 },
+                    paid_amount: paid,
+                    fifo_credit_applied: 0,
+                    status: "paid".into(),
+                },
+            );
+            cur_bal.insert(mid.clone(), if is_budi { 1_800_000 } else { 0 });
+        }
+
+        // Revisi: Vila diskon jadi 1.800.000 (Budi/M1) + Konsumsi 600.000 (Citra/M3) = 2.400.000 (@240k)
+        let input = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: members.iter().map(|m| regular(m)).collect(),
+            cost_items: vec![
+                CostItemInput {
+                    id: "c1".into(),
+                    category: "Vila".into(),
+                    label: "Sewa Vila".into(),
+                    quantity: 1,
+                    unit_price: 1_800_000,
+                    paid_by_member_id: "M1".into(),
+                    scope: CostScope::All,
+                    subset_member_ids: vec![],
+                },
+                CostItemInput {
+                    id: "c2".into(),
+                    category: "Konsumsi".into(),
+                    label: "Konsumsi akhir".into(),
+                    quantity: 1,
+                    unit_price: 600_000,
+                    paid_by_member_id: "M3".into(),
+                    scope: CostScope::All,
+                    subset_member_ids: vec![],
+                },
+            ],
+        };
+
+        let plan = plan_session_revision(
+            &input,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net,
+                kas_delta: 0,
+            },
+            &existing,
+            &cur_bal,
+            0,
+            "Diskon vila & tambah konsumsi akhir",
+        )
+        .unwrap();
+
+        assert_eq!(plan.next_session_status, "billed");
+        assert!(plan.ledger_txn.is_some());
+        // M2 (Andi): sudah bayar 200k, porsi baru 240k -> partial sisa 40k, saldo -40k
+        let andi = find_rev(&plan, "M2");
+        assert_eq!(andi.new_share, 240_000);
+        assert_eq!(andi.new_remaining_due, 40_000);
+        assert_eq!(andi.new_status.as_deref(), Some("partial"));
+        assert_eq!(andi.projected_balance, -40_000);
+        // M3 (Citra): sudah bayar 200k + nalangi 600k - porsi 240k = saldo +560k, bill tetap paid
+        let citra = find_rev(&plan, "M3");
+        assert_eq!(citra.new_status.as_deref(), Some("paid"));
+        assert_eq!(citra.new_remaining_due, 0);
+        assert_eq!(citra.projected_balance, 560_000);
+        // M1 (Budi): nalangi 1.800k - porsi 240k = saldo +1.560k
+        let budi = find_rev(&plan, "M1");
+        assert_eq!(budi.projected_balance, 1_560_000);
+    }
+
+    /// REV-GC-2: Peserta sudah bayar lunas Rp 100k lalu menalangi konsumsi Rp 200k di akhir
+    #[test]
+    fn rev_gc2_already_paid_member_fronts_late_cost() {
+        let mut prior_net = BTreeMap::new();
+        prior_net.insert("budi".into(), 300_000);
+        prior_net.insert("andi".into(), -100_000);
+        prior_net.insert("citra".into(), -100_000);
+        prior_net.insert("dedi".into(), -100_000);
+
+        let mut existing = BTreeMap::new();
+        existing.insert(
+            "budi".into(),
+            ExistingBillSnapshot {
+                member_id: "budi".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 400_000,
+                amount_due: 0,
+                paid_amount: 0,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        existing.insert(
+            "citra".into(),
+            ExistingBillSnapshot {
+                member_id: "citra".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 0,
+                amount_due: 100_000,
+                paid_amount: 100_000,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        for mid in ["andi", "dedi"] {
+            existing.insert(
+                mid.into(),
+                ExistingBillSnapshot {
+                    member_id: mid.into(),
+                    is_billed: true,
+                    share: 100_000,
+                    talangan_in_session: 0,
+                    amount_due: 100_000,
+                    paid_amount: 0,
+                    fifo_credit_applied: 0,
+                    status: "unpaid".into(),
+                },
+            );
+        }
+
+        let mut cur_bal = BTreeMap::new();
+        cur_bal.insert("budi".into(), 300_000);
+        cur_bal.insert("citra".into(), 0); // -100k + 100k bayar
+        cur_bal.insert("andi".into(), -100_000);
+        cur_bal.insert("dedi".into(), -100_000);
+
+        let input = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: vec![
+                regular("budi"),
+                regular("andi"),
+                regular("citra"),
+                regular("dedi"),
+            ],
+            cost_items: vec![
+                CostItemInput {
+                    id: "c1".into(),
+                    category: "Lapangan".into(),
+                    label: "Sewa".into(),
+                    quantity: 1,
+                    unit_price: 400_000,
+                    paid_by_member_id: "budi".into(),
+                    scope: CostScope::All,
+                    subset_member_ids: vec![],
+                },
+                CostItemInput {
+                    id: "c2".into(),
+                    category: "Konsumsi".into(),
+                    label: "Konsumsi".into(),
+                    quantity: 1,
+                    unit_price: 200_000,
+                    paid_by_member_id: "citra".into(),
+                    scope: CostScope::All,
+                    subset_member_ids: vec![],
+                },
+            ],
+        };
+
+        let plan = plan_session_revision(
+            &input,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net,
+                kas_delta: 0,
+            },
+            &existing,
+            &cur_bal,
+            0,
+            "Tambah konsumsi ditalangi Citra",
+        )
+        .unwrap();
+
+        let citra = find_rev(&plan, "citra");
+        assert_eq!(citra.new_share, 150_000);
+        assert_eq!(citra.new_talangan, 200_000);
+        assert_eq!(citra.new_status.as_deref(), Some("paid"));
+        assert_eq!(citra.new_remaining_due, 0);
+        assert_eq!(citra.ledger_delta, 150_000);
+        assert_eq!(citra.projected_balance, 150_000);
+    }
+
+    /// REV-GC-3: Salah pilih Penalang (Budi -> Citra)
+    #[test]
+    fn rev_gc3_wrong_payer_correction_transfers_credit_cleanly() {
+        let mut prior_net = BTreeMap::new();
+        prior_net.insert("budi".into(), 300_000);
+        prior_net.insert("andi".into(), -100_000);
+        prior_net.insert("citra".into(), -100_000);
+        prior_net.insert("dedi".into(), -100_000);
+
+        let mut existing = BTreeMap::new();
+        existing.insert(
+            "budi".into(),
+            ExistingBillSnapshot {
+                member_id: "budi".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 400_000,
+                amount_due: 0,
+                paid_amount: 0,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        for mid in ["andi", "citra", "dedi"] {
+            existing.insert(
+                mid.into(),
+                ExistingBillSnapshot {
+                    member_id: mid.into(),
+                    is_billed: true,
+                    share: 100_000,
+                    talangan_in_session: 0,
+                    amount_due: 100_000,
+                    paid_amount: 0,
+                    fifo_credit_applied: 0,
+                    status: "unpaid".into(),
+                },
+            );
+        }
+
+        let input = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: vec![
+                regular("budi"),
+                regular("andi"),
+                regular("citra"),
+                regular("dedi"),
+            ],
+            cost_items: vec![CostItemInput {
+                id: "c1".into(),
+                category: "Lapangan".into(),
+                label: "Sewa".into(),
+                quantity: 1,
+                unit_price: 400_000,
+                paid_by_member_id: "citra".into(),
+                scope: CostScope::All,
+                subset_member_ids: vec![],
+            }],
+        };
+
+        let plan = plan_session_revision(
+            &input,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net.clone(),
+                kas_delta: 0,
+            },
+            &existing,
+            &prior_net,
+            0,
+            "Koreksi penalang: bukan Budi melainkan Citra",
+        )
+        .unwrap();
+
+        let budi = find_rev(&plan, "budi");
+        assert_eq!(budi.new_status.as_deref(), Some("unpaid"));
+        assert_eq!(budi.new_remaining_due, 100_000);
+        assert_eq!(budi.ledger_delta, -400_000);
+        assert_eq!(budi.projected_balance, -100_000);
+
+        let citra = find_rev(&plan, "citra");
+        assert_eq!(citra.new_status.as_deref(), Some("paid"));
+        assert_eq!(citra.new_remaining_due, 0);
+        assert_eq!(citra.ledger_delta, 400_000);
+        assert_eq!(citra.projected_balance, 300_000);
+    }
+
+    /// REV-GC-4: Biaya turun di bawah nominal yang sudah dibayar -> kelebihan jadi kredit +Rp 20k
+    #[test]
+    fn rev_gc4_cost_decrease_creates_credit_balance_for_overpaid_member() {
+        let mut prior_net = BTreeMap::new();
+        prior_net.insert("budi".into(), 300_000);
+        prior_net.insert("andi".into(), -100_000);
+        prior_net.insert("citra".into(), -100_000);
+        prior_net.insert("dedi".into(), -100_000);
+
+        let mut existing = BTreeMap::new();
+        existing.insert(
+            "budi".into(),
+            ExistingBillSnapshot {
+                member_id: "budi".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 400_000,
+                amount_due: 0,
+                paid_amount: 0,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        existing.insert(
+            "andi".into(),
+            ExistingBillSnapshot {
+                member_id: "andi".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 0,
+                amount_due: 100_000,
+                paid_amount: 100_000,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        for mid in ["citra", "dedi"] {
+            existing.insert(
+                mid.into(),
+                ExistingBillSnapshot {
+                    member_id: mid.into(),
+                    is_billed: true,
+                    share: 100_000,
+                    talangan_in_session: 0,
+                    amount_due: 100_000,
+                    paid_amount: 0,
+                    fifo_credit_applied: 0,
+                    status: "unpaid".into(),
+                },
+            );
+        }
+
+        let mut cur_bal = BTreeMap::new();
+        cur_bal.insert("budi".into(), 300_000);
+        cur_bal.insert("andi".into(), 0);
+        cur_bal.insert("citra".into(), -100_000);
+        cur_bal.insert("dedi".into(), -100_000);
+
+        // Biaya turun dari 400k jadi 320k (@80k)
+        let input = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: vec![
+                regular("budi"),
+                regular("andi"),
+                regular("citra"),
+                regular("dedi"),
+            ],
+            cost_items: vec![CostItemInput {
+                id: "c1".into(),
+                category: "Lapangan".into(),
+                label: "Sewa".into(),
+                quantity: 1,
+                unit_price: 320_000,
+                paid_by_member_id: "budi".into(),
+                scope: CostScope::All,
+                subset_member_ids: vec![],
+            }],
+        };
+
+        let plan = plan_session_revision(
+            &input,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net,
+                kas_delta: 0,
+            },
+            &existing,
+            &cur_bal,
+            0,
+            "Diskon sewa lapangan 80rb",
+        )
+        .unwrap();
+
+        let andi = find_rev(&plan, "andi");
+        assert_eq!(andi.new_share, 80_000);
+        assert_eq!(andi.new_status.as_deref(), Some("paid"));
+        assert_eq!(andi.new_remaining_due, 0);
+        assert_eq!(andi.ledger_delta, 20_000);
+        assert_eq!(andi.projected_balance, 20_000);
+    }
+
+    /// REV-GC-5: Peserta keluar setelah bayar (`void` + kredit) sekaligus peserta baru masuk (`unpaid`)
+    #[test]
+    fn rev_gc5_remove_paid_member_and_add_new_member() {
+        let mut prior_net = BTreeMap::new();
+        prior_net.insert("budi".into(), 200_000);
+        prior_net.insert("andi".into(), -100_000);
+        prior_net.insert("citra".into(), -100_000);
+
+        let mut existing = BTreeMap::new();
+        existing.insert(
+            "budi".into(),
+            ExistingBillSnapshot {
+                member_id: "budi".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 300_000,
+                amount_due: 0,
+                paid_amount: 0,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        existing.insert(
+            "andi".into(),
+            ExistingBillSnapshot {
+                member_id: "andi".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 0,
+                amount_due: 100_000,
+                paid_amount: 100_000,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        existing.insert(
+            "citra".into(),
+            ExistingBillSnapshot {
+                member_id: "citra".into(),
+                is_billed: true,
+                share: 100_000,
+                talangan_in_session: 0,
+                amount_due: 100_000,
+                paid_amount: 0,
+                fifo_credit_applied: 0,
+                status: "unpaid".into(),
+            },
+        );
+
+        let mut cur_bal = BTreeMap::new();
+        cur_bal.insert("budi".into(), 200_000);
+        cur_bal.insert("andi".into(), 0);
+        cur_bal.insert("citra".into(), -100_000);
+
+        // Andi keluar (is_billed = false), Eka masuk baru (is_billed = true)
+        let input = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: vec![
+                regular("budi"),
+                ParticipantInput {
+                    member_id: "andi".into(),
+                    is_billed: false,
+                    weight_centi: 100,
+                    custom_amount: None,
+                    prior_balance: 0,
+                },
+                regular("citra"),
+                regular("eka"),
+            ],
+            cost_items: vec![CostItemInput {
+                id: "c1".into(),
+                category: "Lapangan".into(),
+                label: "Sewa".into(),
+                quantity: 1,
+                unit_price: 300_000,
+                paid_by_member_id: "budi".into(),
+                scope: CostScope::All,
+                subset_member_ids: vec![],
+            }],
+        };
+
+        let plan = plan_session_revision(
+            &input,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net,
+                kas_delta: 0,
+            },
+            &existing,
+            &cur_bal,
+            0,
+            "Andi batal ikut diganti Eka",
+        )
+        .unwrap();
+
+        let andi = find_rev(&plan, "andi");
+        assert_eq!(andi.new_status.as_deref(), Some("void"));
+        assert_eq!(andi.new_share, 0);
+        assert_eq!(andi.ledger_delta, 100_000);
+        assert_eq!(andi.projected_balance, 100_000);
+
+        let eka = find_rev(&plan, "eka");
+        assert_eq!(eka.prev_status, None);
+        assert_eq!(eka.new_status.as_deref(), Some("unpaid"));
+        assert_eq!(eka.new_remaining_due, 100_000);
+        assert_eq!(eka.ledger_delta, -100_000);
+    }
+
+    /// REV-GC-6: Revisi non-nominal (delta Rp 0 -> tanpa baris ledger) & blokir bila `Kas Grup < 0`
+    #[test]
+    fn rev_gc6_non_monetary_revision_skips_ledger_and_blocks_negative_kas() {
+        // 3 peserta, biaya 100k, rounding 1000 -> @34k (total 102k, kas_delta = +2k)
+        let mut prior_net = BTreeMap::new();
+        prior_net.insert("a".into(), 66_000);
+        prior_net.insert("b".into(), -34_000);
+        prior_net.insert("c".into(), -34_000);
+
+        let mut existing = BTreeMap::new();
+        existing.insert(
+            "a".into(),
+            ExistingBillSnapshot {
+                member_id: "a".into(),
+                is_billed: true,
+                share: 34_000,
+                talangan_in_session: 100_000,
+                amount_due: 0,
+                paid_amount: 0,
+                fifo_credit_applied: 0,
+                status: "paid".into(),
+            },
+        );
+        for mid in ["b", "c"] {
+            existing.insert(
+                mid.into(),
+                ExistingBillSnapshot {
+                    member_id: mid.into(),
+                    is_billed: true,
+                    share: 34_000,
+                    talangan_in_session: 0,
+                    amount_due: 34_000,
+                    paid_amount: 0,
+                    fifo_credit_applied: 0,
+                    status: "unpaid".into(),
+                },
+            );
+        }
+
+        // 6a: Hanya ubah label -> semua delta 0 -> ledger_txn = None
+        let same_money = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: vec![regular("a"), regular("b"), regular("c")],
+            cost_items: vec![CostItemInput {
+                id: "c1".into(),
+                category: "Lapangan".into(),
+                label: "Sewa Lapangan (revisi nama)".into(),
+                quantity: 1,
+                unit_price: 100_000,
+                paid_by_member_id: "a".into(),
+                scope: CostScope::All,
+                subset_member_ids: vec![],
+            }],
+        };
+        let noop_plan = plan_session_revision(
+            &same_money,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net.clone(),
+                kas_delta: 2_000,
+            },
+            &existing,
+            &prior_net,
+            0,
+            "Perbaiki typo nama pos biaya",
+        )
+        .unwrap();
+        assert!(noop_plan.ledger_txn.is_none());
+        assert_eq!(noop_plan.delta_kas, 0);
+
+        // 6b: Biaya jadi 99.000 (@33k, kas_delta = 0 -> delta_kas = -2.000) sementara current_kas_balance = 0 -> DITOLAK
+        let lower_kas = SessionCalcInput {
+            rounding_unit: 1000,
+            participants: vec![regular("a"), regular("b"), regular("c")],
+            cost_items: vec![CostItemInput {
+                id: "c1".into(),
+                category: "Lapangan".into(),
+                label: "Sewa".into(),
+                quantity: 1,
+                unit_price: 99_000,
+                paid_by_member_id: "a".into(),
+                scope: CostScope::All,
+                subset_member_ids: vec![],
+            }],
+        };
+        let blocked = plan_session_revision(
+            &lower_kas,
+            &PriorSessionLedgerEffect {
+                member_net_effects: prior_net.clone(),
+                kas_delta: 2_000,
+            },
+            &existing,
+            &prior_net,
+            0,
+            "Koreksi harga 99rb",
+        );
+        assert_eq!(
+            blocked,
+            Err(RevisionError::KasWouldBeNegative {
+                current_kas: 0,
+                delta_kas: -2_000,
+            })
         );
     }
 }

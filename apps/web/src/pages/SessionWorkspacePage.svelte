@@ -17,6 +17,8 @@
     type CostItemDetail,
     type CreditMemberSummary,
     type PaymentMethod,
+    type RevisionMemberDiff,
+    type RevisionPreviewPayload,
     type SessionParticipantDetail,
     type SessionPaymentItem,
     type SessionWorkspacePayload,
@@ -24,6 +26,7 @@
   import {
     buildBulkSessionBillsMessage,
     buildPersonalBillMessage,
+    buildRevisionUpdateGroupMessage,
     buildRsvpMessage,
     buildWaUrl,
   } from '../lib/whatsapp';
@@ -51,10 +54,13 @@
   const ALL_TABS: WorkspaceTab[] = ['summary', 'costs', 'participants', 'payments'];
   const LAST_METHOD_KEY = 'petepete_last_pay_method';
 
-  function readInitialTab(): WorkspaceTab {
-    if (typeof window === 'undefined') return 'summary';
+  function readInitialTab(): { tab: WorkspaceTab; explicit: boolean } {
+    if (typeof window === 'undefined') return { tab: 'summary', explicit: false };
     const q = new URLSearchParams(window.location.search).get('tab');
-    return ALL_TABS.includes(q as WorkspaceTab) ? (q as WorkspaceTab) : 'summary';
+    if (q && ALL_TABS.includes(q as WorkspaceTab)) {
+      return { tab: q as WorkspaceTab, explicit: true };
+    }
+    return { tab: 'summary', explicit: false };
   }
 
   function readLastPayMethod(): PaymentMethod {
@@ -75,7 +81,10 @@
     }
   }
 
-  let tab = $state<WorkspaceTab>(readInitialTab());
+  const initialTabInfo = readInitialTab();
+  let tab = $state<WorkspaceTab>(initialTabInfo.tab);
+  let hasExplicitTabParam = $state(initialTabInfo.explicit);
+  let initialTabResolved = $state(false);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let data = $state<SessionWorkspacePayload | null>(null);
@@ -95,6 +104,28 @@
   let showAdvancedCost = $state(false);
   let showCancelDanger = $state(false);
   let showVoidBills = $state(false);
+  let showRevisionHistory = $state(false);
+  let showTalanganGuide = $state(false);
+
+  // Mode Revisi Tagihan (IMP-REV-06)
+  let revisionMode = $state(false);
+  let revCosts = $state<CostItemDetail[]>([]);
+  let revParticipants = $state<SessionParticipantDetail[]>([]);
+  let revDirty = $state(false);
+  let revPreviewLoading = $state(false);
+  let revPreview = $state<RevisionPreviewPayload | null>(null);
+  let revPreviewErr = $state<string | null>(null);
+  let showRevPreviewModal = $state(false);
+  let revReason = $state('');
+  let revApplying = $state(false);
+  let revApplyErr = $state<string | null>(null);
+  let revStaleConflict = $state(false);
+  let recentRevisionBanner = $state<{ revisionNo: number; reason: string } | null>(null);
+  let showUnchangedRevDiffs = $state(false);
+
+  // Modal Konfirmasi Terbitkan Tagihan dengan Ringkasan Penalang & Peringatan (IMP-REV-05)
+  let showIssueConfirmModal = $state(false);
+  let issueModalErr = $state<string | null>(null);
 
   // Filter & pencarian Tagihan Patungan
   let billFilter = $state<'all' | 'unpaid' | 'paid'>('all');
@@ -180,13 +211,6 @@
   let paySaving = $state(false);
   let payModalErr = $state<string | null>(null);
 
-  // Modal Buat Sesi Biaya Tambahan / Talangan di Jalan
-  let showFollowupModal = $state(false);
-  let followupTitle = $state('');
-  let creatingFollowup = $state(false);
-  let followupModalErr = $state<string | null>(null);
-  let showTalanganGuide = $state(false);
-
   // Modal Catat Penggantian Penalang (PP-PAY-03)
   let reimbMember = $state<CreditMemberSummary | null>(null);
   let reimbAmount = $state('');
@@ -244,13 +268,48 @@
   let budgetErr = $state<string | null>(null);
 
   const visibleTabs = $derived<WorkspaceTab[]>(
-    data && data.session.status !== 'draft'
-      ? ['summary', 'costs', 'participants', 'payments']
-      : ['summary', 'costs', 'participants'],
+    data && data.session.status === 'draft'
+      ? ['costs', 'participants', 'summary']
+      : ['summary', 'costs', 'participants', 'payments'],
   );
 
+  const canRevise = $derived(
+    Boolean(data && data.session.status !== 'draft' && data.session.group_status !== 'archived'),
+  );
+  const isEditable = $derived(Boolean(data && (data.session.status === 'draft' || revisionMode)));
+  const displayedCosts = $derived(revisionMode ? revCosts : (data?.cost_items ?? []));
+  const displayedParticipants = $derived(
+    revisionMode ? revParticipants : (data?.participants ?? []),
+  );
+  const displayedTotalCost = $derived(
+    revisionMode
+      ? revCosts.reduce((sum, item) => sum + item.total_amount, 0)
+      : (data?.total_cost ?? 0),
+  );
+  const displayedCategoryTotals = $derived.by(() => {
+    if (!revisionMode) return data?.category_totals ?? {};
+    const map: Record<string, number> = {};
+    for (const item of revCosts) {
+      map[item.category] = (map[item.category] ?? 0) + item.total_amount;
+    }
+    return map;
+  });
+
+  function tabLabel(t: WorkspaceTab): string {
+    if (t === 'summary') {
+      return data?.session.status === 'draft' ? 'Pratinjau & Terbitkan' : 'Ringkasan';
+    }
+    if (t === 'costs') return `Biaya (${displayedCosts.length})`;
+    if (t === 'participants') {
+      return `Peserta (${displayedParticipants.filter((p) => p.is_billed).length})`;
+    }
+    return `Pemasukan (${activePaymentsCount})`;
+  }
+
   function switchTab(next: WorkspaceTab) {
-    if (!visibleTabs.includes(next)) next = 'summary';
+    if (!visibleTabs.includes(next)) {
+      next = data?.session.status === 'draft' ? 'costs' : 'summary';
+    }
     if (tab !== next) {
       actionMsg = null;
       actionErr = null;
@@ -367,8 +426,14 @@
       ) {
         costCat = res.data.suggested_categories[0];
       }
+      if (!initialTabResolved) {
+        initialTabResolved = true;
+        if (!hasExplicitTabParam && res.data.session.status === 'draft' && res.data.cost_items.length === 0) {
+          tab = 'costs';
+        }
+      }
       if (res.data.session.status === 'draft' && tab === 'payments') {
-        tab = 'summary';
+        tab = 'costs';
       }
     } catch (err) {
       if (reqSessionId !== sessionId) return;
@@ -400,6 +465,24 @@
         billSearch = '';
         billFilter = 'all';
         showCancelDanger = false;
+        showRevisionHistory = false;
+        revisionMode = false;
+        revCosts = [];
+        revParticipants = [];
+        revDirty = false;
+        revPreview = null;
+        revPreviewErr = null;
+        showRevPreviewModal = false;
+        revReason = '';
+        revApplyErr = null;
+        revStaleConflict = false;
+        recentRevisionBanner = null;
+        showIssueConfirmModal = false;
+        issueModalErr = null;
+        const freshTab = readInitialTab();
+        tab = freshTab.tab;
+        hasExplicitTabParam = freshTab.explicit;
+        initialTabResolved = false;
         loading = true;
         void loadSession(false);
       });
@@ -481,14 +564,46 @@
       costFormErr = 'Pilih minimal 1 peserta yang menanggung biaya sebagian.';
       return;
     }
+    const qty = Math.max(1, Math.floor(Number(costQty) || 1));
+    const nextLabel = costLabel.trim() || costCat;
+    const payerId = costPayer || data?.host_member_id || displayedParticipants[0]?.member_id || '';
+    const payerName =
+      displayedParticipants.find((p) => p.member_id === payerId)?.display_name ?? 'Penalang';
+
+    if (revisionMode) {
+      const localItem: CostItemDetail = {
+        id: `draft_${newIdempotencyKey()}`,
+        category: costCat,
+        label: nextLabel,
+        quantity: qty,
+        unit_price: unitPrice,
+        total_amount: qty * unitPrice,
+        paid_by_member_id: payerId,
+        paid_by_name: payerName,
+        scope: costScope,
+        subset_member_ids: costScope === 'subset' ? [...costSubsetIds] : [],
+        notes: costNotes.trim() || null,
+      };
+      revCosts = [...revCosts, localItem];
+      revDirty = true;
+      costLabel = '';
+      costAmount = '';
+      costQty = 1;
+      costScope = 'all';
+      costSubsetIds = [];
+      costNotes = '';
+      showToast('Pos biaya ditambahkan ke draf revisi.');
+      return;
+    }
+
     savingCost = true;
     try {
       await apiRequest(`/api/sessions/${sessionId}/costs`, {
         method: 'POST',
         body: JSON.stringify({
           category: costCat,
-          label: costLabel.trim() || costCat,
-          quantity: Math.max(1, Math.floor(Number(costQty) || 1)),
+          label: nextLabel,
+          quantity: qty,
           unit_price: unitPrice,
           paid_by_member_id: costPayer || undefined,
           scope: costScope,
@@ -536,7 +651,7 @@
     editCostSubsetIds =
       item.scope === 'subset'
         ? item.subset_member_ids.filter((id) =>
-            (data?.participants ?? []).some(
+            displayedParticipants.some(
               (p) => p.member_id === id && p.is_billed && p.custom_amount === null,
             ),
           )
@@ -569,6 +684,39 @@
       return;
     }
     const nextLabel = editCostLabel.trim() || editCostCat;
+
+    if (revisionMode) {
+      const targetId = editCostItem.id;
+      const payerId = editCostPayer || editCostItem.paid_by_member_id;
+      const payerName =
+        displayedParticipants.find((p) => p.member_id === payerId)?.display_name ??
+        editCostItem.paid_by_name;
+      revCosts = revCosts.map((c) =>
+        c.id === targetId
+          ? {
+              ...c,
+              category: editCostCat,
+              label: nextLabel,
+              quantity: qty,
+              unit_price: unitPrice,
+              total_amount: qty * unitPrice,
+              paid_by_member_id: payerId,
+              paid_by_name: payerName,
+              scope: editCostScope,
+              subset_member_ids: editCostScope === 'subset' ? [...editCostSubsetIds] : [],
+              notes: editCostNotes.trim() || null,
+            }
+          : c,
+      );
+      revDirty = true;
+      editCostItem = null;
+      showToast(`Pos biaya "${nextLabel}" diperbarui di draf revisi.`);
+      if (filterCat !== 'ALL' && !(filterCat in displayedCategoryTotals)) {
+        filterCat = 'ALL';
+      }
+      return;
+    }
+
     editCostSaving = true;
     try {
       await apiRequest(`/api/sessions/${sessionId}/costs/${editCostItem.id}`, {
@@ -598,6 +746,15 @@
   }
 
   function requestRemoveCostItem(item: CostItemDetail) {
+    if (revisionMode) {
+      revCosts = revCosts.filter((c) => c.id !== item.id);
+      revDirty = true;
+      if (filterCat !== 'ALL' && !revCosts.some((c) => c.category === filterCat)) {
+        filterCat = 'ALL';
+      }
+      showToast(`Pos biaya "${item.label}" dihapus dari draf revisi.`);
+      return;
+    }
     confirmErr = null;
     confirmAction = {
       title: `Hapus "${item.label}"?`,
@@ -616,6 +773,21 @@
     p: SessionParticipantDetail,
     patch: Partial<{ is_billed: boolean; weight_centi: number; custom_amount: number | null }>,
   ) {
+    if (revisionMode) {
+      revParticipants = revParticipants.map((row) =>
+        row.member_id === p.member_id
+          ? {
+              ...row,
+              is_billed: patch.is_billed ?? row.is_billed,
+              weight_centi: patch.weight_centi ?? row.weight_centi,
+              custom_amount:
+                patch.custom_amount !== undefined ? patch.custom_amount : row.custom_amount,
+            }
+          : row,
+      );
+      revDirty = true;
+      return;
+    }
     if (updatingMemberId === p.member_id) return;
     updatingMemberId = p.member_id;
     actionErr = null;
@@ -648,13 +820,32 @@
         method: 'POST',
         body: JSON.stringify({ display_name: name, role: 'guest' }),
       });
-      await apiRequest(`/api/sessions/${sessionId}/participants/${m.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ is_billed: true, weight_centi: 100, custom_amount: null }),
-      });
-      quickGuestName = '';
-      showToast(`Tamu "${name}" ditambahkan ke sesi.`);
-      await loadSession(false);
+      if (revisionMode) {
+        revParticipants = [
+          ...revParticipants,
+          {
+            member_id: m.id,
+            display_name: name,
+            role: 'guest',
+            rsvp: 'none',
+            is_billed: true,
+            weight_centi: 100,
+            custom_amount: null,
+            prior_balance: 0,
+          },
+        ];
+        revDirty = true;
+        quickGuestName = '';
+        showToast(`Tamu "${name}" ditambahkan ke draf revisi.`);
+      } else {
+        await apiRequest(`/api/sessions/${sessionId}/participants/${m.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ is_billed: true, weight_centi: 100, custom_amount: null }),
+        });
+        quickGuestName = '';
+        showToast(`Tamu "${name}" ditambahkan ke sesi.`);
+        await loadSession(false);
+      }
     } catch (err) {
       actionErr = err instanceof ApiClientError ? err.message : 'Gagal menambah tamu.';
     } finally {
@@ -662,32 +853,263 @@
     }
   }
 
+  const issuePayerSummaries = $derived.by(() => {
+    if (!data?.preview?.result) return [];
+    return data.preview.result.participants
+      .filter((p) => p.talangan_in_session > 0)
+      .map((p) => ({
+        member_id: p.member_id,
+        display_name: participantNameMap.get(p.member_id) ?? p.member_id,
+        is_billed: p.is_billed,
+        share: p.share,
+        talangan: p.talangan_in_session,
+        amount_due: p.amount_due,
+        projected_balance: p.projected_balance,
+      }));
+  });
+
+  const issueContextWarnings = $derived.by(() => {
+    if (!data?.preview?.result) return [];
+    const warnings: string[] = [];
+    const refTime = Date.parse(data.session.ends_at ?? data.session.starts_at);
+    if (!Number.isNaN(refTime) && refTime > Date.now()) {
+      warnings.push(
+        'Acara masih akan berlangsung. Tenang, jika ada biaya tambahan nanti kamu tetap bisa memperbaruinya lewat Revisi Tagihan.',
+      );
+    }
+    const unrespondedCount = data.participants.filter((p) => p.rsvp === 'none').length;
+    if (unrespondedCount > 0) {
+      warnings.push(
+        `Masih ada ${unrespondedCount} anggota yang belum mengisi RSVP. Pastikan peserta yang dicentang ikut patungan sudah sesuai.`,
+      );
+    }
+    const nonBilledPayers = issuePayerSummaries.filter((p) => !p.is_billed);
+    if (nonBilledPayers.length > 0) {
+      const names = nonBilledPayers.map((p) => p.display_name).join(', ');
+      warnings.push(
+        `Penalang ${names} tidak dicentang ikut patungan. Seluruh dana talangannya otomatis dicatat sebagai saldo Perlu Diganti.`,
+      );
+    }
+    if (
+      data.session.target_budget &&
+      data.session.target_budget > 0 &&
+      data.preview.result.total_cost < data.session.target_budget * 0.5
+    ) {
+      warnings.push(
+        `Total biaya saat ini (${formatRupiah(data.preview.result.total_cost)}) masih di bawah 50% Target Budget (${formatRupiah(data.session.target_budget)}). Pastikan tidak ada pos biaya yang terlewat.`,
+      );
+    }
+    return warnings;
+  });
+
   function requestIssueSession() {
     if (!data?.preview?.result || issuing) return;
-    const r = data.preview.result;
-    const billedCount = r.participants.filter((p) => p.is_billed).length;
+    issueModalErr = null;
+    showIssueConfirmModal = true;
+  }
+
+  async function executeIssueSession() {
+    if (!data?.preview?.result || issuing) return;
+    issuing = true;
+    issueModalErr = null;
+    actionMsg = null;
+    actionErr = null;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}/issue`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+      });
+      showIssueConfirmModal = false;
+      showToast('Tagihan berhasil diterbitkan ke Buku Kas!');
+      await loadSession(false);
+      switchTab('summary');
+    } catch (err) {
+      issueModalErr = err instanceof ApiClientError ? err.message : 'Gagal menerbitkan tagihan.';
+    } finally {
+      issuing = false;
+    }
+  }
+
+  function enterRevisionMode(targetTab?: 'costs' | 'participants') {
+    if (!data || !canRevise) return;
+    revCosts = data.cost_items.map((c) => ({
+      ...c,
+      subset_member_ids: [...c.subset_member_ids],
+    }));
+    revParticipants = data.participants.map((p) => ({ ...p }));
+    revDirty = false;
+    revPreview = null;
+    revPreviewErr = null;
+    revApplyErr = null;
+    revStaleConflict = false;
+    recentRevisionBanner = null;
+    actionErr = null;
+    actionMsg = null;
+    revisionMode = true;
+    if (!costPayer || !revParticipants.some((p) => p.member_id === costPayer)) {
+      costPayer = data.host_member_id;
+    }
+    if (targetTab) {
+      switchTab(targetTab);
+    } else if (tab === 'summary' || tab === 'payments') {
+      switchTab('costs');
+    }
+  }
+
+  function requestExitRevisionMode() {
+    if (!revDirty) {
+      revisionMode = false;
+      revPreview = null;
+      revPreviewErr = null;
+      return;
+    }
     confirmErr = null;
     confirmAction = {
-      title: 'Terbitkan tagihan sekarang?',
-      description: `Total biaya ${formatRupiah(r.total_cost)} akan ditagihkan ke ${billedCount} peserta dan dicatat ke Buku Kas grup. Setelah terbit, daftar biaya dan peserta sesi ini akan dikunci.`,
-      confirmLabel: 'Ya, Terbitkan Tagihan',
-      tone: 'primary',
+      title: 'Batalkan perubahan revisi?',
+      description:
+        'Semua perubahan pos biaya dan peserta yang belum diterapkan akan dibuang. Data tagihan di Buku Kas tetap seperti semula.',
+      confirmLabel: 'Ya, Buang Perubahan',
+      tone: 'warning',
       run: async () => {
-        issuing = true;
-        actionMsg = null;
-        actionErr = null;
-        try {
-          await apiRequest(`/api/sessions/${sessionId}/issue`, {
-            method: 'POST',
-            headers: { 'Idempotency-Key': newIdempotencyKey() },
-          });
-          showToast('Tagihan berhasil diterbitkan ke Buku Kas!');
-          await loadSession(false);
-        } finally {
-          issuing = false;
-        }
+        revisionMode = false;
+        revDirty = false;
+        revPreview = null;
+        revPreviewErr = null;
       },
     };
+  }
+
+  function buildRevisionSnapshotPayload() {
+    return {
+      cost_items: revCosts.map((c) => ({
+        id: c.id.startsWith('draft_') ? null : c.id,
+        category: c.category,
+        label: c.label,
+        quantity: c.quantity,
+        unit_price: c.unit_price,
+        paid_by_member_id: c.paid_by_member_id,
+        scope: c.scope,
+        subset_member_ids: c.scope === 'subset' ? c.subset_member_ids : [],
+        notes: c.notes,
+      })),
+      participants: revParticipants.map((p) => ({
+        member_id: p.member_id,
+        is_billed: p.is_billed,
+        weight_centi: p.weight_centi,
+        custom_amount: p.custom_amount,
+      })),
+    };
+  }
+
+  async function openRevisionPreview() {
+    if (!data || !revisionMode || revPreviewLoading) return;
+    revPreviewLoading = true;
+    revPreviewErr = null;
+    revApplyErr = null;
+    revStaleConflict = false;
+    showUnchangedRevDiffs = false;
+    try {
+      const preview = await apiRequest<RevisionPreviewPayload>(
+        `/api/sessions/${sessionId}/revise/preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify(buildRevisionSnapshotPayload()),
+        },
+      );
+      revPreview = preview;
+      revReason = '';
+      showRevPreviewModal = true;
+    } catch (err) {
+      actionErr = err instanceof ApiClientError ? err.message : 'Gagal memuat pratinjau revisi.';
+    } finally {
+      revPreviewLoading = false;
+    }
+  }
+
+  async function applySessionRevision(e: Event) {
+    e.preventDefault();
+    if (!data || !revPreview?.valid || revApplying) return;
+    revApplyErr = null;
+    revStaleConflict = false;
+    const reason = revReason.trim();
+    if (!reason) {
+      revApplyErr = 'Alasan revisi wajib diisi agar riwayat buku kas transparan.';
+      return;
+    }
+    revApplying = true;
+    try {
+      const res = await apiRequest<{
+        revision_no: number;
+        status: 'billed' | 'settled';
+        has_ledger_changes: boolean;
+      }>(`/api/sessions/${sessionId}/revise`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+        body: JSON.stringify({
+          ...buildRevisionSnapshotPayload(),
+          reason,
+          expected_rsvp_version: data.session.rsvp_version,
+        }),
+      });
+      showRevPreviewModal = false;
+      revisionMode = false;
+      revDirty = false;
+      revPreview = null;
+      revReason = '';
+      await loadSession(false);
+      recentRevisionBanner = { revisionNo: res.revision_no, reason };
+      showToast(`Revisi #${res.revision_no} berhasil diterapkan ke Buku Kas!`);
+      switchTab('summary');
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'STALE_SESSION_VERSION') {
+        revStaleConflict = true;
+        revApplyErr =
+          'Data sesi baru saja berubah di tempat lain. Muat ulang sesi terlebih dahulu sebelum menerapkan revisi.';
+      } else {
+        revApplyErr = err instanceof ApiClientError ? err.message : 'Gagal menerapkan revisi tagihan.';
+      }
+    } finally {
+      revApplying = false;
+    }
+  }
+
+  function isDiffChanged(d: RevisionMemberDiff): boolean {
+    return (
+      d.prev_is_billed !== d.new_is_billed ||
+      d.prev_share !== d.new_share ||
+      d.prev_talangan !== d.new_talangan ||
+      d.prev_remaining_due !== d.new_remaining_due ||
+      d.prev_status !== d.new_status ||
+      d.ledger_delta !== 0
+    );
+  }
+
+  function billStatusLabel(st: RevisionMemberDiff['new_status']): string {
+    if (st === 'paid') return 'Lunas';
+    if (st === 'partial') return 'Cicilan';
+    if (st === 'unpaid') return 'Menunggu';
+    if (st === 'void') return 'Dibatalkan';
+    return 'Tidak ikut';
+  }
+
+  const changedRevMemberDiffs = $derived(
+    (revPreview?.member_diffs ?? []).filter(isDiffChanged),
+  );
+  const unchangedRevMemberDiffs = $derived(
+    (revPreview?.member_diffs ?? []).filter((d) => !isDiffChanged(d)),
+  );
+
+  async function copyRevisionUpdateWa() {
+    if (!data || typeof window === 'undefined') return;
+    const msg = buildRevisionUpdateGroupMessage(data, window.location.origin, recentRevisionBanner);
+    await copyToClipboard(msg, 'Teks pembaruan revisi WhatsApp disalin!');
+  }
+
+  function buildRevisionUpdateWaHref(): string {
+    if (!data || typeof window === 'undefined') return '#';
+    return buildWaUrl(
+      buildRevisionUpdateGroupMessage(data, window.location.origin, recentRevisionBanner),
+    );
   }
 
   function requestCancelIssue(e: Event) {
@@ -806,12 +1228,21 @@
   function buildBillWaHref(bill: BillItem): string {
     if (!data || typeof window === 'undefined') return '#';
     const url = `${window.location.origin}/bill/${bill.bill_token}`;
+    const revCount = data.session.revision_count ?? 0;
+    const latestRev = data.revisions && data.revisions.length > 0 ? data.revisions[0] : null;
     const text = buildPersonalBillMessage(
       data.session.group_name,
       data.session.title,
       bill.display_name,
       bill.remaining_due,
       url,
+      revCount > 0
+        ? {
+            revisionNo: latestRev?.revision_no ?? revCount,
+            reason: latestRev?.reason ?? null,
+            paidAmount: bill.paid_amount,
+          }
+        : null,
     );
     return buildWaUrl(text, bill.phone);
   }
@@ -884,40 +1315,6 @@
       }
     } finally {
       quickPayingBillId = null;
-    }
-  }
-
-  function openFollowupSessionModal() {
-    if (!data) return;
-    followupTitle = `Biaya Tambahan: ${data.session.title}`.slice(0, 80);
-    followupModalErr = null;
-    showFollowupModal = true;
-  }
-
-  async function createFollowupSession(e: SubmitEvent) {
-    e.preventDefault();
-    if (!data || creatingFollowup) return;
-    const title = followupTitle.trim();
-    if (!title) {
-      followupModalErr = 'Judul sesi biaya tambahan wajib diisi.';
-      return;
-    }
-    creatingFollowup = true;
-    followupModalErr = null;
-    try {
-      const created = await apiRequest<{ id: string }>(`/api/groups/${groupId}/sessions`, {
-        method: 'POST',
-        body: JSON.stringify({
-          title,
-          starts_at: new Date().toISOString(),
-        }),
-      });
-      showFollowupModal = false;
-      onNavigate(`/g/${groupId}/s/${created.id}`);
-    } catch (err) {
-      followupModalErr = err instanceof ApiClientError ? err.message : 'Gagal membuat sesi biaya tambahan.';
-    } finally {
-      creatingFollowup = false;
     }
   }
 
@@ -1113,11 +1510,11 @@
     !data
       ? []
       : filterCat === 'ALL'
-        ? data.cost_items
-        : data.cost_items.filter((c) => c.category === filterCat),
+        ? displayedCosts
+        : displayedCosts.filter((c) => c.category === filterCat),
   );
   const participantNameMap = $derived(
-    new Map((data?.participants ?? []).map((p) => [p.member_id, p.display_name])),
+    new Map(displayedParticipants.map((p) => [p.member_id, p.display_name])),
   );
 
   // Pisahkan tagihan aktif vs tagihan dibatalkan (void) agar tidak pernah salah hitung / tampil Menunggu
@@ -1283,10 +1680,15 @@
                   Selesai
                 </span>
               {/if}
+              {#if (data.session.revision_count ?? 0) > 0}
+                <span class="badge badge-secondary badge-soft badge-sm num">
+                  Direvisi ×{data.session.revision_count}
+                </span>
+              {/if}
             </div>
             <p class="mt-1 text-xs text-base-content/70">
               <time datetime={data.session.starts_at}>{dateRangeLabel}</time>
-              · Total biaya <strong class="num text-base-content">{formatRupiah(data.total_cost)}</strong>
+              · Total biaya <strong class="num text-base-content">{formatRupiah(displayedTotalCost)}</strong>
               · Pembulatan <span class="num text-base-content/85">{formatRupiah(data.session.rounding_unit)}</span>
             </p>
           </div>
@@ -1300,14 +1702,14 @@
                 <Icon name="plus" size={15} />
                 <span>Tambah Pos Biaya</span>
               </button>
-            {:else}
+            {:else if canRevise && !revisionMode}
               <button
                 type="button"
-                class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
-                onclick={openFollowupSessionModal}
+                class="btn btn-outline btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                onclick={() => enterRevisionMode('costs')}
               >
-                <Icon name="plus" size={15} />
-                <span>Biaya di Jalan</span>
+                <Icon name="sliders" size={15} />
+                <span>Revisi Tagihan</span>
               </button>
             {/if}
           </div>
@@ -1501,9 +1903,9 @@
         {/if}
 
         <!-- Rekap per Kategori -->
-        {#if Object.keys(data.category_totals).length > 0}
+        {#if Object.keys(displayedCategoryTotals).length > 0}
           <div class="flex flex-wrap gap-1.5 text-xs">
-            {#each Object.entries(data.category_totals) as [cat, amt]}
+            {#each Object.entries(displayedCategoryTotals) as [cat, amt]}
               <span class="badge badge-ghost badge-sm num">
                 {cat}: {formatRupiah(amt)}
               </span>
@@ -1529,6 +1931,96 @@
       <div role="alert" class="alert alert-error alert-soft text-sm">
         <Icon name="alert" size={16} class="shrink-0" />
         <span>{actionErr}</span>
+      </div>
+    {/if}
+
+    <!-- Banner Sukses Revisi Tagihan + 1-Klik Bagikan ke WhatsApp -->
+    {#if recentRevisionBanner}
+      <div
+        role="status"
+        aria-live="polite"
+        class="rounded-box border border-success/40 bg-success/10 p-4 flex flex-col gap-3"
+      >
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <Icon name="check-circle" size={18} class="text-success mt-0.5 shrink-0" />
+            <div class="min-w-0">
+              <p class="font-semibold text-sm text-base-content">
+                Revisi #{recentRevisionBanner.revisionNo} berhasil diterapkan ke Buku Kas
+              </p>
+              <p class="mt-0.5 text-xs text-base-content/75">
+                Alasan: {recentRevisionBanner.reason}. Bagikan pembaruan ini ke grup WhatsApp agar teman-teman tahu perubahan tagihannya.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Tutup banner revisi"
+            class="btn btn-ghost btn-sm rounded-xl px-2 text-xs text-base-content/70"
+            onclick={() => (recentRevisionBanner = null)}
+          >
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a
+            href={buildRevisionUpdateWaHref()}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-success min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+          >
+            <Icon name="message" size={14} />
+            <span>Bagikan Pembaruan Revisi ke WA</span>
+          </a>
+          <button
+            type="button"
+            class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+            onclick={copyRevisionUpdateWa}
+          >
+            <Icon name="copy" size={14} />
+            <span>Salin Teks Revisi</span>
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Banner Aktif Mode Revisi Tagihan (Staging Lokal Sebelum Terapkan) -->
+    {#if revisionMode}
+      <div
+        role="region"
+        aria-label="Mode Revisi Tagihan"
+        class="rounded-box border border-primary/40 bg-primary/10 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="flex items-start gap-2.5 min-w-0">
+          <Icon name="sliders" size={18} class="text-primary mt-0.5 shrink-0" />
+          <div class="min-w-0">
+            <p class="font-semibold text-sm text-base-content">
+              Mode Revisi Tagihan · Perubahan belum disimpan ke Buku Kas
+            </p>
+            <p class="mt-0.5 text-xs text-base-content/75">
+              Ubah pos biaya, penalang, atau peserta di tab <strong>Biaya</strong> dan <strong>Peserta</strong>, lalu tinjau selisihnya sebelum diterapkan.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold"
+            disabled={revPreviewLoading}
+            onclick={requestExitRevisionMode}
+          >
+            Batal Revisi
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+            disabled={revPreviewLoading}
+            onclick={openRevisionPreview}
+          >
+            <Icon name="eye" size={14} />
+            <span>{revPreviewLoading ? 'Menghitung…' : 'Tinjau & Terapkan Revisi'}</span>
+          </button>
+        </div>
       </div>
     {/if}
 
@@ -1600,60 +2092,21 @@
     <!-- Bilah Tab Segmented (Scrollable di 390px, WAI-ARIA + Navigasi Panah + Sync ?tab=) -->
     <div class="w-full min-w-0 overflow-x-auto pb-0.5">
       <div role="tablist" aria-label="Bagian workspace sesi" class="pt-segmented">
-        <button
-          id="sw-tab-summary"
-          type="button"
-          role="tab"
-          aria-selected={tab === 'summary'}
-          aria-controls="sw-panel-summary"
-          tabindex={tab === 'summary' ? 0 : -1}
-          class="pt-seg-btn"
-          onclick={() => switchTab('summary')}
-          onkeydown={(e) => handleTabKeydown(e, 0)}
-        >
-          {data.session.status === 'draft' ? 'Pratinjau & Tagih' : 'Ringkasan'}
-        </button>
-        <button
-          id="sw-tab-costs"
-          type="button"
-          role="tab"
-          aria-selected={tab === 'costs'}
-          aria-controls="sw-panel-costs"
-          tabindex={tab === 'costs' ? 0 : -1}
-          class="pt-seg-btn"
-          onclick={() => switchTab('costs')}
-          onkeydown={(e) => handleTabKeydown(e, 1)}
-        >
-          Biaya ({data.cost_items.length})
-        </button>
-        <button
-          id="sw-tab-participants"
-          type="button"
-          role="tab"
-          aria-selected={tab === 'participants'}
-          aria-controls="sw-panel-participants"
-          tabindex={tab === 'participants' ? 0 : -1}
-          class="pt-seg-btn"
-          onclick={() => switchTab('participants')}
-          onkeydown={(e) => handleTabKeydown(e, 2)}
-        >
-          Peserta ({data.participants.filter((p) => p.is_billed).length})
-        </button>
-        {#if data.session.status !== 'draft'}
+        {#each visibleTabs as t, idx (t)}
           <button
-            id="sw-tab-payments"
+            id={`sw-tab-${t}`}
             type="button"
             role="tab"
-            aria-selected={tab === 'payments'}
-            aria-controls="sw-panel-payments"
-            tabindex={tab === 'payments' ? 0 : -1}
+            aria-selected={tab === t}
+            aria-controls={`sw-panel-${t}`}
+            tabindex={tab === t ? 0 : -1}
             class="pt-seg-btn"
-            onclick={() => switchTab('payments')}
-            onkeydown={(e) => handleTabKeydown(e, 3)}
+            onclick={() => switchTab(t)}
+            onkeydown={(e) => handleTabKeydown(e, idx)}
           >
-            Pemasukan ({activePaymentsCount})
+            {tabLabel(t)}
           </button>
-        {/if}
+        {/each}
       </div>
     </div>
 
@@ -2046,7 +2499,7 @@
                       1. <strong>Talangan sebelum tagihan terbit:</strong> otomatis memotong bagian patungan penalang. Kelebihannya muncul di sini sebagai saldo <strong>Perlu Diganti</strong>.
                     </p>
                     <p>
-                      2. <strong>Sudah lunas di awal, lalu menalangi di jalan:</strong> klik tombol <strong>+ Biaya di Jalan</strong> di bagian atas. Kelebihan talangan otomatis masuk ke <strong>Perlu Diganti</strong> atau memotong tunggakan terbuka.
+                      2. <strong>Sudah terbit atau sudah lunas, lalu ada biaya susulan / salah input:</strong> klik <strong>Revisi Tagihan</strong>. Perubahan nominal, penalang, atau peserta dihitung otomatis sebagai selisih di Buku Kas tanpa menghapus pembayaran yang sudah masuk.
                     </p>
                     <p>
                       3. <strong>Saat mengembalikan uang:</strong> transfer atau serahkan tunai dari setoran peserta, lalu klik <strong>Ganti</strong>.
@@ -2094,6 +2547,57 @@
             </div>
           </div>
 
+          <!-- Riwayat Revisi Tagihan (bila pernah direvisi) -->
+          {#if data.revisions && data.revisions.length > 0}
+            <div class="pt-inset-group overflow-hidden">
+              <button
+                type="button"
+                class="flex min-h-14 w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
+                aria-expanded={showRevisionHistory}
+                aria-controls="sw-revision-history"
+                onclick={() => (showRevisionHistory = !showRevisionHistory)}
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <Icon name="sliders" size={15} class="text-primary shrink-0" />
+                  <span class="font-display text-sm font-bold text-base-content">
+                    Riwayat Revisi Tagihan ({data.revisions.length})
+                  </span>
+                </div>
+                <Icon
+                  name="chevron-down"
+                  size={15}
+                  class={showRevisionHistory ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
+                />
+              </button>
+              {#if showRevisionHistory}
+                <div
+                  id="sw-revision-history"
+                  class="border-t border-base-300/70 divide-y divide-base-300/70"
+                  transition:drawerReveal
+                >
+                  {#each data.revisions as rev (rev.id)}
+                    <div class="px-5 py-3.5 flex flex-col gap-1 text-xs">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-semibold text-base-content">
+                          Revisi #{rev.revision_no} · {rev.reason}
+                        </span>
+                        <time datetime={rev.created_at} class="text-base-content/70">
+                          {formatDateTimeId(rev.created_at)}
+                        </time>
+                      </div>
+                      <p class="text-base-content/75 num">
+                        Total biaya: {formatRupiah(rev.prev_total_cost)} → <strong class="text-base-content">{formatRupiah(rev.new_total_cost)}</strong>
+                        {#if rev.kas_delta_change !== 0}
+                          · Perubahan kas: {rev.kas_delta_change > 0 ? '+' : ''}{formatRupiah(rev.kas_delta_change)}
+                        {/if}
+                      </p>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
+
           <!-- Disclosure Bahaya: Batalkan Tagihan (Lipat & Dinonaktifkan bila ada pembayaran / sesi Selesai) -->
           {#if data.session.status === 'billed'}
             <div class="pt-inset-group overflow-hidden">
@@ -2125,11 +2629,11 @@
                 >
                   {#if activePaymentsCount > 0}
                     <p class="rounded-xl bg-warning/10 px-3.5 py-2.5 text-xs text-base-content/85">
-                      Sesi ini sudah memiliki <strong>{activePaymentsCount} pembayaran aktif</strong>. Batalkan atau koreksi pembayaran di tab <strong>Pemasukan</strong> terlebih dahulu jika ingin mengembalikan sesi ke Draf.
+                      Sesi ini sudah memiliki <strong>{activePaymentsCount} pembayaran aktif</strong>. Untuk mengubah biaya, penalang, atau peserta tanpa menghapus pembayaran, gunakan tombol <strong>Revisi Tagihan</strong>. Pembatalan ke Draf hanya untuk sesi dengan 0 pembayaran aktif.
                     </p>
                   {:else}
                     <p class="text-xs text-base-content/75">
-                      Seluruh tagihan sesi ini akan dibatalkan dan entri buku kas dibalik otomatis agar biaya atau peserta bisa diedit lagi.
+                      Gunakan ini hanya jika ingin membatalkan seluruh tagihan (0 pembayaran masuk) dan mengembalikan sesi ke Draf. Jika hanya perlu mengedit biaya atau peserta, kamu juga bisa memakai <strong>Revisi Tagihan</strong>.
                     </p>
                   {/if}
                   <div class="flex flex-col gap-2 sm:flex-row">
@@ -2170,10 +2674,15 @@
     <!-- PANEL 2: BIAYA -->
     {:else if tab === 'costs'}
       <div id="sw-panel-costs" role="tabpanel" aria-labelledby="sw-tab-costs" class="flex w-full min-w-0 flex-col gap-4">
-        {#if data.session.status === 'draft'}
+        {#if isEditable}
           <div class="pt-inset-group p-5">
             <form class="flex flex-col gap-3.5" onsubmit={addCostItem} novalidate>
-              <h2 class="font-display text-base font-bold text-base-content">Catat Pos Biaya</h2>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-display text-base font-bold text-base-content">Catat Pos Biaya</h2>
+                {#if revisionMode}
+                  <span class="badge badge-primary badge-soft badge-sm">Draf Revisi</span>
+                {/if}
+              </div>
               <div class="flex flex-wrap gap-2" role="group" aria-label="Pilih kategori biaya">
                 {#each data.suggested_categories as cat}
                   <button
@@ -2223,7 +2732,7 @@
                 <label class="flex flex-col gap-1.5 text-xs">
                   <span class="font-semibold text-base-content/85">Ditalangi oleh (Penalang)</span>
                   <select name="cost_payer" class="select min-h-11 w-full rounded-xl" bind:value={costPayer}>
-                    {#each data.participants as p}
+                    {#each displayedParticipants as p}
                       <option value={p.member_id}>{p.display_name}</option>
                     {/each}
                   </select>
@@ -2292,7 +2801,7 @@
 
                     {#if costScope === 'subset'}
                       <div class="flex flex-wrap gap-2">
-                        {#each data.participants.filter((p) => p.is_billed) as p}
+                        {#each displayedParticipants.filter((p) => p.is_billed) as p}
                           <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 text-xs cursor-pointer">
                             <input
                               type="checkbox"
@@ -2325,32 +2834,37 @@
                   class="btn btn-primary min-h-11 w-full rounded-xl px-5 text-xs font-semibold sm:w-auto"
                   disabled={savingCost}
                 >
-                  {savingCost ? 'Menyimpan…' : 'Simpan Pos Biaya'}
+                  {savingCost ? 'Menyimpan…' : revisionMode ? 'Tambah ke Draf Revisi' : 'Simpan Pos Biaya'}
                 </button>
               </div>
             </form>
           </div>
-        {:else}
+        {:else if canRevise}
           <div class="pt-inset-group p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div class="flex items-start gap-2.5 max-w-xl">
               <Icon name="info" size={16} class="text-primary mt-0.5 shrink-0" />
               <p class="text-base-content/80">
-                Pos biaya sesi ini dikunci karena tagihan sudah diterbitkan. Jika ada belanjaan atau <strong>talangan baru di jalan</strong>, catat lewat <strong>Biaya di Jalan</strong> agar buku kas tetap terhubung otomatis.
+                Pos biaya sesi ini dikunci karena tagihan sudah diterbitkan. Jika ada biaya susulan, salah nominal, atau salah penalang, gunakan <strong>Revisi Tagihan</strong> agar selisihnya tercatat rapi di Buku Kas tanpa menghapus pembayaran yang sudah masuk.
               </p>
             </div>
             <button
               type="button"
               class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
-              onclick={openFollowupSessionModal}
+              onclick={() => enterRevisionMode('costs')}
             >
-              <Icon name="plus" size={14} />
-              <span>Biaya di Jalan</span>
+              <Icon name="sliders" size={14} />
+              <span>Revisi Tagihan</span>
             </button>
+          </div>
+        {:else}
+          <div class="pt-inset-group p-4 flex items-start gap-2.5 text-xs text-base-content/75">
+            <Icon name="info" size={16} class="text-base-content/60 mt-0.5 shrink-0" />
+            <p>Grup ini sudah diarsipkan sehingga pos biaya hanya dapat dilihat.</p>
           </div>
         {/if}
 
         <!-- Filter Kategori Pos Biaya -->
-        {#if data.cost_items.length > 0}
+        {#if displayedCosts.length > 0}
           <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter pos biaya menurut kategori">
             <button
               type="button"
@@ -2358,9 +2872,9 @@
               class={filterCat === 'ALL' ? 'btn btn-neutral min-h-11 rounded-xl px-3.5 text-xs font-semibold' : 'btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold'}
               onclick={() => (filterCat = 'ALL')}
             >
-              Semua ({data.cost_items.length})
+              Semua ({displayedCosts.length})
             </button>
-            {#each Object.keys(data.category_totals) as cat}
+            {#each Object.keys(displayedCategoryTotals) as cat}
               <button
                 type="button"
                 aria-pressed={filterCat === cat}
@@ -2399,7 +2913,7 @@
                     {item.notes ? ` · ${item.notes}` : ''}
                   </p>
                 </div>
-                {#if data.session.status === 'draft'}
+                {#if isEditable}
                   <div class="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
@@ -2428,7 +2942,7 @@
     <!-- PANEL 3: PESERTA -->
     {:else if tab === 'participants'}
       <div id="sw-panel-participants" role="tabpanel" aria-labelledby="sw-tab-participants" class="flex w-full min-w-0 flex-col gap-4">
-        {#if data.session.status === 'draft'}
+        {#if isEditable}
           <div class="pt-inset-group p-4 sm:p-5">
             <form class="flex flex-col gap-2 sm:flex-row" onsubmit={addQuickGuest}>
               <input
@@ -2453,21 +2967,38 @@
               Porsi mengatur perbandingan patungan (mis. 0,5× setengah porsi), atau isi Biaya Kustom bila nominalnya tetap.
             </p>
           </div>
+        {:else if canRevise}
+          <div class="pt-inset-group p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex items-start gap-2.5 max-w-xl">
+              <Icon name="info" size={16} class="text-primary mt-0.5 shrink-0" />
+              <p class="text-base-content/80">
+                Daftar peserta dikunci karena tagihan sudah diterbitkan. Ingin menambah peserta baru, mengeluarkan peserta, atau mengubah porsi? Gunakan <strong>Revisi Tagihan</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+              onclick={() => enterRevisionMode('participants')}
+            >
+              <Icon name="sliders" size={14} />
+              <span>Revisi Tagihan</span>
+            </button>
+          </div>
         {/if}
 
-        {#if data.participants.length === 0}
+        {#if displayedParticipants.length === 0}
           <div class="pt-inset-group border-dashed p-6 text-center text-sm text-base-content/75">
             Belum ada peserta di sesi ini. Tambahkan tamu cepat di atas atau tambah anggota di beranda grup.
           </div>
         {:else}
           <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
-            {#each data.participants as p (p.member_id)}
+            {#each displayedParticipants as p (p.member_id)}
               <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <label class="flex min-h-11 min-w-0 flex-1 items-center gap-3 cursor-pointer">
                   <input
                     type="checkbox"
                     class="checkbox checkbox-primary"
-                    disabled={data.session.status !== 'draft' || updatingMemberId === p.member_id}
+                    disabled={!isEditable || updatingMemberId === p.member_id}
                     checked={p.is_billed}
                     onchange={(e) =>
                       updateParticipant(p, { is_billed: (e.currentTarget as HTMLInputElement).checked })}
@@ -2500,7 +3031,7 @@
                   </div>
                 </label>
 
-                {#if data.session.status === 'draft' && p.is_billed}
+                {#if isEditable && p.is_billed}
                   <div class="flex items-center gap-2 shrink-0">
                     <select
                       aria-label={`Porsi patungan untuk ${p.display_name}`}
@@ -2627,7 +3158,9 @@
     {#if editCostItem && data}
       <h2 class="font-display text-lg font-bold text-base-content">Edit Pos Biaya</h2>
       <p class="mt-1 text-xs text-base-content/75">
-        Perubahan langsung memperbarui pratinjau pembagian patungan sesi ini.
+        {revisionMode
+          ? 'Perubahan disimpan ke draf revisi dan baru dicatat ke Buku Kas setelah kamu klik Tinjau & Terapkan Revisi.'
+          : 'Perubahan langsung memperbarui pratinjau pembagian patungan sesi ini.'}
       </p>
 
       <form class="mt-4 flex flex-col gap-3.5" onsubmit={saveEditedCostItem} novalidate>
@@ -2707,10 +3240,10 @@
         <label class="flex flex-col gap-1.5 text-xs">
           <span class="font-semibold text-base-content/85">Ditalangi oleh (Penalang)</span>
           <select name="edit_cost_payer" class="select min-h-11 w-full rounded-xl" bind:value={editCostPayer}>
-            {#if !data.participants.some((p) => p.member_id === editCostItem?.paid_by_member_id)}
+            {#if !displayedParticipants.some((p) => p.member_id === editCostItem?.paid_by_member_id)}
               <option value={editCostItem.paid_by_member_id}>{editCostItem.paid_by_name}</option>
             {/if}
-            {#each data.participants as p}
+            {#each displayedParticipants as p}
               <option value={p.member_id}>{p.display_name}</option>
             {/each}
           </select>
@@ -2744,7 +3277,7 @@
 
           {#if editCostScope === 'subset'}
             <div class="flex flex-wrap gap-2">
-              {#each data.participants.filter((p) => p.is_billed) as p}
+              {#each displayedParticipants.filter((p) => p.is_billed) as p}
                 <label class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 text-xs cursor-pointer">
                   <input
                     type="checkbox"
@@ -2927,53 +3460,352 @@
     {/if}
   </Modal>
 
-  <!-- Fluid Sheet: Buat Sesi Biaya Tambahan / Talangan di Jalan -->
-  <Modal open={showFollowupModal} label="Buat sesi biaya tambahan" onClose={() => (showFollowupModal = false)}>
-    <h2 class="font-display text-lg font-bold text-base-content">Buat Sesi Biaya Tambahan</h2>
-    <p class="mt-1 text-xs text-base-content/75">
-      Cocok untuk mencatat belanjaan atau <strong>talangan di jalan</strong> setelah tagihan utama terbit. Anggota aktif otomatis masuk ke sesi baru dan terhubung ke Buku Kas grup yang sama.
-    </p>
-    <form class="mt-4 flex flex-col gap-3.5" onsubmit={createFollowupSession} novalidate>
-      <label class="flex flex-col gap-1.5 text-sm">
-        <span class="font-medium">Judul Sesi Tambahan</span>
-        <input
-          type="text"
-          name="followup_title"
-          data-autofocus
-          aria-invalid={Boolean(followupModalErr)}
-          aria-describedby={followupModalErr ? 'sw-followup-err' : undefined}
-          class={followupModalErr ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
-          placeholder="Mis. Biaya di Jalan & Konsumsi Vila"
-          bind:value={followupTitle}
-          oninput={() => (followupModalErr = null)}
-          maxlength="80"
-          required
-        />
-      </label>
-      {#if followupModalErr}
-        <div id="sw-followup-err" role="alert" class="alert alert-error alert-soft text-sm">
-          <Icon name="alert" size={16} class="shrink-0" />
-          <span>{followupModalErr}</span>
+  <!-- Fluid Sheet: Konfirmasi Terbitkan Tagihan dengan Ringkasan Penalang & Peringatan (IMP-REV-05) -->
+  <Modal
+    open={showIssueConfirmModal}
+    label="Konfirmasi terbitkan tagihan"
+    boxClass="max-w-lg"
+    onClose={() => {
+      if (!issuing) showIssueConfirmModal = false;
+    }}
+  >
+    {#if data?.preview?.result}
+      {@const res = data.preview.result}
+      {@const billedCount = res.participants.filter((p) => p.is_billed).length}
+      <h2 class="font-display text-lg font-bold text-base-content">Terbitkan tagihan sekarang?</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Total biaya <strong class="num text-base-content">{formatRupiah(res.total_cost)}</strong> akan ditagihkan ke <strong>{billedCount} peserta</strong> dan dicatat ke Buku Kas grup.
+      </p>
+
+      <div class="mt-3 flex flex-wrap gap-2 text-xs">
+        <span class="badge badge-neutral badge-soft badge-sm num">Total ditagih: {formatRupiah(res.total_billed_shares)}</span>
+        <span class="badge badge-success badge-soft badge-sm num">Masuk kas: {formatRupiah(res.kas_delta)}</span>
+      </div>
+
+      {#if issuePayerSummaries.length > 0}
+        <div class="mt-4 rounded-xl border border-info/30 bg-info/10 p-3.5 flex flex-col gap-2">
+          <p class="text-xs font-semibold text-base-content">Ringkasan Penalang (Otomatis Potong Bagian)</p>
+          <div class="divide-y divide-base-300/60 text-xs">
+            {#each issuePayerSummaries as ps (ps.member_id)}
+              <div class="py-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <span class="font-semibold text-base-content">{ps.display_name}</span>
+                  <span class="text-base-content/70 num"> · Nombok {formatRupiah(ps.talangan)}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 num">
+                  {#if ps.is_billed}
+                    {#if ps.amount_due === 0}
+                      <span class="badge badge-success badge-soft badge-xs">Otomatis Lunas</span>
+                    {:else}
+                      <span class="badge badge-warning badge-soft badge-xs">Sisa {formatRupiah(ps.amount_due)}</span>
+                    {/if}
+                  {:else}
+                    <span class="badge badge-ghost badge-xs">Tidak ikut ditagih</span>
+                  {/if}
+                  {#if ps.projected_balance > 0}
+                    <span class="font-semibold text-info">Perlu Diganti +{formatRupiah(ps.projected_balance)}</span>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
         </div>
       {/if}
-      <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+
+      {#if issueContextWarnings.length > 0}
+        <div class="mt-3 rounded-xl border border-warning/35 bg-warning/10 p-3.5 flex flex-col gap-1.5 text-xs text-base-content/85">
+          <p class="font-semibold text-base-content flex items-center gap-1.5">
+            <Icon name="info" size={14} class="text-warning shrink-0" />
+            <span>Catatan sebelum terbit (tetap bisa dilanjutkan)</span>
+          </p>
+          <ul class="list-disc pl-4 space-y-1">
+            {#each issueContextWarnings as warn}
+              <li>{warn}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+
+      {#if issueModalErr}
+        <div role="alert" class="mt-3 alert alert-error alert-soft text-xs">
+          <Icon name="alert" size={15} class="shrink-0" />
+          <span>{issueModalErr}</span>
+        </div>
+      {/if}
+
+      <div class="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button
           type="button"
           class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
-          disabled={creatingFollowup}
-          onclick={() => (showFollowupModal = false)}
+          disabled={issuing}
+          onclick={() => (showIssueConfirmModal = false)}
         >
-          Batal
+          Kembali Cek
         </button>
         <button
-          type="submit"
-          class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
-          disabled={creatingFollowup}
+          type="button"
+          class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold gap-1.5 sm:w-auto"
+          disabled={issuing}
+          onclick={executeIssueSession}
         >
-          {creatingFollowup ? 'Membuat…' : 'Buat & Input Biaya'}
+          <Icon name="send" size={14} />
+          <span>{issuing ? 'Menerbitkan…' : 'Ya, Terbitkan Tagihan'}</span>
         </button>
       </div>
-    </form>
+    {/if}
+  </Modal>
+
+  <!-- Fluid Sheet: Pratinjau & Terapkan Revisi Tagihan (IMP-REV-06) -->
+  <Modal
+    open={showRevPreviewModal}
+    label="Pratinjau revisi tagihan"
+    boxClass="max-w-2xl"
+    onClose={() => {
+      if (!revApplying) showRevPreviewModal = false;
+    }}
+  >
+    {#if revPreview}
+      <h2 class="font-display text-lg font-bold text-base-content">Pratinjau Revisi Tagihan</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Periksa perbandingan sebelum dan sesudah. Selisih nominal dicatat sebagai jurnal tambahan di Buku Kas tanpa menghapus pembayaran yang sudah masuk.
+      </p>
+
+      {#if !revPreview.valid || !revPreview.summary}
+        <div role="alert" class="mt-4 alert alert-error alert-soft text-sm">
+          <Icon name="alert" size={16} class="shrink-0" />
+          <div>
+            <p class="font-semibold">Revisi belum bisa diterapkan</p>
+            <p class="mt-0.5 text-xs">{revPreview.validation_error ?? 'Data revisi tidak valid.'}</p>
+          </div>
+        </div>
+        <div class="mt-4 flex justify-end">
+          <button
+            type="button"
+            class="btn btn-primary min-h-11 rounded-xl px-5 text-xs font-semibold"
+            onclick={() => (showRevPreviewModal = false)}
+          >
+            Kembali Edit
+          </button>
+        </div>
+      {:else}
+        {@const sum = revPreview.summary}
+        <form class="mt-4 flex flex-col gap-4" onsubmit={applySessionRevision} novalidate>
+          <!-- Ringkasan Sebelum vs Sesudah -->
+          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-xs">
+            <div class="rounded-xl bg-base-200/70 p-3">
+              <p class="text-base-content/70">Total Biaya</p>
+              <p class="mt-0.5 num font-bold text-base-content">
+                {formatRupiah(sum.prev_total_cost)} → {formatRupiah(sum.new_total_cost)}
+              </p>
+            </div>
+            <div class="rounded-xl bg-base-200/70 p-3">
+              <p class="text-base-content/70">Perubahan Kas Grup</p>
+              <p class="mt-0.5 num font-bold {sum.delta_kas < 0 ? 'text-warning' : 'text-success'}">
+                {sum.delta_kas > 0 ? '+' : ''}{formatRupiah(sum.delta_kas)}
+              </p>
+            </div>
+            <div class="rounded-xl bg-base-200/70 p-3">
+              <p class="text-base-content/70">Status Sesi Setelah Revisi</p>
+              <p class="mt-0.5 font-bold text-base-content">
+                {sum.next_session_status === 'settled' ? 'Selesai (Semua Lunas)' : 'Ditagih (Ada Sisa Tagihan)'}
+              </p>
+            </div>
+          </div>
+
+          {#if !sum.has_ledger_changes}
+            <div class="rounded-xl border border-info/30 bg-info/10 px-3.5 py-2.5 text-xs text-base-content/85 flex items-start gap-2">
+              <Icon name="info" size={15} class="text-info mt-0.5 shrink-0" />
+              <span>Revisi ini tidak mengubah nominal saldo Buku Kas (Rp 0), tetapi rincian biaya dan riwayat revisi tetap dicatat transparan.</span>
+            </div>
+          {/if}
+
+          <!-- Peringatan Non-Blocking: Over-reimbursed, Kredit Terpakai, & Dampak FIFO -->
+          {#if revPreview.warnings.over_reimbursed.length > 0}
+            <div class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-base-content flex flex-col gap-1">
+              <p class="font-semibold text-warning flex items-center gap-1.5">
+                <Icon name="alert" size={14} class="shrink-0" />
+                <span>Perhatian: Penalang sudah telanjur diganti melebihi talangan baru</span>
+              </p>
+              {#each revPreview.warnings.over_reimbursed as ow (ow.member_id)}
+                <p class="text-base-content/80 num">
+                  • <strong>{ow.display_name}</strong> sudah menerima penggantian {formatRupiah(ow.total_reimbursed)}. Saldo akhirnya menjadi {formatRupiah(ow.projected_balance)}.
+                </p>
+              {/each}
+            </div>
+          {/if}
+
+          {#if revPreview.warnings.prior_credit_consumed.length > 0}
+            <div class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-base-content flex flex-col gap-1">
+              <p class="font-semibold flex items-center gap-1.5">
+                <Icon name="info" size={14} class="text-warning shrink-0" />
+                <span>Catatan: Kelebihan talangan lama sempat terpakai di sesi lain</span>
+              </p>
+              {#each revPreview.warnings.prior_credit_consumed as pc}
+                <p class="text-base-content/80 num">
+                  • <strong>{pc.display_name}</strong>: kredit {formatRupiah(pc.credit_applied)} pada sesi "{pc.session_title}".
+                </p>
+              {/each}
+            </div>
+          {/if}
+
+          {#if revPreview.warnings.fifo_impacted_sessions.length > 0}
+            <div class="rounded-xl border border-info/35 bg-info/10 p-3 text-xs text-base-content flex flex-col gap-1">
+              <p class="font-semibold flex items-center gap-1.5">
+                <Icon name="info" size={14} class="text-info shrink-0" />
+                <span>Potongan otomatis sesi lain ikut diperbarui</span>
+              </p>
+              <p class="text-base-content/80">
+                Sesi terdampak: <strong>{revPreview.warnings.fifo_impacted_sessions.join(', ')}</strong>. Status tagihannya akan disesuaikan otomatis secara atomik.
+              </p>
+            </div>
+          {/if}
+
+          <!-- Perbandingan Per Peserta -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wide text-base-content/75">
+                Dampak ke Peserta ({changedRevMemberDiffs.length} berubah)
+              </h3>
+              {#if unchangedRevMemberDiffs.length > 0}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs text-xs text-primary"
+                  onclick={() => (showUnchangedRevDiffs = !showUnchangedRevDiffs)}
+                >
+                  {showUnchangedRevDiffs
+                    ? 'Sembunyikan yang tetap'
+                    : `Lihat ${unchangedRevMemberDiffs.length} peserta tetap`}
+                </button>
+              {/if}
+            </div>
+
+            {#if changedRevMemberDiffs.length === 0}
+              <p class="rounded-xl bg-base-200/60 px-3.5 py-2.5 text-xs text-base-content/75">
+                Tidak ada perubahan nominal bagian atau tagihan pada masing-masing peserta.
+              </p>
+            {:else}
+              <div class="max-h-60 overflow-y-auto rounded-xl border border-base-300/80 divide-y divide-base-300/70">
+                {#each changedRevMemberDiffs as d (d.member_id)}
+                  <div class="px-3.5 py-2.5 text-xs flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="font-semibold text-base-content">{d.display_name}</span>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        {#if d.prev_status !== d.new_status}
+                          <span class="badge badge-ghost badge-xs">{billStatusLabel(d.prev_status)}</span>
+                          <span class="text-base-content/60">→</span>
+                        {/if}
+                        <span
+                          class={d.new_status === 'paid'
+                            ? 'badge badge-success badge-soft badge-xs'
+                            : d.new_status === 'partial'
+                              ? 'badge badge-info badge-soft badge-xs'
+                              : d.new_status === 'void'
+                                ? 'badge badge-error badge-soft badge-xs'
+                                : d.new_status === 'unpaid'
+                                  ? 'badge badge-warning badge-soft badge-xs'
+                                  : 'badge badge-ghost badge-xs'}
+                        >
+                          {billStatusLabel(d.new_status)}
+                        </span>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-base-content/75 num">
+                      <span>
+                        Bagian: {formatRupiah(d.prev_share)} → <strong class="text-base-content">{formatRupiah(d.new_share)}</strong>
+                        {#if d.prev_talangan !== d.new_talangan}
+                          · Talangan: {formatRupiah(d.prev_talangan)} → <strong class="text-base-content">{formatRupiah(d.new_talangan)}</strong>
+                        {/if}
+                        {#if d.paid_amount > 0}
+                          · Sudah bayar {formatRupiah(d.paid_amount)}
+                        {/if}
+                      </span>
+                      <span class="font-semibold {d.new_remaining_due > 0 ? 'text-warning' : 'text-success'}">
+                        Sisa: {formatRupiah(d.new_remaining_due)}
+                      </span>
+                    </div>
+                    {#if d.projected_balance > 0}
+                      <p class="text-info font-semibold num">
+                        Saldo Perlu Diganti: +{formatRupiah(d.projected_balance)}
+                      </p>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if showUnchangedRevDiffs && unchangedRevMemberDiffs.length > 0}
+              <div class="rounded-xl border border-base-300/70 bg-base-200/35 divide-y divide-base-300/60">
+                {#each unchangedRevMemberDiffs as d (d.member_id)}
+                  <div class="px-3.5 py-2 text-xs flex items-center justify-between gap-2 text-base-content/70 num">
+                    <span>{d.display_name} ({billStatusLabel(d.new_status)})</span>
+                    <span>Bagian {formatRupiah(d.new_share)} · Sisa {formatRupiah(d.new_remaining_due)}</span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <!-- Input Alasan Revisi (Wajib) -->
+          <label class="flex flex-col gap-1.5 text-sm">
+            <span class="font-medium">Alasan Revisi (wajib, tampil di riwayat tagihan)</span>
+            <input
+              type="text"
+              name="rev_reason"
+              data-autofocus
+              aria-invalid={Boolean(revApplyErr)}
+              aria-describedby={revApplyErr ? 'sw-rev-apply-err' : undefined}
+              class={revApplyErr ? 'input input-error min-h-11 w-full rounded-xl' : 'input min-h-11 w-full rounded-xl'}
+              placeholder="Mis. Tambah konsumsi vila & koreksi penalang lapangan"
+              bind:value={revReason}
+              oninput={() => (revApplyErr = null)}
+              maxlength="200"
+              required
+            />
+          </label>
+
+          {#if revApplyErr}
+            <div id="sw-rev-apply-err" role="alert" class="alert alert-error alert-soft text-xs flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-start gap-2 min-w-0 flex-1">
+                <Icon name="alert" size={15} class="shrink-0 mt-0.5" />
+                <span>{revApplyErr}</span>
+              </div>
+              {#if revStaleConflict}
+                <button
+                  type="button"
+                  class="btn btn-outline btn-xs min-h-9 rounded-lg shrink-0"
+                  onclick={async () => {
+                    showRevPreviewModal = false;
+                    revisionMode = false;
+                    revDirty = false;
+                    await loadSession(false);
+                  }}
+                >
+                  Muat Ulang Sesi
+                </button>
+              {/if}
+            </div>
+          {/if}
+
+          <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+              disabled={revApplying}
+              onclick={() => (showRevPreviewModal = false)}
+            >
+              Kembali Edit
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+              disabled={revApplying || revStaleConflict}
+            >
+              {revApplying ? 'Menerapkan…' : 'Terapkan Revisi'}
+            </button>
+          </div>
+        </form>
+      {/if}
+    {/if}
   </Modal>
 
   <!-- Fluid Sheet: Catat Penggantian Penalang (PP-PAY-03) -->

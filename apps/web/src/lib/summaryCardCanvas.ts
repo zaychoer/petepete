@@ -44,8 +44,9 @@ export async function renderSessionSummaryPng(
   const CONTENT_W = W - PAD * 2;
   const hasBudget = Boolean(data.session.target_budget && data.session.target_budget > 0);
   const categories = Object.entries(data.category_totals);
-  const bills = data.bills;
+  const bills = data.bills.filter((b) => b.status !== 'void');
   const paidCount = bills.filter((b) => b.status === 'paid').length;
+  const revisionCount = data.session.revision_count ?? 0;
 
   // Hitung tinggi dinamis kartu (1080 × auto)
   const headerH = 220;
@@ -84,6 +85,20 @@ export async function renderSessionSummaryPng(
   ctx.fillStyle = '#F6FBF9';
   ctx.font = '700 22px "Bricolage Grotesque", system-ui, -apple-system, sans-serif';
   ctx.fillText('PETEPETE', PAD + 58, y + 60);
+
+  // Badge Revisi #N (bila sesi pernah direvisi)
+  if (revisionCount > 0) {
+    const revLabel = `REVISI #${revisionCount}`;
+    ctx.font = '700 19px "Figtree", system-ui, -apple-system, sans-serif';
+    const revW = Math.max(132, Math.ceil(ctx.measureText(revLabel).width) + 36);
+    drawRoundedRect(ctx, PAD + 216, y + 32, revW, 40, 20);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.fillText(revLabel, PAD + 216 + revW / 2, y + 59);
+    ctx.textAlign = 'left';
+  }
 
   // Pill Status Sesi (teks + ikon)
   const statusLabel =

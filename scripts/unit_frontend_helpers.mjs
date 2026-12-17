@@ -39,7 +39,9 @@ const {
   parseRupiahInput,
 } = await import(pathToFileURL(apiBundle).href);
 const {
+  buildBulkSessionBillsMessage,
   buildPersonalBillMessage,
+  buildRevisionUpdateGroupMessage,
   buildRsvpMessage,
   buildShareGroupMessage,
   buildWaUrl,
@@ -140,6 +142,76 @@ runTest('[POS+NEG] Generator WhatsApp merakit wa.me personal & massal tanpa boco
 
   const rsvpMsg = buildRsvpMessage('Futsal Kamis', 'Sesi 15 Des', '2026-12-15T13:00:00Z', null, 'https://app.petepete.id/rsvp/tok');
   assert.ok(rsvpMsg.includes('https://app.petepete.id/rsvp/tok'));
+});
+
+runTest('[POS+NEG] Generator WA Revisi memfilter tagihan void dan menyertakan konteks revisi', () => {
+  const revisedPersonal = buildPersonalBillMessage(
+    'Outing Vila',
+    'Vila Puncak',
+    'Andi',
+    35000,
+    'https://petepete.zaycho.id/bill/tok1',
+    { revisionNo: 2, reason: 'Tambah belanja konsumsi', paidAmount: 50000 },
+  );
+  assert.ok(revisedPersonal.includes('Revisi #2'));
+  assert.ok(revisedPersonal.includes('Tambah belanja konsumsi'));
+  assert.ok(revisedPersonal.includes('Rp 50.000'));
+  assert.ok(revisedPersonal.includes('Rp 35.000'));
+
+  const mockSession = {
+    session: {
+      id: 'ses_1',
+      group_id: 'grp_1',
+      group_name: 'Outing Vila',
+      group_plan: 'free',
+      group_status: 'active',
+      group_share_token: 'shr_1',
+      rounding_unit: 1000,
+      schedule_id: null,
+      title: 'Vila Puncak',
+      starts_at: '2026-12-20T10:00:00Z',
+      ends_at: null,
+      target_budget: null,
+      status: 'billed',
+      rsvp_token: 'rsvp_1',
+      rsvp_version: 2,
+      issued_txn_id: 'txn_1',
+      revision_count: 1,
+      last_revised_at: '2026-12-20T12:00:00Z',
+      created_at: '2026-12-19T10:00:00Z',
+    },
+    host_member_id: 'mem_1',
+    suggested_categories: [],
+    total_cost: 300000,
+    category_totals: {},
+    kas_balance: 2000,
+    treasury_balance: 100000,
+    cost_items: [],
+    participants: [],
+    bills: [
+      { id: 'b1', member_id: 'm1', display_name: 'Andi', phone: null, share: 150000, credit_applied: 0, amount_due: 150000, paid_amount: 100000, fifo_credit_applied: 0, remaining_due: 50000, status: 'partial', bill_token: 't1', created_at: '2026-12-19T10:00:00Z' },
+      { id: 'b2', member_id: 'm2', display_name: 'Budi', phone: null, share: 150000, credit_applied: 150000, amount_due: 0, paid_amount: 0, fifo_credit_applied: 0, remaining_due: 0, status: 'paid', bill_token: 't2', created_at: '2026-12-19T10:00:00Z' },
+      { id: 'b3', member_id: 'm3', display_name: 'Doni Batal', phone: null, share: 0, credit_applied: 0, amount_due: 0, paid_amount: 0, fifo_credit_applied: 0, remaining_due: 0, status: 'void', bill_token: 't3', created_at: '2026-12-19T10:00:00Z' },
+    ],
+    payments: [],
+    credit_members: [{ member_id: 'm2', display_name: 'Budi', role: 'member', balance: 150000 }],
+    revisions: [
+      { id: 'rev_1', revision_no: 1, reason: 'Tambah konsumsi malam', ledger_txn_id: 'txn_2', prev_total_cost: 200000, new_total_cost: 300000, kas_delta_change: 0, created_at: '2026-12-20T12:00:00Z' },
+    ],
+    preview: null,
+  };
+
+  const bulkMsg = buildBulkSessionBillsMessage(mockSession, 'https://petepete.zaycho.id');
+  assert.ok(bulkMsg.includes('Revisi #1'));
+  assert.ok(bulkMsg.includes('Lunas 1/2'));
+  assert.ok(!bulkMsg.includes('Doni Batal'));
+
+  const revGroupMsg = buildRevisionUpdateGroupMessage(mockSession, 'https://petepete.zaycho.id');
+  assert.ok(revGroupMsg.includes('Revisi #1'));
+  assert.ok(revGroupMsg.includes('Tambah konsumsi malam'));
+  assert.ok(revGroupMsg.includes('Perlu Diganti'));
+  assert.ok(revGroupMsg.includes('Budi: +Rp 150.000'));
+  assert.ok(!revGroupMsg.includes('Doni Batal'));
 });
 
 console.log(`\n══════════════════════════════════════════════════`);

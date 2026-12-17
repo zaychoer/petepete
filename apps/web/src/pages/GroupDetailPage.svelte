@@ -500,6 +500,7 @@
 
   const LEDGER_KIND_BADGE: Record<LedgerTxnItem['kind'], { label: string; cls: string }> = {
     session_issue: { label: 'Terbit Tagihan', cls: 'badge-primary badge-soft' },
+    session_revision: { label: 'Revisi Tagihan', cls: 'badge-info badge-soft' },
     bill_payment: { label: 'Pembayaran', cls: 'badge-success badge-soft' },
     reimbursement: { label: 'Penggantian', cls: 'badge-info badge-soft' },
     kas_expense: { label: 'Pakai Kas', cls: 'badge-warning badge-soft' },
@@ -1553,6 +1554,11 @@
                         Selesai
                       </span>
                     {/if}
+                    {#if (s.revision_count ?? 0) > 0}
+                      <span class="badge badge-secondary badge-soft badge-xs num">
+                        Direvisi ×{s.revision_count}
+                      </span>
+                    {/if}
                   </div>
                   <p class="mt-0.5 text-xs text-base-content/70">
                     {formatDateId(s.starts_at)}{s.ends_at ? ` – ${formatDateId(s.ends_at)}` : ''}
@@ -1698,6 +1704,7 @@
               >
                 <option value="">Semua jenis</option>
                 <option value="session_issue">Terbit Tagihan</option>
+                <option value="session_revision">Revisi Tagihan</option>
                 <option value="bill_payment">Pembayaran</option>
                 <option value="reimbursement">Penggantian</option>
                 <option value="kas_expense">Pengeluaran Kas</option>

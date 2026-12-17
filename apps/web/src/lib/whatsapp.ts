@@ -53,15 +53,32 @@ export function buildPersonalBillMessage(
   displayName: string,
   remainingDue: number,
   billUrl: string,
+  revision?: {
+    revisionNo: number;
+    reason?: string | null;
+    paidAmount?: number;
+  } | null,
 ): string {
-  return [
-    `Halo ${displayName} 👋`,
-    `Ini rincian patungan *${sessionTitle}* (${groupName}).`,
-    `Sisa tagihan: *${formatRupiah(remainingDue)}*`,
-    '',
-    'Cek rincian pos biaya & nomor rekening transfer di sini ya:',
-    billUrl,
-  ].join('\n');
+  const lines = [`Halo ${displayName} 👋`];
+  if (revision && revision.revisionNo > 0) {
+    lines.push(
+      `Ada pembaruan tagihan *${sessionTitle}* (${groupName}) pada *Revisi #${revision.revisionNo}*.`,
+    );
+    if (revision.reason) {
+      lines.push(`Alasan: ${revision.reason}`);
+    }
+    if (revision.paidAmount && revision.paidAmount > 0) {
+      lines.push(`Sudah kamu bayar sebelumnya: ${formatRupiah(revision.paidAmount)}`);
+    }
+    lines.push(`Sisa tagihan terbaru: *${formatRupiah(remainingDue)}*`);
+  } else {
+    lines.push(`Ini rincian patungan *${sessionTitle}* (${groupName}).`);
+    lines.push(`Sisa tagihan: *${formatRupiah(remainingDue)}*`);
+  }
+  lines.push('');
+  lines.push('Cek rincian pos biaya & nomor rekening transfer di sini ya:');
+  lines.push(billUrl);
+  return lines.join('\n');
 }
 
 export function buildBulkSessionBillsMessage(
@@ -69,15 +86,19 @@ export function buildBulkSessionBillsMessage(
   origin: string,
 ): string {
   const dateLabel = data.session.ends_at
-    ? `${formatDateId(data.session.starts_at)} – ${formatDateId(data.session.ends_at)}`
+    ? `${formatDateId(data.session.starts_at)} - ${formatDateId(data.session.ends_at)}`
     : formatDateId(data.session.starts_at);
-  const paidCount = data.bills.filter((b) => b.status === 'paid').length;
+  const activeBills = data.bills.filter((b) => b.status !== 'void');
+  const paidCount = activeBills.filter((b) => b.status === 'paid').length;
+  const revCount = data.session.revision_count ?? 0;
   const shareUrl = `${origin}/share/${data.session.group_share_token}`;
 
   const lines: string[] = [
-    `*Rekap Patungan: ${data.session.title}*`,
+    revCount > 0
+      ? `*Rekap Patungan: ${data.session.title} (Revisi #${revCount})*`
+      : `*Rekap Patungan: ${data.session.title}*`,
     `${data.session.group_name} · ${dateLabel}`,
-    `Total biaya: *${formatRupiah(data.total_cost)}* · Lunas ${paidCount}/${data.bills.length}`,
+    `Total biaya: *${formatRupiah(data.total_cost)}* · Lunas ${paidCount}/${activeBills.length}`,
   ];
 
   if (data.session.target_budget && data.session.target_budget > 0) {
@@ -88,7 +109,7 @@ export function buildBulkSessionBillsMessage(
 
   lines.push('');
   lines.push('*Status Tagihan:*');
-  for (const b of data.bills) {
+  for (const b of activeBills) {
     if (b.status === 'paid') {
       lines.push(`• ${b.display_name}: ✅ Lunas`);
     } else if (b.status === 'partial') {
@@ -101,6 +122,52 @@ export function buildBulkSessionBillsMessage(
   lines.push('');
   lines.push(`Saldo Kas Grup: *${formatRupiah(data.kas_balance)}*`);
   lines.push(`Cek rincian lengkap & rekening transfer (tanpa login):`);
+  lines.push(shareUrl);
+
+  return lines.join('\n');
+}
+
+export function buildRevisionUpdateGroupMessage(
+  data: SessionWorkspacePayload,
+  origin: string,
+  overrideRevision?: { revisionNo: number; reason: string } | null,
+): string {
+  const latestRev = data.revisions && data.revisions.length > 0 ? data.revisions[0] : null;
+  const revisionNo = overrideRevision?.revisionNo ?? latestRev?.revision_no ?? data.session.revision_count ?? 1;
+  const reason = overrideRevision?.reason ?? latestRev?.reason ?? 'Pembaruan data tagihan';
+  const activeBills = data.bills.filter((b) => b.status !== 'void');
+  const paidCount = activeBills.filter((b) => b.status === 'paid').length;
+  const shareUrl = `${origin}/share/${data.session.group_share_token}`;
+
+  const lines: string[] = [
+    `Halo teman-teman *${data.session.group_name}* 👋`,
+    `Tagihan *${data.session.title}* baru diperbarui (*Revisi #${revisionNo}*).`,
+    `Alasan: ${reason}`,
+    `Total biaya terbaru: *${formatRupiah(data.total_cost)}* · Lunas ${paidCount}/${activeBills.length}`,
+    '',
+    '*Status Tagihan Terbaru:*',
+  ];
+
+  for (const b of activeBills) {
+    if (b.status === 'paid') {
+      lines.push(`• ${b.display_name}: ✅ Lunas`);
+    } else if (b.status === 'partial') {
+      lines.push(`• ${b.display_name}: ⏳ Sisa *${formatRupiah(b.remaining_due)}* (sudah bayar ${formatRupiah(b.paid_amount)})`);
+    } else {
+      lines.push(`• ${b.display_name}: ⏳ *${formatRupiah(b.remaining_due)}*`);
+    }
+  }
+
+  if (data.credit_members.length > 0) {
+    lines.push('');
+    lines.push('*Saldo Perlu Diganti (Talangan / Kredit):*');
+    for (const cm of data.credit_members) {
+      lines.push(`• ${cm.display_name}: +${formatRupiah(cm.balance)}`);
+    }
+  }
+
+  lines.push('');
+  lines.push('Cek rincian biaya, riwayat revisi, & nomor rekening di sini (tanpa login):');
   lines.push(shareUrl);
 
   return lines.join('\n');
