@@ -489,8 +489,67 @@ export function formatRupiah(amount: number): string {
 }
 
 /**
- * Mengurai nilai input nominal Rupiah dengan aman, baik berupa `string` maupun `number | null`
- * (karena `bind:value` pada `<input type="number">` di Svelte menghasilkan `number | null`).
+ * Memformat input nominal Rupiah dengan pemisah ribuan titik (`.`), mis. `"1500000"` -> `"1.500.000"`.
+ * Mengabaikan karakter non-digit, membatasi maksimal 12 digit, dan menghilangkan nol di depan
+ * (tetap mempertahankan `"0"` tunggal bila pengguna mengetik nol).
+ */
+export function formatRupiahInput(val: string | number | null | undefined): string {
+  if (val === null || val === undefined) return '';
+  const raw =
+    typeof val === 'number'
+      ? Number.isFinite(val)
+        ? String(Math.max(0, Math.trunc(val)))
+        : ''
+      : val;
+  const digits = raw.replace(/\D/g, '').slice(0, 12);
+  if (!digits) return '';
+  const normalized = digits.replace(/^0+(?=\d)/, '');
+  return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/**
+ * Menerapkan pemformatan ribuan bertitik pada `<input>` sambil menjaga posisi kursor (caret)
+ * agar nyaman dipakai saat menyisipkan atau menghapus digit di tengah nominal.
+ */
+export function applyRupiahInput(el: HTMLInputElement): string {
+  const raw = el.value;
+  const selStart = el.selectionStart ?? raw.length;
+  const digitsBeforeCaret = raw.slice(0, selStart).replace(/\D/g, '').length;
+  const formatted = formatRupiahInput(raw);
+
+  if (el.value !== formatted) {
+    el.value = formatted;
+  }
+
+  let nextCaret = formatted.length;
+  if (digitsBeforeCaret === 0) {
+    nextCaret = 0;
+  } else {
+    let seenDigits = 0;
+    for (let i = 0; i < formatted.length; i++) {
+      if (formatted[i] >= '0' && formatted[i] <= '9') {
+        seenDigits++;
+        if (seenDigits === digitsBeforeCaret) {
+          nextCaret = i + 1;
+          break;
+        }
+      }
+    }
+  }
+
+  if (typeof document !== 'undefined' && document.activeElement === el) {
+    try {
+      el.setSelectionRange(nextCaret, nextCaret);
+    } catch {
+      // Abaikan bila browser tidak mendukung selectionRange pada input ini
+    }
+  }
+
+  return formatted;
+}
+
+/**
+ * Mengurai nilai input nominal Rupiah dengan aman, baik berupa `string` bertitik maupun `number | null`.
  */
 export function parseRupiahInput(val: string | number | null | undefined): number | null {
   if (val === null || val === undefined) return null;

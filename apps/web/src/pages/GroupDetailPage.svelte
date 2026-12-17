@@ -3,9 +3,11 @@
   import {
     apiRequest,
     ApiClientError,
+    applyRupiahInput,
     formatDateId,
     formatDateTimeId,
     formatRupiah,
+    formatRupiahInput,
     formatWeight,
     newIdempotencyKey,
     parseRupiahInput,
@@ -415,7 +417,7 @@
 
   function openReimburseModal(m: MemberBalanceSummary) {
     reimbTarget = m;
-    reimbAmount = String(m.balance);
+    reimbAmount = formatRupiahInput(m.balance);
     reimbNotes = '';
     reimbModalErr = null;
   }
@@ -900,14 +902,17 @@
       <label class="flex flex-col gap-1.5 text-xs">
         <span class="font-semibold text-base-content/85">Target Budget Rp (opsional)</span>
         <input
-          type="number"
+          type="text"
           name="session_budget"
           inputmode="numeric"
-          min="0"
-          step="1"
+          autocomplete="off"
           class="input num min-h-11 w-full rounded-xl"
-          placeholder="Mis. 500000"
-          bind:value={newSessBudget}
+          placeholder="Mis. 500.000"
+          value={newSessBudget}
+          oninput={(e) => {
+            newSessBudget = applyRupiahInput(e.currentTarget);
+            if (sessError) sessError = null;
+          }}
         />
       </label>
     </div>
@@ -1133,15 +1138,17 @@
         <label class="flex flex-col gap-1 text-xs">
           <span class="text-base-content/75">Nominal (Rp)</span>
           <input
-            type="number"
+            type="text"
             name="tpl_price"
             inputmode="numeric"
-            min="0"
-            step="1"
+            autocomplete="off"
             class="input num min-h-11 w-full rounded-xl bg-base-100"
-            placeholder="Mis. 350000"
-            bind:value={tplPrice}
-            oninput={() => (tplError = null)}
+            placeholder="Mis. 350.000"
+            value={tplPrice}
+            oninput={(e) => {
+              tplPrice = applyRupiahInput(e.currentTarget);
+              tplError = null;
+            }}
           />
         </label>
         <div class="flex items-end">
@@ -2210,18 +2217,20 @@
         <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Nominal (Rp)</span>
           <input
-            type="number"
+            type="text"
             name="kas_amount"
             data-autofocus
             inputmode="numeric"
-            min="1"
-            max={balances.kas_balance}
-            step="1"
+            autocomplete="off"
             aria-invalid={Boolean(kasModalErr)}
             aria-describedby={kasModalErr ? 'gd-kas-error' : undefined}
             class={kasModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-            bind:value={kasAmount}
-            oninput={() => (kasModalErr = null)}
+            placeholder="Mis. 50.000"
+            value={kasAmount}
+            oninput={(e) => {
+              kasAmount = applyRupiahInput(e.currentTarget);
+              kasModalErr = null;
+            }}
             required
           />
         </label>
@@ -2278,18 +2287,20 @@
         <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Nominal Penggantian (Rp)</span>
           <input
-            type="number"
+            type="text"
             name="reimb_amount"
             data-autofocus
             inputmode="numeric"
-            min="1"
-            max={reimbTarget.balance}
-            step="1"
+            autocomplete="off"
             aria-invalid={Boolean(reimbModalErr)}
             aria-describedby={reimbModalErr ? 'gd-reimb-error' : undefined}
             class={reimbModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-            bind:value={reimbAmount}
-            oninput={() => (reimbModalErr = null)}
+            placeholder="Mis. 150.000"
+            value={reimbAmount}
+            oninput={(e) => {
+              reimbAmount = applyRupiahInput(e.currentTarget);
+              reimbModalErr = null;
+            }}
             required
           />
         </label>

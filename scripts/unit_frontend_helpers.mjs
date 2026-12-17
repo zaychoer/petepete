@@ -33,6 +33,7 @@ execFileSync(esbuildBin, [
 
 const {
   formatRupiah,
+  formatRupiahInput,
   formatWeight,
   isEmbeddedWebView,
   parseRupiahInput,
@@ -82,6 +83,24 @@ runTest('[POS] formatRupiah memformat positif, nol, negatif dengan pemisah titik
   assert.equal(formatRupiah(0), 'Rp 0');
   assert.equal(formatRupiah(50000), 'Rp 50.000');
   assert.equal(formatRupiah(-125000), '-Rp 125.000');
+});
+
+runTest('[POS+NEG] formatRupiahInput memformat nominal dengan pemisah titik ribuan dan menormalisasi input kotor', () => {
+  assert.equal(formatRupiahInput(''), '');
+  assert.equal(formatRupiahInput(null), '');
+  assert.equal(formatRupiahInput(undefined), '');
+  assert.equal(formatRupiahInput('abc'), '');
+  assert.equal(formatRupiahInput('0'), '0');
+  assert.equal(formatRupiahInput('000'), '0');
+  assert.equal(formatRupiahInput('050000'), '50.000');
+  assert.equal(formatRupiahInput('139500'), '139.500');
+  assert.equal(formatRupiahInput('5000000'), '5.000.000');
+  assert.equal(formatRupiahInput('Rp 1.250.000'), '1.250.000');
+  assert.equal(formatRupiahInput(3700000), '3.700.000');
+  assert.equal(formatRupiahInput(0), '0');
+  assert.equal(formatRupiahInput(Number.NaN), '');
+  assert.equal(formatRupiahInput('999999999999999'), '999.999.999.999');
+  assert.equal(parseRupiahInput(formatRupiahInput(1092000)), 1092000);
 });
 
 runTest('[POS] formatWeight memformat bobot centi ke tampilan desimal Indonesia', () => {

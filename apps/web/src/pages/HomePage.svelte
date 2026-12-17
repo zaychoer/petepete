@@ -3,6 +3,7 @@
   import {
     apiRequest,
     ApiClientError,
+    applyRupiahInput,
     formatRupiah,
     parseRupiahInput,
     type CreateGroupResponse,
@@ -56,12 +57,6 @@
     const m = String(now.getMonth() + 1).padStart(2, '0');
     const d = String(now.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
-  }
-
-  function formatThousandsInput(raw: string): string {
-    const digits = raw.replace(/\D/g, '').slice(0, 12);
-    if (!digits) return '';
-    return Number(digits).toLocaleString('id-ID');
   }
 
   // --- Simulasi interaktif contoh data (khusus halaman mendarat sebelum login) ---
@@ -497,11 +492,12 @@
             type="text"
             name="target_budget"
             inputmode="numeric"
+            autocomplete="off"
             class="input num min-h-11 w-full rounded-xl"
             placeholder="Mis. 5.000.000"
             value={targetBudget}
             oninput={(e) => {
-              targetBudget = formatThousandsInput((e.currentTarget as HTMLInputElement).value);
+              targetBudget = applyRupiahInput(e.currentTarget);
             }}
           />
         </label>

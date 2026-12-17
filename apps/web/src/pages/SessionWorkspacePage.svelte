@@ -4,9 +4,11 @@
     apiRequest,
     apiRequestWithEtag,
     ApiClientError,
+    applyRupiahInput,
     formatDateId,
     formatDateTimeId,
     formatRupiah,
+    formatRupiahInput,
     formatWeight,
     newIdempotencyKey,
     parseRupiahInput,
@@ -268,7 +270,7 @@
   function openBudgetEditor() {
     budgetInput =
       data?.session.target_budget && data.session.target_budget > 0
-        ? String(data.session.target_budget)
+        ? formatRupiahInput(data.session.target_budget)
         : '';
     editingBudget = true;
     budgetErr = null;
@@ -741,7 +743,7 @@
   function openPaymentModal(bill: BillItem, mode: 'full' | 'partial' = 'partial') {
     payModalBill = bill;
     payModalMode = mode;
-    payAmount = String(bill.remaining_due);
+    payAmount = formatRupiahInput(bill.remaining_due);
     payMethod = lastPayMethod;
     payNotes = '';
     payModalErr = null;
@@ -909,7 +911,7 @@
 
   function openReimburseModal(member: CreditMemberSummary) {
     reimbMember = member;
-    reimbAmount = String(member.balance);
+    reimbAmount = formatRupiahInput(member.balance);
     reimbNotes = '';
     reimbModalErr = null;
   }
@@ -1310,17 +1312,19 @@
               <label class="flex flex-1 min-w-0 flex-col gap-1 text-xs">
                 <span class="font-semibold text-base-content/85">Target Budget Sesi (Rp)</span>
                 <input
-                  type="number"
+                  type="text"
                   name="target_budget"
                   inputmode="numeric"
-                  min="0"
-                  step="1"
+                  autocomplete="off"
                   aria-invalid={Boolean(budgetErr)}
                   aria-describedby={budgetErr ? 'sw-budget-err' : undefined}
                   class={budgetErr ? 'input input-error num min-h-11 w-full rounded-xl bg-base-100' : 'input num min-h-11 w-full rounded-xl bg-base-100'}
-                  placeholder="Mis. 3700000 (kosongkan untuk hapus)"
-                  bind:value={budgetInput}
-                  oninput={() => (budgetErr = null)}
+                  placeholder="Mis. 3.700.000 (kosongkan untuk hapus)"
+                  value={budgetInput}
+                  oninput={(e) => {
+                    budgetInput = applyRupiahInput(e.currentTarget);
+                    budgetErr = null;
+                  }}
                 />
               </label>
               <div class="flex flex-wrap items-center gap-2">
@@ -2098,19 +2102,21 @@
                 <label class="flex flex-col gap-1.5 text-xs">
                   <span class="font-semibold text-base-content/85">Nominal (Rp)</span>
                   <input
-                    type="number"
+                    type="text"
                     name="cost_amount"
                     inputmode="numeric"
-                    min="1"
-                    step="1"
+                    autocomplete="off"
                     aria-invalid={Boolean(costFormErr && (parsedCostUnitPrice === null || parsedCostUnitPrice <= 0))}
                     aria-describedby={costFormErr ? 'sw-cost-err' : undefined}
                     class={costFormErr && (parsedCostUnitPrice === null || parsedCostUnitPrice <= 0)
                       ? 'input input-error num min-h-11 w-full rounded-xl'
                       : 'input num min-h-11 w-full rounded-xl'}
-                    placeholder="Mis. 139500"
-                    bind:value={costAmount}
-                    oninput={() => (costFormErr = null)}
+                    placeholder="Mis. 139.500"
+                    value={costAmount}
+                    oninput={(e) => {
+                      costAmount = applyRupiahInput(e.currentTarget);
+                      costFormErr = null;
+                    }}
                     required
                   />
                 </label>
@@ -2402,15 +2408,17 @@
                       <option value={200}>2×</option>
                     </select>
                     <input
-                      type="number"
+                      type="text"
                       inputmode="numeric"
+                      autocomplete="off"
                       aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
-                      min="0"
-                      step="1"
                       class="input num min-h-11 w-32 rounded-xl text-xs"
                       placeholder="Kustom Rp"
                       disabled={updatingMemberId === p.member_id}
-                      value={p.custom_amount ?? ''}
+                      value={p.custom_amount !== null ? formatRupiahInput(p.custom_amount) : ''}
+                      oninput={(e) => {
+                        applyRupiahInput(e.currentTarget);
+                      }}
                       onchange={(e) => {
                         const raw = (e.currentTarget as HTMLInputElement).value.trim();
                         if (raw === '') {
@@ -2521,7 +2529,7 @@
               class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
               onclick={() => {
                 payModalMode = 'partial';
-                payAmount = String(payModalBill?.remaining_due ?? '');
+                payAmount = formatRupiahInput(payModalBill?.remaining_due);
                 payModalErr = null;
               }}
             >
@@ -2537,7 +2545,7 @@
                 class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-success"
                 onclick={() => {
                   payModalMode = 'full';
-                  payAmount = String(payModalBill?.remaining_due ?? '');
+                  payAmount = formatRupiahInput(payModalBill?.remaining_due);
                   payModalErr = null;
                 }}
               >
@@ -2546,18 +2554,20 @@
             </div>
             <input
               id="sw-pay-amount"
-              type="number"
+              type="text"
               name="pay_amount"
               data-autofocus
               inputmode="numeric"
-              min="1"
-              max={payModalBill.remaining_due}
-              step="1"
+              autocomplete="off"
               aria-invalid={Boolean(payModalErr)}
               aria-describedby={payModalErr ? 'sw-pay-err' : undefined}
               class={payModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-              bind:value={payAmount}
-              oninput={() => (payModalErr = null)}
+              placeholder="Mis. 50.000"
+              value={payAmount}
+              oninput={(e) => {
+                payAmount = applyRupiahInput(e.currentTarget);
+                payModalErr = null;
+              }}
               required
             />
           </div>
@@ -2703,18 +2713,20 @@
         <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Nominal Penggantian (Rp)</span>
           <input
-            type="number"
+            type="text"
             name="reimb_amount"
             data-autofocus
             inputmode="numeric"
-            min="1"
-            max={reimbMember.balance}
-            step="1"
+            autocomplete="off"
             aria-invalid={Boolean(reimbModalErr)}
             aria-describedby={reimbModalErr ? 'sw-reimb-err' : undefined}
             class={reimbModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-            bind:value={reimbAmount}
-            oninput={() => (reimbModalErr = null)}
+            placeholder="Mis. 150.000"
+            value={reimbAmount}
+            oninput={(e) => {
+              reimbAmount = applyRupiahInput(e.currentTarget);
+              reimbModalErr = null;
+            }}
             required
           />
         </label>
