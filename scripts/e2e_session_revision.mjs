@@ -827,6 +827,123 @@ async function run() {
     assert.equal(ws3Final.json.data.revisions.length, 0);
   });
 
+  await test('[NEG-4 + POS-7] Kelebihan bayar opt-in (case Bedul Fams 500k vs tagihan 449.5k -> Perlu Diganti +50.5k -> Ganti)', async () => {
+    const { cookie: cookie4 } = await loginViaConsoleOtp(`e2e_overpay_${runId}@example.com`, 'Host Overpay');
+    const g4 = await req('/api/groups', {
+      method: 'POST',
+      cookie: cookie4,
+      body: { name: `Overpay Group ${runId}`, template: 'liburan', rounding_unit: 1 },
+    });
+    assert.equal(g4.status, 200, g4.text);
+    const gid4 = g4.json.data.group.id;
+
+    const mBedul = (
+      await req(`/api/groups/${gid4}/members`, {
+        method: 'POST',
+        cookie: cookie4,
+        body: { display_name: 'Bedul Fams', role: 'member' },
+      })
+    ).json.data.id;
+
+    const s4Id = (
+      await req(`/api/groups/${gid4}/sessions`, {
+        method: 'POST',
+        cookie: cookie4,
+        body: { title: 'Outing Overpay', starts_at: '2026-12-20T10:00:00Z' },
+      })
+    ).json.data.id;
+    const ws40 = await req(`/api/sessions/${s4Id}`, { cookie: cookie4 });
+    const mHost = ws40.json.data.host_member_id;
+
+    // Total 1.000.000 dibagi 2 (Host & Bedul masing-masing 500.000): Host nalangin 949.500, Bedul nalangin 50.500
+    await req(`/api/sessions/${s4Id}/costs`, {
+      method: 'POST',
+      cookie: cookie4,
+      body: {
+        category: 'Penginapan / Vila',
+        label: 'Sewa Vila',
+        quantity: 1,
+        unit_price: 949500,
+        paid_by_member_id: mHost,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    await req(`/api/sessions/${s4Id}/costs`, {
+      method: 'POST',
+      cookie: cookie4,
+      body: {
+        category: 'Logistik & Makan',
+        label: 'Es & Galon',
+        quantity: 1,
+        unit_price: 50500,
+        paid_by_member_id: mBedul,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    await req(`/api/sessions/${s4Id}/issue`, {
+      method: 'POST',
+      cookie: cookie4,
+      headers: { 'Idempotency-Key': idem('ovp_iss') },
+    });
+
+    const ws41 = await req(`/api/sessions/${s4Id}`, { cookie: cookie4 });
+    const bedulBill = ws41.json.data.bills.find((b) => b.member_id === mBedul);
+    assert.equal(bedulBill.share, 500000);
+    assert.equal(bedulBill.credit_applied, 50500);
+    assert.equal(bedulBill.remaining_due, 449500);
+
+    // [NEG] Tanpa allow_overpayment -> wajib ditolak 400
+    const negPay = await req(`/api/bills/${bedulBill.id}/payments`, {
+      method: 'POST',
+      cookie: cookie4,
+      headers: { 'Idempotency-Key': idem('ovp_neg') },
+      body: { amount: 500000, method: 'bank_transfer' },
+    });
+    assert.equal(negPay.status, 400, negPay.text);
+    assert.equal(negPay.json.error.code, 'INVALID_PAYMENT_AMOUNT');
+
+    // [POS] Dengan allow_overpayment: true -> Lunas, treasury +500.000, Bedul masuk Perlu Diganti +50.500
+    const posPay = await req(`/api/bills/${bedulBill.id}/payments`, {
+      method: 'POST',
+      cookie: cookie4,
+      headers: { 'Idempotency-Key': idem('ovp_pos') },
+      body: { amount: 500000, method: 'bank_transfer', allow_overpayment: true },
+    });
+    assert.equal(posPay.status, 200, posPay.text);
+    assert.equal(posPay.json.data.bill_status, 'paid');
+    assert.equal(posPay.json.data.remaining_due, 0);
+    assert.equal(posPay.json.data.overpayment_credit, 50500);
+
+    const ws42 = await req(`/api/sessions/${s4Id}`, { cookie: cookie4 });
+    assert.equal(ws42.json.data.session.status, 'settled');
+    assert.equal(ws42.json.data.treasury_balance, 500000);
+    const bedulCredit = ws42.json.data.credit_members.find((cm) => cm.member_id === mBedul);
+    assert.equal(bedulCredit?.balance, 50500);
+
+    // PublicBill menampilkan member_credit_balance = 50.500
+    const pubBedul = await req(`/api/public/bills/${bedulBill.bill_token}`);
+    assert.equal(pubBedul.status, 200, pubBedul.text);
+    assert.equal(pubBedul.json.data.bill.status, 'paid');
+    assert.equal(pubBedul.json.data.member_credit_balance, 50500);
+
+    // Bendahara ganti balik 50.500 ke Bedul -> saldo Bedul 0, Dana di Bendahara 449.500, total 3-akun = 0
+    const reimb = await req(`/api/groups/${gid4}/reimbursements`, {
+      method: 'POST',
+      cookie: cookie4,
+      headers: { 'Idempotency-Key': idem('ovp_reimb') },
+      body: { member_id: mBedul, amount: 50500, notes: 'Ganti talangan Bedul' },
+    });
+    assert.equal(reimb.status, 200, reimb.text);
+
+    const bal4 = await req(`/api/groups/${gid4}/balances`, { cookie: cookie4 });
+    assert.equal(bal4.status, 200, bal4.text);
+    assert.equal(bal4.json.data.treasury_balance, 449500);
+    const sumMembers = bal4.json.data.members.reduce((acc, m) => acc + m.balance, 0);
+    assert.equal(sumMembers + bal4.json.data.kas_balance + bal4.json.data.raw_holding_balance, 0);
+  });
+
   console.log(`\n══════════════════════════════════════════════════`);
   console.log(`Hasil Session Revision E2E: ${passed} LULUS, ${failed} GAGAL`);
   console.log(`══════════════════════════════════════════════════\n`);

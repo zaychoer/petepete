@@ -58,6 +58,8 @@ pub struct RecordPaymentRequest {
     pub method: String,
     pub paid_at: Option<String>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub allow_overpayment: bool,
 }
 
 /// `POST /api/bills/:bid/payments` — catat pembayaran penuh atau cicilan bertahap (`PP-PAY-01`).
@@ -144,15 +146,23 @@ pub async fn record_bill_payment(
         ));
     }
 
-    if body.amount <= 0 || body.amount > remaining_due {
+    if body.amount <= 0 {
+        return Err(ApiError::bad_request(
+            "INVALID_PAYMENT_AMOUNT",
+            "Nominal pembayaran harus lebih dari Rp0.",
+        ));
+    }
+    if !body.allow_overpayment && body.amount > remaining_due {
         return Err(ApiError::bad_request(
             "INVALID_PAYMENT_AMOUNT",
             format!(
-                "Nominal pembayaran harus lebih dari Rp0 dan maksimal sisa tagihan (Rp {}).",
+                "Nominal pembayaran harus lebih dari Rp0 dan maksimal sisa tagihan (Rp {}). Aktifkan opsi kelebihan bayar jika peserta memang sudah membayar lebih.",
                 remaining_due
             ),
         ));
     }
+
+    let overpayment_credit = (body.amount - remaining_due).max(0);
 
     let txn = BalancedLedgerTxn::bill_payment(&bill.member_id, body.amount)
         .map_err(|e| ApiError::bad_request("INVALID_LEDGER_TXN", e.to_string()))?;
@@ -290,6 +300,7 @@ pub async fn record_bill_payment(
         "amount": body.amount,
         "paid_amount": new_paid_amount,
         "remaining_due": new_remaining,
+        "overpayment_credit": overpayment_credit,
         "bill_status": new_bill_status,
         "session_settled": should_settle_session,
         "idempotent_replay": false

@@ -202,14 +202,25 @@
     return false;
   }
 
-  // Modal Catat Pembayaran / Lunas / Cicilan (PP-PAY-01)
+  // Modal Catat Pembayaran / Lunas / Cicilan / Kelebihan Bayar (PP-PAY-01)
   let payModalBill = $state<BillItem | null>(null);
   let payModalMode = $state<'full' | 'partial'>('full');
   let payAmount = $state('');
   let payMethod = $state<PaymentMethod>(readLastPayMethod());
   let payNotes = $state('');
+  let payAllowOverpayment = $state(false);
   let paySaving = $state(false);
   let payModalErr = $state<string | null>(null);
+
+  const parsedPayAmount = $derived(parseRupiahInput(payAmount));
+  const payOverpaymentExcess = $derived(
+    payModalBill &&
+      payModalMode === 'partial' &&
+      parsedPayAmount !== null &&
+      parsedPayAmount > payModalBill.remaining_due
+      ? parsedPayAmount - payModalBill.remaining_due
+      : 0,
+  );
 
   // Modal Catat Penggantian Penalang (PP-PAY-03)
   let reimbMember = $state<CreditMemberSummary | null>(null);
@@ -1277,6 +1288,7 @@
     payAmount = formatRupiahInput(bill.remaining_due);
     payMethod = lastPayMethod;
     payNotes = '';
+    payAllowOverpayment = false;
     payModalErr = null;
   }
 
@@ -1341,8 +1353,9 @@
       payModalErr = `Nominal pembayaran harus lebih dari ${formatRupiah(0)}.`;
       return;
     }
-    if (amt > payModalBill.remaining_due) {
-      payModalErr = `Nominal melebihi sisa tagihan (${formatRupiah(payModalBill.remaining_due)}).`;
+    const isOverpayment = amt > payModalBill.remaining_due;
+    if (isOverpayment && !payAllowOverpayment) {
+      payModalErr = `Nominal melebihi sisa tagihan (${formatRupiah(payModalBill.remaining_due)}). Centang opsi kelebihan bayar di atas jika peserta memang sudah membayar lebih.`;
       return;
     }
     paySaving = true;
@@ -1353,24 +1366,34 @@
         ledger_txn_id?: string;
         bill_status: string;
         session_settled: boolean;
+        overpayment_credit?: number;
       }>(`/api/bills/${payModalBill.id}/payments`, {
         method: 'POST',
         headers: { 'Idempotency-Key': newIdempotencyKey() },
         body: JSON.stringify({
           amount: amt,
           method: payMethod,
+          allow_overpayment: isOverpayment,
           notes:
             payNotes.trim() ||
-            (payModalMode === 'full' ? 'Pelunasan penuh' : null),
+            (isOverpayment
+              ? `Bayar lebih ${formatRupiah(amt - payModalBill.remaining_due)} (masuk Perlu Diganti)`
+              : payModalMode === 'full'
+                ? 'Pelunasan penuh'
+                : null),
         }),
       });
       const memberName = payModalBill.display_name;
       const methodLabel = PAYMENT_METHOD_LABELS[payMethod] ?? payMethod;
+      const overCredit = res.overpayment_credit ?? 0;
       payModalBill = null;
+      payAllowOverpayment = false;
       showToast(
-        res.session_settled
-          ? `${memberName} Lunas (${methodLabel}). Semua tagihan sesi ini selesai!`
-          : `${memberName} ${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'} ${formatRupiah(amt)} (${methodLabel})`,
+        overCredit > 0
+          ? `${memberName} Lunas (${formatRupiah(amt)}). Kelebihan ${formatRupiah(overCredit)} masuk ke Perlu Diganti!`
+          : res.session_settled
+            ? `${memberName} Lunas (${methodLabel}). Semua tagihan sesi ini selesai!`
+            : `${memberName} ${res.bill_status === 'paid' ? 'Lunas' : 'Cicilan'} ${formatRupiah(amt)} (${methodLabel})`,
         res.ledger_txn_id ? { txnId: res.ledger_txn_id, memberName } : null,
       );
       await loadSession(false);
@@ -2520,10 +2543,16 @@
                   {#each data.credit_members as cm (cm.member_id)}
                     {@const fronted = memberFrontedInSession(cm.member_id)}
                     {@const share = memberShareInSession(cm.member_id)}
+                    {@const memberBill = data.bills.find((b) => b.member_id === cm.member_id && b.status !== 'void')}
+                    {@const overpaidAmt = memberBill && memberBill.paid_amount > memberBill.amount_due ? memberBill.paid_amount - memberBill.amount_due : 0}
                     <div class="px-4 py-3.5 flex flex-nowrap items-center justify-between gap-3 sm:px-5">
                       <div class="min-w-0 flex-1">
                         <p class="font-semibold text-sm text-base-content">{cm.display_name}</p>
-                        {#if fronted > 0}
+                        {#if overpaidAmt > 0}
+                          <p class="mt-0.5 text-xs text-base-content/70 num">
+                            Kelebihan bayar {formatRupiah(overpaidAmt)}{fronted > 0 ? ` · Talangan ${formatRupiah(fronted)}` : ''}
+                          </p>
+                        {:else if fronted > 0}
                           <p class="mt-0.5 text-xs text-base-content/70 num">
                             Talangan sesi ini {formatRupiah(fronted)}{share !== null ? ` minus Porsi ${formatRupiah(share)}` : ''}
                           </p>
@@ -3327,10 +3356,17 @@
   <Modal open={Boolean(payModalBill)} label="Catat pembayaran" onClose={() => (payModalBill = null)}>
     {#if payModalBill}
       <h2 class="font-display text-lg font-bold text-base-content">
-        {payModalMode === 'full' ? 'Tandai Lunas' : 'Catat Cicilan'}: {payModalBill.display_name}
+        {payModalMode === 'full'
+          ? 'Tandai Lunas'
+          : payOverpaymentExcess > 0
+            ? 'Catat Bayar Lebih'
+            : 'Catat Pembayaran'}: {payModalBill.display_name}
       </h2>
       <p class="mt-1 text-xs text-base-content/75">
         Sisa tagihan saat ini: <strong class="num text-base-content">{formatRupiah(payModalBill.remaining_due)}</strong>
+        {#if payModalBill.credit_applied > 0}
+          <span class="num"> (Bagian {formatRupiah(payModalBill.share)} dipotong talangan {formatRupiah(payModalBill.credit_applied)})</span>
+        {/if}
       </p>
 
       <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitInstallment} novalidate>
@@ -3348,26 +3384,47 @@
               onclick={() => {
                 payModalMode = 'partial';
                 payAmount = formatRupiahInput(payModalBill?.remaining_due);
+                payAllowOverpayment = false;
                 payModalErr = null;
               }}
             >
-              Ubah jadi cicilan
+              Ubah nominal
             </button>
           </div>
+          {#if payModalBill.credit_applied > 0 && payModalBill.paid_amount === 0 && payModalBill.share > payModalBill.remaining_due}
+            {@const preOffsetExcess = payModalBill.share - payModalBill.remaining_due}
+            <button
+              type="button"
+              class="rounded-xl border border-info/35 bg-info/10 px-3.5 py-2.5 text-left text-xs text-base-content hover:bg-info/15 transition-colors flex items-start gap-2"
+              onclick={() => {
+                if (!payModalBill) return;
+                payModalMode = 'partial';
+                payAmount = formatRupiahInput(payModalBill.share);
+                payAllowOverpayment = true;
+                payModalErr = null;
+              }}
+            >
+              <Icon name="wallet" size={15} class="text-info mt-0.5 shrink-0" />
+              <span class="leading-relaxed">
+                <strong>Sudah terlanjur bayar penuh {formatRupiah(payModalBill.share)}</strong> sebelum dipotong talangan? Ketuk untuk catat {formatRupiah(payModalBill.share)} dan masukkan <strong class="text-info">+{formatRupiah(preOffsetExcess)}</strong> ke <strong>Perlu Diganti</strong>.
+              </span>
+            </button>
+          {/if}
         {:else}
           <div class="flex flex-col gap-1.5 text-sm">
             <div class="flex items-center justify-between gap-2">
-              <label for="sw-pay-amount" class="font-medium">Nominal Cicilan (Rp)</label>
+              <label for="sw-pay-amount" class="font-medium">Nominal Dibayar (Rp)</label>
               <button
                 type="button"
                 class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-success"
                 onclick={() => {
                   payModalMode = 'full';
                   payAmount = formatRupiahInput(payModalBill?.remaining_due);
+                  payAllowOverpayment = false;
                   payModalErr = null;
                 }}
               >
-                Lunasi penuh
+                Lunasi pas ({formatRupiah(payModalBill.remaining_due)})
               </button>
             </div>
             <input
@@ -3380,15 +3437,38 @@
               aria-invalid={Boolean(payModalErr)}
               aria-describedby={payModalErr ? 'sw-pay-err' : undefined}
               class={payModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-              placeholder="Mis. 50.000"
+              placeholder="Mis. 500.000"
               value={payAmount}
               oninput={(e) => {
                 payAmount = applyRupiahInput(e.currentTarget);
                 payModalErr = null;
+                const nextParsed = parseRupiahInput(payAmount);
+                if (!payModalBill || nextParsed === null || nextParsed <= payModalBill.remaining_due) {
+                  payAllowOverpayment = false;
+                }
               }}
               required
             />
           </div>
+
+          {#if payOverpaymentExcess > 0}
+            <div class="rounded-xl border border-info/35 bg-info/10 p-3.5 text-xs text-base-content flex flex-col gap-2">
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-primary mt-0.5"
+                  bind:checked={payAllowOverpayment}
+                  onchange={() => (payModalErr = null)}
+                />
+                <span class="leading-relaxed">
+                  <strong>Terima kelebihan bayar {formatRupiah(payOverpaymentExcess)} masuk ke Perlu Diganti</strong>
+                  <span class="block mt-0.5 text-base-content/75">
+                    Tagihan langsung Lunas, Dana di Bendahara bertambah <strong class="num">{formatRupiah(parsedPayAmount ?? 0)}</strong>, dan kelebihan <strong class="num text-info">+{formatRupiah(payOverpaymentExcess)}</strong> otomatis masuk daftar <strong>Perlu Diganti</strong> untuk {payModalBill.display_name}.
+                  </span>
+                </span>
+              </label>
+            </div>
+          {/if}
         {/if}
 
         <div class="flex flex-col gap-1.5 text-sm">
@@ -3451,6 +3531,8 @@
               Menyimpan…
             {:else if payModalMode === 'full'}
               Konfirmasi Lunas ({formatRupiah(payModalBill.remaining_due)})
+            {:else if payOverpaymentExcess > 0}
+              Simpan &amp; Catat Kelebihan (+{formatRupiah(payOverpaymentExcess)})
             {:else}
               Simpan Cicilan
             {/if}
