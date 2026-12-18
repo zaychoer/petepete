@@ -3,6 +3,7 @@
 import {
   formatDateId,
   formatRupiah,
+  formatSessionScheduleId,
   type OverdueBillReminder,
   type SessionWorkspacePayload,
 } from './api';
@@ -37,7 +38,7 @@ export function buildRsvpMessage(
   endsAt: string | null,
   rsvpUrl: string,
 ): string {
-  const dateLabel = endsAt ? `${formatDateId(startsAt)} – ${formatDateId(endsAt)}` : formatDateId(startsAt);
+  const dateLabel = formatSessionScheduleId(startsAt, endsAt);
   return [
     `Halo *${groupName}*! 🙌`,
     `Yuk konfirmasi kehadiran untuk *${sessionTitle}* (${dateLabel}).`,

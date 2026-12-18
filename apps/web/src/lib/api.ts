@@ -723,6 +723,92 @@ export function formatDateId(iso: string): string {
   });
 }
 
+export function formatTimeId(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
+}
+
+export function formatSessionScheduleId(startsAt: string, endsAt: string | null): string {
+  const start = new Date(startsAt);
+  if (Number.isNaN(start.getTime())) return startsAt;
+  const dayFmt = new Intl.DateTimeFormat('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const startDate = dayFmt.format(start);
+  const startTime = formatTimeId(startsAt);
+  if (!endsAt) return `${startDate} · ${startTime}`;
+  const end = new Date(endsAt);
+  if (Number.isNaN(end.getTime())) return `${startDate} · ${startTime}`;
+  const endDate = dayFmt.format(end);
+  const endTime = formatTimeId(endsAt);
+  if (startDate === endDate) {
+    return startTime === endTime
+      ? `${startDate} · ${startTime}`
+      : `${startDate} · ${startTime} - ${endTime}`;
+  }
+  return `${startDate}, ${startTime} - ${endDate}, ${endTime}`;
+}
+
+export function toLocalDateInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function toLocalTimeInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const h = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${h}:${min}`;
+}
+
+export function combineLocalDateTimeToIso(
+  dateStr: string,
+  timeStr?: string | null,
+): string | null {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!dateMatch) return null;
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+
+  let hour = 19;
+  let minute = 0;
+  const cleanTime = (timeStr ?? '').trim();
+  if (cleanTime) {
+    const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(cleanTime);
+    if (!timeMatch) return null;
+    hour = Number(timeMatch[1]);
+    minute = Number(timeMatch[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  }
+
+  const dt = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (
+    Number.isNaN(dt.getTime()) ||
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return dt.toISOString();
+}
+
 export function formatDateTimeId(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

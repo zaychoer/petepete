@@ -5,14 +5,17 @@
     apiRequestWithEtag,
     ApiClientError,
     applyRupiahInput,
-    formatDateId,
+    combineLocalDateTimeToIso,
     formatDateTimeId,
     formatRupiah,
     formatRupiahInput,
+    formatSessionScheduleId,
     formatWeight,
     newIdempotencyKey,
     parseRupiahInput,
     PAYMENT_METHOD_LABELS,
+    toLocalDateInput,
+    toLocalTimeInput,
     type BillItem,
     type CostItemDetail,
     type CreditMemberSummary,
@@ -277,6 +280,81 @@
   let budgetInput = $state('');
   let savingBudget = $state(false);
   let budgetErr = $state<string | null>(null);
+
+  // Fluid Sheet Edit Info & Jadwal Sesi (PATCH /api/sessions/:sid)
+  let showEditSessionModal = $state(false);
+  let editSessTitle = $state('');
+  let editSessStartDate = $state('');
+  let editSessStartTime = $state('19:00');
+  let editSessEndDate = $state('');
+  let editSessEndTime = $state('');
+  let editSessSaving = $state(false);
+  let editSessErr = $state<string | null>(null);
+
+  function openEditSessionModal() {
+    if (!data) return;
+    editSessTitle = data.session.title;
+    editSessStartDate = toLocalDateInput(data.session.starts_at);
+    editSessStartTime = toLocalTimeInput(data.session.starts_at) || '19:00';
+    editSessEndDate = toLocalDateInput(data.session.ends_at);
+    editSessEndTime = toLocalTimeInput(data.session.ends_at);
+    editSessErr = null;
+    showEditSessionModal = true;
+  }
+
+  async function saveSessionInfo(e: SubmitEvent) {
+    e.preventDefault();
+    if (!data || editSessSaving) return;
+    editSessErr = null;
+
+    const title = editSessTitle.trim();
+    if (!title || title.length > 80) {
+      editSessErr = 'Judul sesi wajib diisi (maksimal 80 karakter).';
+      return;
+    }
+    const startsIso = combineLocalDateTimeToIso(editSessStartDate, editSessStartTime);
+    if (!startsIso) {
+      editSessErr = 'Tanggal dan jam mulai sesi tidak valid.';
+      return;
+    }
+
+    let endsIso = '';
+    const hasEndDate = editSessEndDate.trim().length > 0;
+    const hasEndTime = editSessEndTime.trim().length > 0;
+    if (hasEndDate || hasEndTime) {
+      const effectiveEndDate = hasEndDate ? editSessEndDate.trim() : editSessStartDate.trim();
+      const effectiveEndTime = hasEndTime ? editSessEndTime.trim() : editSessStartTime.trim() || '19:00';
+      const parsedEnd = combineLocalDateTimeToIso(effectiveEndDate, effectiveEndTime);
+      if (!parsedEnd) {
+        editSessErr = 'Tanggal atau jam selesai sesi tidak valid.';
+        return;
+      }
+      if (Date.parse(parsedEnd) < Date.parse(startsIso)) {
+        editSessErr = 'Waktu selesai tidak boleh lebih awal dari waktu mulai.';
+        return;
+      }
+      endsIso = parsedEnd;
+    }
+
+    editSessSaving = true;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title,
+          starts_at: startsIso,
+          ends_at: endsIso,
+        }),
+      });
+      showEditSessionModal = false;
+      showToast('Info & jadwal sesi diperbarui.');
+      await loadSession(false);
+    } catch (err) {
+      editSessErr = err instanceof ApiClientError ? err.message : 'Gagal memperbarui jadwal sesi.';
+    } finally {
+      editSessSaving = false;
+    }
+  }
 
   const visibleTabs = $derived<WorkspaceTab[]>(
     data && data.session.status === 'draft'
@@ -1504,10 +1582,7 @@
 
   const dateRangeLabel = $derived.by(() => {
     if (!data) return '';
-    const s = formatDateId(data.session.starts_at);
-    if (!data.session.ends_at) return s;
-    const e = formatDateId(data.session.ends_at);
-    return e !== s ? `${s} - ${e}` : s;
+    return formatSessionScheduleId(data.session.starts_at, data.session.ends_at);
   });
 
   const activePaymentsCount = $derived(
@@ -1709,11 +1784,23 @@
                 </span>
               {/if}
             </div>
-            <p class="mt-1 text-xs text-base-content/70">
-              <time datetime={data.session.starts_at}>{dateRangeLabel}</time>
-              · Total biaya <strong class="num text-base-content">{formatRupiah(displayedTotalCost)}</strong>
-              · Pembulatan <span class="num text-base-content/85">{formatRupiah(data.session.rounding_unit)}</span>
-            </p>
+            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/70">
+              <span>
+                <time datetime={data.session.starts_at}>{dateRangeLabel}</time>
+                · Total biaya <strong class="num text-base-content">{formatRupiah(displayedTotalCost)}</strong>
+                · Pembulatan <span class="num text-base-content/85">{formatRupiah(data.session.rounding_unit)}</span>
+              </span>
+              {#if data.session.group_status !== 'archived'}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs min-h-8 rounded-lg px-2 text-xs font-semibold text-primary gap-1"
+                  onclick={openEditSessionModal}
+                >
+                  <Icon name="calendar" size={12} />
+                  <span>Edit Jadwal</span>
+                </button>
+              {/if}
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
             {#if data.session.status === 'draft'}
@@ -3174,6 +3261,130 @@
       </div>
     {/if}
   {/if}
+
+  <!-- Fluid Sheet: Edit Info & Jadwal Sesi (PATCH /api/sessions/:sid) -->
+  <Modal
+    open={showEditSessionModal}
+    label="Edit info dan jadwal sesi"
+    boxClass="max-w-lg"
+    onClose={() => {
+      if (!editSessSaving) showEditSessionModal = false;
+    }}
+  >
+    <h2 class="font-display text-lg font-bold text-base-content">Edit Info &amp; Jadwal Sesi</h2>
+    <p class="mt-1 text-xs text-base-content/75">
+      Perubahan judul, tanggal, dan jam otomatis diperbarui pada halaman RSVP dan tagihan publik.
+    </p>
+    <form class="mt-4 flex flex-col gap-3.5" onsubmit={saveSessionInfo} novalidate>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Judul Sesi / Acara</span>
+        <input
+          type="text"
+          name="edit_sess_title"
+          data-autofocus
+          class="input min-h-11 w-full rounded-xl"
+          bind:value={editSessTitle}
+          oninput={() => (editSessErr = null)}
+          maxlength="80"
+          required
+        />
+      </label>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Tanggal Mulai</span>
+          <input
+            type="date"
+            name="edit_sess_start_date"
+            class="input min-h-11 w-full rounded-xl"
+            bind:value={editSessStartDate}
+            onchange={() => {
+              if (editSessEndDate && editSessStartDate && editSessEndDate < editSessStartDate) {
+                editSessEndDate = editSessStartDate;
+              }
+              editSessErr = null;
+            }}
+            required
+          />
+        </label>
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Jam Mulai</span>
+          <input
+            type="time"
+            name="edit_sess_start_time"
+            class="input num min-h-11 w-full rounded-xl"
+            bind:value={editSessStartTime}
+            onchange={() => (editSessErr = null)}
+            required
+          />
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Tanggal Selesai (opsional)</span>
+          <input
+            type="date"
+            name="edit_sess_end_date"
+            min={editSessStartDate}
+            class="input min-h-11 w-full rounded-xl"
+            bind:value={editSessEndDate}
+            onchange={() => (editSessErr = null)}
+          />
+        </label>
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Jam Selesai (opsional)</span>
+          <input
+            type="time"
+            name="edit_sess_end_time"
+            class="input num min-h-11 w-full rounded-xl"
+            bind:value={editSessEndTime}
+            onchange={() => (editSessErr = null)}
+          />
+        </label>
+      </div>
+      {#if editSessEndDate || editSessEndTime}
+        <div class="-mt-1 flex justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs text-xs text-base-content/70"
+            onclick={() => {
+              editSessEndDate = '';
+              editSessEndTime = '';
+              editSessErr = null;
+            }}
+          >
+            Hapus waktu selesai
+          </button>
+        </div>
+      {/if}
+
+      {#if editSessErr}
+        <div role="alert" class="alert alert-error alert-soft text-xs">
+          <Icon name="alert" size={15} class="shrink-0" />
+          <span>{editSessErr}</span>
+        </div>
+      {/if}
+
+      <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={editSessSaving}
+          onclick={() => (showEditSessionModal = false)}
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+          disabled={editSessSaving}
+        >
+          {editSessSaving ? 'Menyimpan…' : 'Simpan Jadwal'}
+        </button>
+      </div>
+    </form>
+  </Modal>
 
   <!-- Fluid Sheet: Edit Pos Biaya (draft only) -->
   <Modal

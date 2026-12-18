@@ -32,11 +32,14 @@ execFileSync(esbuildBin, [
 ]);
 
 const {
+  combineLocalDateTimeToIso,
   formatRupiah,
   formatRupiahInput,
   formatWeight,
   isEmbeddedWebView,
   parseRupiahInput,
+  toLocalDateInput,
+  toLocalTimeInput,
 } = await import(pathToFileURL(apiBundle).href);
 const {
   buildBulkSessionBillsMessage,
@@ -212,6 +215,21 @@ runTest('[POS+NEG] Generator WA Revisi memfilter tagihan void dan menyertakan ko
   assert.ok(revGroupMsg.includes('Perlu Diganti'));
   assert.ok(revGroupMsg.includes('Budi: +Rp 150.000'));
   assert.ok(!revGroupMsg.includes('Doni Batal'));
+});
+
+runTest('[POS+NEG] Helper tanggal & jam lokal (combineLocalDateTimeToIso / toLocalDateInput / toLocalTimeInput) roundtrip akurat', () => {
+  const iso = combineLocalDateTimeToIso('2026-12-19', '20:30');
+  assert.ok(iso);
+  assert.equal(toLocalDateInput(iso), '2026-12-19');
+  assert.equal(toLocalTimeInput(iso), '20:30');
+
+  const defaultTimeIso = combineLocalDateTimeToIso('2026-12-19', '');
+  assert.ok(defaultTimeIso);
+  assert.equal(toLocalTimeInput(defaultTimeIso), '19:00');
+
+  assert.equal(combineLocalDateTimeToIso('invalid', '19:00'), null);
+  assert.equal(combineLocalDateTimeToIso('2026-12-19', '25:00'), null);
+  assert.equal(combineLocalDateTimeToIso('2026-02-31', '10:00'), null);
 });
 
 console.log(`\n══════════════════════════════════════════════════`);

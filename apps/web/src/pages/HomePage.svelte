@@ -4,6 +4,7 @@
     apiRequest,
     ApiClientError,
     applyRupiahInput,
+    combineLocalDateTimeToIso,
     formatRupiah,
     parseRupiahInput,
     type CreateGroupResponse,
@@ -242,6 +243,7 @@
   let template = $state('futsal');
   let name = $state('');
   let startDate = $state(todayLocalIso());
+  let startTime = $state('09:00');
   let endDate = $state('');
   let targetBudget = $state('');
   let addSchedule = $state(false);
@@ -268,6 +270,7 @@
   function resetForm() {
     name = '';
     startDate = todayLocalIso();
+    startTime = '09:00';
     endDate = '';
     targetBudget = '';
     addSchedule = false;
@@ -345,10 +348,14 @@
       };
       if (mode === 'one_off') {
         const parsedBudget = parseRupiahInput(targetBudget);
+        const startsIso = combineLocalDateTimeToIso(startDate, startTime) ?? `${startDate}T02:00:00Z`;
+        const endsIso = endDate.trim()
+          ? combineLocalDateTimeToIso(endDate, '23:59')
+          : null;
         body.initial_session = {
           title: trimmedName,
-          starts_at: `${startDate}T00:00:00Z`,
-          ends_at: endDate.trim() ? `${endDate}T23:59:59Z` : null,
+          starts_at: startsIso,
+          ends_at: endsIso,
           target_budget: parsedBudget && parsedBudget > 0 ? parsedBudget : null,
         };
       } else if (addSchedule) {
@@ -456,7 +463,7 @@
     </label>
 
     {#if mode === 'one_off'}
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="flex flex-col gap-1.5 text-xs">
           <span class="font-medium text-base-content/85">Tanggal mulai</span>
           <input
@@ -470,6 +477,17 @@
               if (endDate && startDate && endDate < startDate) endDate = startDate;
               dateError = null;
             }}
+            required
+          />
+        </label>
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-medium text-base-content/85">Jam mulai</span>
+          <input
+            type="time"
+            name="start_time"
+            class="input num min-h-11 w-full rounded-xl"
+            bind:value={startTime}
+            onchange={() => (dateError = null)}
             required
           />
         </label>

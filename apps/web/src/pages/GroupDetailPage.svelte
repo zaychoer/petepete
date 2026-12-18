@@ -4,9 +4,11 @@
     apiRequest,
     ApiClientError,
     applyRupiahInput,
+    combineLocalDateTimeToIso,
     formatDateId,
     formatDateTimeId,
     formatRupiah,
+    formatSessionScheduleId,
     formatRupiahInput,
     formatWeight,
     newIdempotencyKey,
@@ -160,6 +162,7 @@
   // Form buat sesi baru (PP-SES-02)
   let newSessTitle = $state('');
   let newSessStart = $state(todayLocalIso());
+  let newSessStartTime = $state('19:00');
   let newSessEnd = $state('');
   let newSessBudget = $state('');
   let creatingSession = $state(false);
@@ -526,6 +529,15 @@
       return;
     }
 
+    const startsIso = combineLocalDateTimeToIso(newSessStart, newSessStartTime);
+    if (!startsIso) {
+      sessError = 'Tanggal dan jam mulai sesi tidak valid.';
+      return;
+    }
+    const endsIso = newSessEnd.trim()
+      ? combineLocalDateTimeToIso(newSessEnd, newSessStartTime)
+      : null;
+
     creatingSession = true;
     try {
       const parsedBudget = parseRupiahInput(newSessBudget);
@@ -533,12 +545,13 @@
         method: 'POST',
         body: JSON.stringify({
           title: trimmedTitle,
-          starts_at: `${newSessStart}T12:00:00Z`,
-          ends_at: newSessEnd.trim() ? `${newSessEnd}T12:00:00Z` : null,
+          starts_at: startsIso,
+          ends_at: endsIso,
           target_budget: parsedBudget && parsedBudget > 0 ? parsedBudget : null,
         }),
       });
       newSessTitle = '';
+      newSessStartTime = '19:00';
       newSessEnd = '';
       newSessBudget = '';
       showCreateSessionSheet = false;
@@ -872,7 +885,7 @@
         required
       />
     </label>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <label class="flex flex-col gap-1.5 text-xs">
         <span class="font-semibold text-base-content/85">Tanggal Mulai</span>
         <input
@@ -882,6 +895,19 @@
           bind:value={newSessStart}
           onchange={() => {
             if (newSessEnd && newSessStart && newSessEnd < newSessStart) newSessEnd = newSessStart;
+            if (sessError) sessError = null;
+          }}
+          required
+        />
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Jam Mulai</span>
+        <input
+          type="time"
+          name="session_start_time"
+          class="input num min-h-11 w-full rounded-xl"
+          bind:value={newSessStartTime}
+          onchange={() => {
             if (sessError) sessError = null;
           }}
           required
@@ -1561,7 +1587,7 @@
                     {/if}
                   </div>
                   <p class="mt-0.5 text-xs text-base-content/70">
-                    {formatDateId(s.starts_at)}{s.ends_at ? ` – ${formatDateId(s.ends_at)}` : ''}
+                    {formatSessionScheduleId(s.starts_at, s.ends_at)}
                     · Total <span class="num font-medium text-base-content/85">{formatRupiah(s.total_cost)}</span>
                     {#if s.status !== 'draft'}
                       · Lunas <span class="num font-medium text-base-content/85">{s.paid_count}/{s.billed_count}</span>
