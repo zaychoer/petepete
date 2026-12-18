@@ -8,6 +8,7 @@
   import HomePage from './pages/HomePage.svelte';
   import LoginPage from './pages/LoginPage.svelte';
   import AccountPage from './pages/AccountPage.svelte';
+  import AdminPage from './pages/AdminPage.svelte';
   import GroupDetailPage from './pages/GroupDetailPage.svelte';
   import SessionWorkspacePage from './pages/SessionWorkspacePage.svelte';
   import PublicRsvpPage from './pages/PublicRsvpPage.svelte';
@@ -57,6 +58,8 @@
       document.title = 'Masuk Host : Petepete';
     } else if (pathname === '/account') {
       document.title = 'Akun & Privasi : Petepete';
+    } else if (pathname === '/admin') {
+      document.title = 'Pengaturan Admin : Petepete';
     } else if (pathname === '/privacy') {
       document.title = 'Kebijakan Privasi : Petepete';
     } else if (pathname === '/terms') {
@@ -176,6 +179,20 @@
         </button>
 
         {#if me}
+          {#if me.is_admin}
+            <button
+              type="button"
+              class={pathname === '/admin'
+                ? 'btn btn-sm min-h-11 rounded-full border border-primary/45 bg-base-100 px-2.5 font-semibold text-primary hover:bg-base-300/50 gap-1.5 sm:px-3.5'
+                : 'btn btn-sm min-h-11 rounded-full border-0 bg-base-100 px-2.5 text-base-content hover:bg-base-300/60 gap-1.5 sm:px-3.5'}
+              aria-current={pathname === '/admin' ? 'page' : undefined}
+              aria-label="Pengaturan Admin"
+              onclick={() => navigate('/admin')}
+            >
+              <Icon name="sliders" size={14} />
+              <span class="hidden sm:inline text-xs font-semibold">Admin</span>
+            </button>
+          {/if}
           <button
             type="button"
             class={pathname === '/account'
@@ -252,6 +269,8 @@
         </div>
         <div class="skeleton h-48 w-full rounded-box"></div>
       </div>
+    {:else if pathname === '/admin' && me}
+      <AdminPage {me} onPlanChanged={refreshSession} onNavigate={navigate} />
     {:else if pathname === '/account' && me}
       <AccountPage
         {me}

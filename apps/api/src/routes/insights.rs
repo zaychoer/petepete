@@ -23,6 +23,76 @@ pub const FREE_MAX_ACTIVE_SCHEDULES: i64 = 1;
 pub const FREE_MAX_PARTICIPANTS_PER_SESSION: i64 = 20;
 pub const PRO_MAX_PARTICIPANTS_PER_SESSION: i64 = 60;
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PlanQuotaSettings {
+    pub free_max_active_groups: i64,
+    pub free_max_active_schedules: i64,
+    pub free_max_participants_per_session: i64,
+    pub pro_max_participants_per_session: i64,
+}
+
+impl Default for PlanQuotaSettings {
+    fn default() -> Self {
+        Self {
+            free_max_active_groups: FREE_MAX_ACTIVE_GROUPS,
+            free_max_active_schedules: FREE_MAX_ACTIVE_SCHEDULES,
+            free_max_participants_per_session: FREE_MAX_PARTICIPANTS_PER_SESSION,
+            pro_max_participants_per_session: PRO_MAX_PARTICIPANTS_PER_SESSION,
+        }
+    }
+}
+
+/// Memuat pengaturan kuota paket dinamis dari tabel `app_settings` dengan fallback aman ke nilai bawaan.
+pub async fn load_plan_quota_settings(db: &D1Database) -> PlanQuotaSettings {
+    let mut cfg = PlanQuotaSettings::default();
+    #[derive(Deserialize)]
+    struct SettingRow {
+        key: String,
+        value: String,
+    }
+    let Ok(res) = db
+        .prepare(
+            "SELECT key, value FROM app_settings
+             WHERE key IN (
+                 'free_max_active_groups',
+                 'free_max_active_schedules',
+                 'free_max_participants_per_session',
+                 'pro_max_participants_per_session'
+             )",
+        )
+        .all()
+        .await
+    else {
+        return cfg;
+    };
+    let Ok(rows) = res.results::<SettingRow>() else {
+        return cfg;
+    };
+    for r in rows {
+        if let Ok(v) = r.value.trim().parse::<i64>() {
+            match r.key.as_str() {
+                "free_max_active_groups" if (1..=1000).contains(&v) => {
+                    cfg.free_max_active_groups = v;
+                }
+                "free_max_active_schedules" if (1..=100).contains(&v) => {
+                    cfg.free_max_active_schedules = v;
+                }
+                "free_max_participants_per_session" if (2..=500).contains(&v) => {
+                    cfg.free_max_participants_per_session = v;
+                }
+                "pro_max_participants_per_session" if (2..=1000).contains(&v) => {
+                    cfg.pro_max_participants_per_session = v;
+                }
+                _ => {}
+            }
+        }
+    }
+    if cfg.pro_max_participants_per_session < cfg.free_max_participants_per_session {
+        cfg.pro_max_participants_per_session = cfg.free_max_participants_per_session;
+    }
+    cfg
+}
+
 /// Catat kunjungan tautan publik tanpa PII (`share` | `rsvp` | `bill`) secara best-effort.
 pub async fn record_public_link_view(db: &D1Database, group_id: &str, link_kind: &str) {
     if !matches!(link_kind, "share" | "rsvp" | "bill") {
@@ -314,6 +384,7 @@ pub async fn get_group_metrics(
         .unwrap_or(0);
 
     let is_pro = plan == "pro";
+    let quota_settings = load_plan_quota_settings(&db).await;
 
     Ok(ok_json(json!({
         "plan": plan,
@@ -333,10 +404,10 @@ pub async fn get_group_metrics(
         },
         "quota": {
             "active_groups": active_groups,
-            "max_active_groups": if is_pro { serde_json::Value::Null } else { json!(FREE_MAX_ACTIVE_GROUPS) },
+            "max_active_groups": if is_pro { serde_json::Value::Null } else { json!(quota_settings.free_max_active_groups) },
             "active_schedules": active_schedules,
-            "max_active_schedules": if is_pro { serde_json::Value::Null } else { json!(FREE_MAX_ACTIVE_SCHEDULES) },
-            "max_participants_per_session": if is_pro { PRO_MAX_PARTICIPANTS_PER_SESSION } else { FREE_MAX_PARTICIPANTS_PER_SESSION },
+            "max_active_schedules": if is_pro { serde_json::Value::Null } else { json!(quota_settings.free_max_active_schedules) },
+            "max_participants_per_session": if is_pro { quota_settings.pro_max_participants_per_session } else { quota_settings.free_max_participants_per_session },
         }
     })))
 }

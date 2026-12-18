@@ -1187,10 +1187,11 @@ pub async fn upsert_participant(
             exists_flag: 0,
             total_cnt: 0,
         });
+    let quota_settings = crate::routes::insights::load_plan_quota_settings(&db).await;
     let max_cap = if hdr.group_plan == "pro" {
-        crate::routes::insights::PRO_MAX_PARTICIPANTS_PER_SESSION
+        quota_settings.pro_max_participants_per_session
     } else {
-        crate::routes::insights::FREE_MAX_PARTICIPANTS_PER_SESSION
+        quota_settings.free_max_participants_per_session
     };
     if cap_check.exists_flag == 0 && cap_check.total_cnt >= max_cap {
         return Err(ApiError::forbidden(

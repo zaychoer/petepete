@@ -181,6 +181,42 @@ pub async fn require_group_host(
     }
 }
 
+/// Mengurai daftar email admin dari string `ADMIN_EMAILS` (dipisahkan koma, case-insensitive).
+pub fn parse_admin_emails(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s.contains('@'))
+        .collect()
+}
+
+/// Mengecek apakah email pengguna terdaftar pada env var `ADMIN_EMAILS`.
+pub fn is_admin_email(env: &Env, email: Option<&str>) -> bool {
+    let Some(email) = email.map(|e| e.trim().to_ascii_lowercase()) else {
+        return false;
+    };
+    if email.is_empty() {
+        return false;
+    }
+    let Ok(raw) = env.var("ADMIN_EMAILS") else {
+        return false;
+    };
+    parse_admin_emails(&raw.to_string())
+        .iter()
+        .any(|allowed| allowed == &email)
+}
+
+/// Otorisasi ketat Admin: wajib login dengan sesi valid dan email terdaftar di `ADMIN_EMAILS`.
+pub async fn require_admin_user(env: &Env, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
+    let user = require_auth_user(env, headers).await?;
+    if !is_admin_email(env, user.email.as_deref()) {
+        return Err(ApiError::forbidden(
+            "FORBIDDEN_ADMIN",
+            "Halaman ini hanya dapat diakses oleh Admin Petepete.",
+        ));
+    }
+    Ok(user)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +234,12 @@ mod tests {
             Some("tok_12345")
         );
         assert_eq!(extract_cookie(&headers, "missing"), None);
+    }
+
+    #[test]
+    fn parses_admin_emails_case_insensitively() {
+        let list = parse_admin_emails(" Admin@Petepete.id , ,zaycho25@gmail.com, invalid ");
+        assert_eq!(list, vec!["admin@petepete.id", "zaycho25@gmail.com"]);
+        assert!(parse_admin_emails("   ").is_empty());
     }
 }

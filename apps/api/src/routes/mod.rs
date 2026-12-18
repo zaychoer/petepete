@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod auth;
 pub mod groups;
 pub mod health;

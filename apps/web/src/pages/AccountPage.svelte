@@ -386,6 +386,27 @@
       <h2 class="font-display text-base font-bold text-base-content">Privasi, Data &amp; Sesi</h2>
     </div>
 
+    {#if me.is_admin}
+      <button
+        type="button"
+        class="pt-row-interactive flex min-h-11 w-full items-center justify-between gap-3 px-5 py-3.5 text-left"
+        onclick={() => onNavigate('/admin')}
+      >
+        <span class="flex min-w-0 items-center gap-3">
+          <Icon name="sliders" size={18} class="shrink-0 text-primary" />
+          <span class="min-w-0">
+            <span class="block text-sm font-semibold text-base-content">
+              Pengaturan Admin &amp; Kuota Paket
+            </span>
+            <span class="block text-xs text-base-content/75">
+              Atur batas grup Paket Gratis dan kelola status Host Pro
+            </span>
+          </span>
+        </span>
+        <Icon name="arrow-right" size={15} class="shrink-0 text-base-content/55" />
+      </button>
+    {/if}
+
     <button
       type="button"
       class="pt-row-interactive flex min-h-11 w-full items-center justify-between gap-3 px-5 py-3.5 text-left"

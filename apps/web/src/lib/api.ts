@@ -15,6 +15,56 @@ export interface MeProfile {
   display_name: string;
   active_group_count: number;
   billed_session_count: number;
+  is_admin?: boolean;
+}
+
+export interface AdminQuotaSettings {
+  free_max_active_groups: number;
+  free_max_active_schedules: number;
+  free_max_participants_per_session: number;
+  pro_max_participants_per_session: number;
+}
+
+export interface AdminSettingsPayload {
+  settings: AdminQuotaSettings;
+  defaults: AdminQuotaSettings;
+  updated_at: string | null;
+  summary: {
+    total_users: number;
+    total_groups: number;
+    active_groups: number;
+    pro_groups: number;
+    free_groups: number;
+  };
+}
+
+export interface AdminHostItem {
+  id: string;
+  email: string | null;
+  display_name: string;
+  created_at: string;
+  active_group_count: number;
+  pro_group_count: number;
+  total_group_count: number;
+}
+
+export interface AdminGroupItem {
+  id: string;
+  name: string;
+  template: string;
+  status: 'active' | 'archived';
+  plan: 'free' | 'pro';
+  created_at: string;
+  host_user_id: string | null;
+  host_name: string | null;
+  host_email: string | null;
+  session_count: number;
+  active_schedules_count: number;
+}
+
+export interface AdminOverviewPayload {
+  hosts: AdminHostItem[];
+  groups: AdminGroupItem[];
 }
 
 export interface GroupTemplatePreset {

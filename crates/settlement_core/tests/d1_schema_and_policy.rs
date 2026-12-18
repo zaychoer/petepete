@@ -991,3 +991,45 @@ fn session_revisions_migration_preserves_existing_ledger_and_enforces_triggers()
             .is_err());
     }
 }
+
+#[test]
+fn app_settings_migration_seeds_defaults_and_allows_updates() {
+    let conn = setup_db();
+    let migration_0004 = include_str!("../../../migrations/0004_app_settings.sql");
+    conn.execute_batch(migration_0004).unwrap();
+    // Idempotent re-apply check
+    conn.execute_batch(migration_0004).unwrap();
+
+    let free_groups: String = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'free_max_active_groups'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(free_groups, "1");
+
+    let pro_parts: String = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'pro_max_participants_per_session'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(pro_parts, "60");
+
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('free_max_active_groups', '3')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [],
+    )
+    .unwrap();
+    let updated: String = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'free_max_active_groups'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(updated, "3");
+}

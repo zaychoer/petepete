@@ -323,6 +323,7 @@ pub struct MeResponse {
     pub display_name: String,
     pub active_group_count: i64,
     pub billed_session_count: i64,
+    pub is_admin: bool,
 }
 
 #[derive(Deserialize)]
@@ -359,12 +360,15 @@ pub async fn get_me(
         .first(None)
         .await?;
 
+    let is_admin = crate::authz::is_admin_email(&env, user.email.as_deref());
+
     Ok(ok_json(MeResponse {
         id: user.user_id,
         email: user.email,
         display_name: user.display_name,
         active_group_count: active_groups.map(|r| r.cnt).unwrap_or(0),
         billed_session_count: billed_sessions.map(|r| r.cnt).unwrap_or(0),
+        is_admin,
     }))
 }
 

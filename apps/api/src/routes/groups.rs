@@ -224,17 +224,23 @@ pub async fn create_group(
             active_groups: 0,
             pro_groups: 0,
         });
-    if quota.pro_groups == 0 && quota.active_groups >= crate::routes::insights::FREE_MAX_ACTIVE_GROUPS {
+    let quota_settings = crate::routes::insights::load_plan_quota_settings(&db).await;
+    if quota.pro_groups == 0 && quota.active_groups >= quota_settings.free_max_active_groups {
         return Err(ApiError::forbidden(
             "PLAN_LIMIT_ACTIVE_GROUPS",
-            "Paket Gratis dibatasi maksimal 1 grup aktif. Arsipkan grup yang sudah selesai terlebih dahulu atau aktifkan Host Pro.",
+            format!(
+                "Paket Gratis dibatasi maksimal {} grup aktif. Arsipkan grup yang sudah selesai terlebih dahulu atau aktifkan Host Pro.",
+                quota_settings.free_max_active_groups
+            ),
         ));
     }
+
+    let initial_plan = if quota.pro_groups > 0 { "pro" } else { "free" };
 
     let mut stmts = vec![
         db.prepare(
             "INSERT INTO groups (id, name, template, status, rounding_unit, share_token, plan, created_at)
-             VALUES (?1, ?2, ?3, 'active', ?4, ?5, 'free', ?6)",
+             VALUES (?1, ?2, ?3, 'active', ?4, ?5, ?6, ?7)",
         )
         .bind(&[
             group_id.clone().into(),
@@ -242,6 +248,7 @@ pub async fn create_group(
             template.into(),
             (rounding_unit as i32).into(),
             share_token.clone().into(),
+            initial_plan.into(),
             now_str.clone().into(),
         ])?,
         db.prepare(
@@ -371,7 +378,7 @@ pub async fn create_group(
         rounding_unit,
         payment_instructions: None,
         share_token,
-        plan: "free".to_string(),
+        plan: initial_plan.to_string(),
         suggested_categories: preset.categories.to_vec(),
         created_at: now_str,
     };

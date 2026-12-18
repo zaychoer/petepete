@@ -149,6 +149,23 @@ fn build_router(env: Arc<Env>) -> Router {
             "/api/groups/{gid}/metrics",
             get(routes::insights::get_group_metrics),
         )
+        // Pengaturan Admin (dibatasi ADMIN_EMAILS)
+        .route(
+            "/api/admin/settings",
+            get(routes::admin::get_admin_settings).patch(routes::admin::patch_admin_settings),
+        )
+        .route(
+            "/api/admin/overview",
+            get(routes::admin::get_admin_overview),
+        )
+        .route(
+            "/api/admin/groups/{gid}/plan",
+            patch(routes::admin::patch_admin_group_plan),
+        )
+        .route(
+            "/api/admin/users/{uid}/plan",
+            patch(routes::admin::patch_admin_user_plan),
+        )
         // Publik Tanpa Login & Bebas PII (PP-SES-04, PP-PAY-04, PP-LDG-03)
         .route(
             "/api/public/rsvp/{rsvp_token}",

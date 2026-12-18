@@ -189,12 +189,14 @@ pub async fn create_schedule(
         .first(None)
         .await?;
     if let Some(sq) = sq {
-        if sq.plan == "free"
-            && sq.active_schedules >= crate::routes::insights::FREE_MAX_ACTIVE_SCHEDULES
-        {
+        let quota_settings = crate::routes::insights::load_plan_quota_settings(&db).await;
+        if sq.plan == "free" && sq.active_schedules >= quota_settings.free_max_active_schedules {
             return Err(ApiError::forbidden(
                 "PLAN_LIMIT_SCHEDULES",
-                "Paket Gratis dibatasi maksimal 1 jadwal rutin aktif per grup. Nonaktifkan jadwal lama atau aktifkan Host Pro.",
+                format!(
+                    "Paket Gratis dibatasi maksimal {} jadwal rutin aktif per grup. Nonaktifkan jadwal lama atau aktifkan Host Pro.",
+                    quota_settings.free_max_active_schedules
+                ),
             ));
         }
     }
