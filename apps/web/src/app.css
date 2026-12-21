@@ -442,6 +442,64 @@ html[data-theme="petepete-dark"] .pt-hero-strip {
   box-shadow: var(--pt-pill-shadow);
 }
 
+/* Tactile Pagination Track (matches .pt-segmented warm paper rail) */
+.pt-pager-track {
+  background-color: var(--pt-grouped);
+  padding: 3px;
+  border-radius: 0.85rem;
+}
+
+.pt-pager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  border-radius: 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-base-content) 76%, transparent);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms var(--ease-out);
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.pt-pager-btn:hover:not(:disabled):not([aria-current="page"]) {
+  background-color: color-mix(in srgb, var(--pt-sheet-bg) 65%, transparent);
+  color: var(--color-base-content);
+}
+
+.pt-pager-btn:not(:disabled):active {
+  transform: scale(0.95);
+}
+
+.pt-pager-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pt-pager-btn[aria-current="page"] {
+  background-color: var(--pt-sheet-bg);
+  color: var(--color-primary);
+  font-weight: 700;
+  box-shadow: var(--pt-pill-shadow);
+}
+
+.pt-pager-btn-step {
+  background-color: var(--pt-sheet-bg);
+  color: var(--color-base-content);
+  box-shadow: var(--pt-pill-shadow);
+}
+
+.pt-pager-btn.pt-pager-btn-step:hover:not(:disabled) {
+  background-color: var(--pt-elevated);
+  color: var(--color-primary);
+}
+
 /* Accessible Form Controls (WCAG 1.4.11 border >= 3:1, AA placeholder >= 4.5:1, crisp square checkboxes) */
 .input:not(.input-error),
 .select:not(.select-error),

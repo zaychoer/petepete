@@ -689,6 +689,7 @@
                 bind:page={hostsPage}
                 bind:pageSize={hostsPageSize}
                 itemLabel="akun host"
+                standalone
               />
             </div>
           {/if}
