@@ -340,18 +340,19 @@
     {:else}
       <div class="flex flex-col gap-3">
         {#if !videoLoaded}
-          <div class="flex flex-col items-center gap-3 rounded-2xl border border-base-300/80 bg-base-200/60 p-5 text-center">
+          <div class="flex flex-col items-center gap-3 rounded-2xl border border-base-300/80 bg-base-200/60 p-4 text-center">
             <img
-              src="/brand/sukses.webp"
-              alt="Tutorial Mini Soccer bareng Piko"
-              width="72"
-              height="72"
-              class="h-18 w-18 object-contain"
+              src="/media/explainer-minisoccer-v2-poster.webp"
+              alt="Pratinjau Video Tutorial Mini Soccer v2"
+              width="480"
+              height="270"
+              loading="lazy"
               decoding="async"
+              class="aspect-video w-full rounded-xl border border-base-300/80 object-cover"
             />
             <div>
               <p class="font-display text-sm font-bold text-base-content">
-                Tutorial Mini Soccer: RSVP sampai Buku Kas (52 detik)
+                Tutorial Mini Soccer v2: RSVP sampai Buku Kas (1 Menit)
               </p>
               <p class="mt-1 text-xs text-base-content/70">
                 Video dimuat hanya saat kamu klik tombol putar agar halaman tetap ringan.
@@ -366,7 +367,7 @@
               }}
             >
               <Icon name="arrow-right" size={14} />
-              <span>Putar Video Tutorial</span>
+              <span>Putar Video Tutorial v2</span>
             </button>
           </div>
         {:else}
@@ -374,7 +375,9 @@
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
               src="/media/explainer-minisoccer-v2.mp4?v=2"
+              poster="/media/explainer-minisoccer-v2-poster.webp"
               controls
+              autoplay
               playsinline
               preload="metadata"
               class="max-h-[380px] w-full object-contain bg-black"

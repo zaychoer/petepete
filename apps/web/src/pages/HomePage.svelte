@@ -91,8 +91,10 @@
   let demoPlayers = $state(14);
   let demoShowWa = $state(false);
   let demoInteracted = $state(false);
-  let showPromoVideoModal = $state(false);
-  let promoVideoError = $state(false);
+  let activeVideoModal = $state<'promo' | 'explainer' | null>(null);
+  let landingPlayExplainer = $state(false);
+  let landingPlayPromo = $state(false);
+  let videoModalError = $state(false);
 
   function selectDemoPreset(next: DemoKey, markInteracted = true) {
     demoKey = next;
@@ -758,12 +760,12 @@
             type="button"
             class="btn btn-secondary btn-outline min-h-12 rounded-xl px-5 text-sm font-semibold gap-2"
             onclick={() => {
-              promoVideoError = false;
-              showPromoVideoModal = true;
+              videoModalError = false;
+              activeVideoModal = 'promo';
             }}
           >
             <Icon name="eye" size={16} />
-            <span>Tonton Video 28 Detik</span>
+            <span>Tonton Video Promo</span>
           </button>
           <button
             type="button"
@@ -1033,39 +1035,187 @@
         </dd>
       </div>
     </dl>
+    <!-- Showcase Video v2: Tutorial Mini Soccer & Promo Bareng Piko -->
+    <div class="flex flex-col gap-4 border-t border-base-300/80 pt-7">
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wide text-primary">Video petepete v2</span>
+          <h2 class="font-display mt-0.5 text-xl font-extrabold text-base-content sm:text-2xl">
+            Lihat alur patungan dalam 1 menit
+          </h2>
+        </div>
+        <p class="text-xs text-base-content/70">
+          Klik untuk memutar langsung · Video dimuat hanya saat diputar
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <!-- Video Tutorial Mini Soccer v2 (16:9) -->
+        <div class="pt-inset-group overflow-hidden flex flex-col lg:col-span-8">
+          <div class="relative aspect-video w-full bg-black overflow-hidden">
+            {#if landingPlayExplainer}
+              <!-- svelte-ignore a11y_media_has_caption -->
+              <video
+                src="/media/explainer-minisoccer-v2.mp4?v=2"
+                poster="/media/explainer-minisoccer-v2-poster.webp"
+                controls
+                autoplay
+                playsinline
+                preload="metadata"
+                class="h-full w-full object-contain"
+              ></video>
+            {:else}
+              <button
+                type="button"
+                class="group relative block h-full w-full text-left"
+                aria-label="Putar Video Tutorial Mini Soccer v2"
+                onclick={() => (landingPlayExplainer = true)}
+              >
+                <img
+                  src="/media/explainer-minisoccer-v2-poster.webp"
+                  alt="Pratinjau Video Tutorial Mini Soccer petepete v2"
+                  width="960"
+                  height="540"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                />
+                <span class="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
+                  <span class="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-content shadow-lg transition-transform group-hover:scale-105">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
+                    </svg>
+                  </span>
+                </span>
+                <span class="absolute left-3 top-3 rounded-full bg-base-100/95 px-3 py-1 text-[11px] font-bold text-secondary shadow-xs">
+                  Tutorial Mini Soccer · 1 Menit
+                </span>
+              </button>
+            {/if}
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
+            <div class="min-w-0">
+              <p class="font-display text-sm font-bold text-base-content">
+                Tutorial Mini Soccer: RSVP sampai Buku Kas &amp; Google Sheet
+              </p>
+              <p class="mt-0.5 text-xs text-base-content/70">
+                Absen 14 pemain, hapus tamu batal, tarif tetap Rp 50rb, geser lunas, dan Buku Kas 3-Akun.
+              </p>
+            </div>
+            {#if !landingPlayExplainer}
+              <button
+                type="button"
+                class="btn btn-primary btn-sm min-h-10 rounded-full px-4 text-xs font-bold shrink-0"
+                onclick={() => (landingPlayExplainer = true)}
+              >
+                Putar Video
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        <!-- Video Promo Bareng Piko v2 (9:16) -->
+        <div class="pt-inset-group overflow-hidden flex flex-col lg:col-span-4">
+          <div class="relative aspect-video lg:aspect-[9/12] w-full bg-black overflow-hidden flex-1">
+            {#if landingPlayPromo}
+              <!-- svelte-ignore a11y_media_has_caption -->
+              <video
+                src="/media/promo-piko-v2.mp4?v=2"
+                poster="/media/promo-piko-v2-poster.webp"
+                controls
+                autoplay
+                playsinline
+                preload="metadata"
+                class="h-full w-full object-contain"
+              ></video>
+            {:else}
+              <button
+                type="button"
+                class="group relative block h-full w-full text-left"
+                aria-label="Putar Video Promo petepete v2"
+                onclick={() => (landingPlayPromo = true)}
+              >
+                <img
+                  src="/media/promo-piko-v2-poster.webp"
+                  alt="Pratinjau Video Promo petepete v2 bareng Piko"
+                  width="540"
+                  height="960"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
+                />
+                <span class="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
+                  <span class="flex h-14 w-14 items-center justify-center rounded-full bg-secondary text-secondary-content shadow-lg transition-transform group-hover:scale-105">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
+                    </svg>
+                  </span>
+                </span>
+                <span class="absolute left-3 top-3 rounded-full bg-base-100/95 px-3 py-1 text-[11px] font-bold text-primary shadow-xs">
+                  Promo · 33 Detik
+                </span>
+              </button>
+            {/if}
+          </div>
+          <div class="flex items-center justify-between gap-2 px-4 py-3.5">
+            <div class="min-w-0">
+              <p class="font-display text-sm font-bold text-base-content">Kenalan bareng Piko</p>
+              <p class="mt-0.5 text-xs text-base-content/70">Versi singkat 9:16 siap bagikan.</p>
+            </div>
+            {#if !landingPlayPromo}
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm min-h-10 rounded-full px-4 text-xs font-bold shrink-0"
+                onclick={() => (landingPlayPromo = true)}
+              >
+                Putar
+              </button>
+            {/if}
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
-  <!-- Modal Lazy-Load Video Promo 28 Detik -->
-  <Modal open={showPromoVideoModal} label="Video promo petepete 28 detik" onClose={() => (showPromoVideoModal = false)}>
+  <!-- Modal Lazy-Load Video v2 (Landing Page) -->
+  <Modal open={Boolean(activeVideoModal)} label="Video petepete v2" onClose={() => (activeVideoModal = null)}>
     <div class="flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="font-display text-base font-bold text-base-content">
-          Kenalan dengan petepete (28 Detik)
+          {activeVideoModal === 'explainer'
+            ? 'Tutorial Mini Soccer petepete v2 (1 Menit)'
+            : 'Kenalan dengan petepete v2 (33 Detik)'}
         </h2>
       </div>
-      {#if showPromoVideoModal}
+      {#if activeVideoModal}
         <div class="overflow-hidden rounded-2xl border border-base-300 bg-black">
           <!-- svelte-ignore a11y_media_has_caption -->
           <video
-            src="/media/promo-piko-v2.mp4?v=2"
+            src={activeVideoModal === 'explainer'
+              ? '/media/explainer-minisoccer-v2.mp4?v=2'
+              : '/media/promo-piko-v2.mp4?v=2'}
+            poster={activeVideoModal === 'explainer'
+              ? '/media/explainer-minisoccer-v2-poster.webp'
+              : '/media/promo-piko-v2-poster.webp'}
             controls
+            autoplay
             playsinline
             preload="metadata"
             class="max-h-[440px] w-full object-contain"
-            onerror={() => (promoVideoError = true)}
+            onerror={() => (videoModalError = true)}
           ></video>
         </div>
       {/if}
-      {#if promoVideoError}
+      {#if videoModalError}
         <p class="text-xs text-warning">
-          Video promo sedang dimuat atau koneksi sedang lambat. Kamu juga bisa langsung coba Simulasi Bareng Piko di halaman utama!
+          Video sedang dimuat atau koneksi sedang lambat. Kamu juga bisa langsung coba Simulasi Bareng Piko di halaman utama!
         </p>
       {/if}
       <div class="modal-action mt-1">
         <button
           type="button"
           class="btn btn-ghost min-h-11 rounded-xl"
-          onclick={() => (showPromoVideoModal = false)}
+          onclick={() => (activeVideoModal = null)}
         >
           Tutup
         </button>
@@ -1073,7 +1223,7 @@
           type="button"
           class="btn btn-primary min-h-11 rounded-xl px-5 font-semibold"
           onclick={() => {
-            showPromoVideoModal = false;
+            activeVideoModal = null;
             onNavigate('/login');
           }}
         >
@@ -1366,6 +1516,146 @@
         Pintasan keyboard: tekan <kbd class="kbd kbd-xs">N</kbd> kapan saja untuk membuat grup atau acara baru.
       </p>
     {/if}
+
+    <!-- Kartu Panduan Video v2 di Dashboard Beranda -->
+    <div class="pt-inset-group overflow-hidden p-4 sm:p-5">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          class="group relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-base-300 bg-black sm:w-60"
+          aria-label="Putar Video Tutorial Mini Soccer v2"
+          onclick={() => {
+            videoModalError = false;
+            activeVideoModal = 'explainer';
+          }}
+        >
+          <img
+            src="/media/explainer-minisoccer-v2-poster.webp"
+            alt="Video Tutorial Mini Soccer petepete v2"
+            width="480"
+            height="270"
+            loading="lazy"
+            decoding="async"
+            class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+          <span class="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
+            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-content shadow-md transition-transform group-hover:scale-105">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
+              </svg>
+            </span>
+          </span>
+        </button>
+
+        <div class="flex min-w-0 flex-1 flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="pt-gold-badge inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px]">
+              Video v2
+            </span>
+            <span class="text-xs font-medium text-base-content/65">Tutorial &amp; Promo</span>
+          </div>
+          <h2 class="font-display text-base font-bold text-base-content">
+            Panduan Cepat Patungan Mini Soccer &amp; Buku Kas
+          </h2>
+          <p class="text-xs leading-relaxed text-base-content/75">
+            Tonton alur lengkap RSVP, hapus tamu batal, tarif tetap, geser lunas, sampai impor Google Sheet dalam 1 menit.
+          </p>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm min-h-10 rounded-full px-4 text-xs font-bold gap-1.5"
+              onclick={() => {
+                videoModalError = false;
+                activeVideoModal = 'explainer';
+              }}
+            >
+              <Icon name="eye" size={14} />
+              <span>Tutorial Mini Soccer (1 Menit)</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-outline btn-sm min-h-10 rounded-full px-4 text-xs font-semibold gap-1.5"
+              onclick={() => {
+                videoModalError = false;
+                activeVideoModal = 'promo';
+              }}
+            >
+              <span>Video Promo (33 Detik)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Pemutar Video v2 di Dashboard -->
+    <Modal open={Boolean(activeVideoModal)} label="Video panduan petepete v2" onClose={() => (activeVideoModal = null)}>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-display text-base font-bold text-base-content">
+            {activeVideoModal === 'explainer'
+              ? 'Tutorial Mini Soccer v2 (1 Menit)'
+              : 'Video Promo petepete v2 (33 Detik)'}
+          </h2>
+          <div role="group" aria-label="Pilih video v2" class="pt-segmented">
+            <button
+              type="button"
+              aria-pressed={activeVideoModal === 'explainer'}
+              class="pt-seg-btn text-xs"
+              onclick={() => {
+                videoModalError = false;
+                activeVideoModal = 'explainer';
+              }}
+            >
+              Tutorial
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeVideoModal === 'promo'}
+              class="pt-seg-btn text-xs"
+              onclick={() => {
+                videoModalError = false;
+                activeVideoModal = 'promo';
+              }}
+            >
+              Promo
+            </button>
+          </div>
+        </div>
+        {#if activeVideoModal}
+          <div class="overflow-hidden rounded-2xl border border-base-300 bg-black">
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video
+              src={activeVideoModal === 'explainer'
+                ? '/media/explainer-minisoccer-v2.mp4?v=2'
+                : '/media/promo-piko-v2.mp4?v=2'}
+              poster={activeVideoModal === 'explainer'
+                ? '/media/explainer-minisoccer-v2-poster.webp'
+                : '/media/promo-piko-v2-poster.webp'}
+              controls
+              autoplay
+              playsinline
+              preload="metadata"
+              class="max-h-[440px] w-full object-contain"
+              onerror={() => (videoModalError = true)}
+            ></video>
+          </div>
+        {/if}
+        {#if videoModalError}
+          <p class="text-xs text-warning">
+            Video sedang dimuat atau koneksi terganggu. Silakan coba lagi beberapa saat.
+          </p>
+        {/if}
+        <div class="modal-action mt-1">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 rounded-xl"
+            onclick={() => (activeVideoModal = null)}
+          >
+            Tutup
+          </button>
+        </div>
+      </div>
+    </Modal>
 
     <Modal open={showCreateSheet} label="Buat grup atau acara baru" onClose={() => (showCreateSheet = false)}>
       {@render createGroupForm(true)}
