@@ -6,7 +6,9 @@
     type PublicRsvpPayload,
   } from '../lib/api';
   import Icon from '../components/Icon.svelte';
+  import PaginationBar from '../components/PaginationBar.svelte';
   import Toast from '../components/Toast.svelte';
+  import { paginateItems } from '../lib/pagination';
 
   interface Props {
     rsvpToken: string;
@@ -95,6 +97,8 @@
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let lastFetchedAt = 0;
   let formEl = $state<HTMLFormElement | null>(null);
+  let rosterPage = $state(1);
+  let rosterPageSize = $state(12);
   const previousTitle = typeof document !== 'undefined' ? document.title : 'Konfirmasi Kehadiran : Petepete';
 
   function showToast(msg: string) {
@@ -679,8 +683,9 @@
           Belum ada peserta tercatat. Jadilah yang pertama mengonfirmasi kehadiran di atas!
         </p>
       {:else}
-        <ul class="divide-y divide-base-300/70">
-          {#each sortedMembers as m (m.member_id)}
+        {@const pagedRoster = paginateItems(sortedMembers, rosterPage, rosterPageSize)}
+        <ul class="pt-scroll-list divide-y divide-base-300/70">
+          {#each pagedRoster.items as m (m.member_id)}
             <li>
               {#if data.read_only}
                 <div class="flex flex-nowrap items-center justify-between gap-3 px-5 py-3 text-sm">
@@ -759,6 +764,13 @@
             </li>
           {/each}
         </ul>
+        <PaginationBar
+          totalItems={sortedMembers.length}
+          bind:page={rosterPage}
+          bind:pageSize={rosterPageSize}
+          pageSizeOptions={[12, 24, 50]}
+          itemLabel="peserta"
+        />
       {/if}
     </div>
   {/if}

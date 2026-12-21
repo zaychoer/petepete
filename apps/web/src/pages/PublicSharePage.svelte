@@ -13,9 +13,11 @@
   import { buildWaUrl } from '../lib/whatsapp';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
+  import PaginationBar from '../components/PaginationBar.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
   import Toast from '../components/Toast.svelte';
   import { drawerReveal } from '../lib/motion';
+  import { paginateItems } from '../lib/pagination';
 
   interface Props {
     shareToken: string;
@@ -80,6 +82,10 @@
 
   type ShareBill = PublicShareSession['bills'][number];
   let drilldownBill = $state<{ session: PublicShareSession; bill: ShareBill } | null>(null);
+  let shareBillsPage = $state(1);
+  let shareBillsPageSize = $state(10);
+  let shareLedgerPage = $state(1);
+  let shareLedgerPageSize = $state(10);
 
   function showToast(msg: string) {
     if (toastTimer) clearTimeout(toastTimer);
@@ -676,8 +682,9 @@
                       : 'Semua tagihan peserta di sesi ini sudah lunas.'}
                   </p>
                 {:else}
-                  <div class="divide-y divide-base-300/70">
-                    {#each filteredSessionBills as b (b.id)}
+                  {@const pagedShareBills = paginateItems(filteredSessionBills, shareBillsPage, shareBillsPageSize)}
+                  <div class="pt-scroll-list divide-y divide-base-300/70">
+                    {#each pagedShareBills.items as b (b.id)}
                       {@const covered = b.paid_amount + b.fifo_credit_applied}
                       {@const pct = b.amount_due > 0 ? Math.min(100, Math.round((covered / b.amount_due) * 100)) : 100}
                       <button
@@ -762,6 +769,13 @@
                       </button>
                     {/each}
                   </div>
+                  <PaginationBar
+                    totalItems={filteredSessionBills.length}
+                    bind:page={shareBillsPage}
+                    bind:pageSize={shareBillsPageSize}
+                    itemLabel="tagihan"
+                    compact
+                  />
                 {/if}
               </div>
 
@@ -872,8 +886,9 @@
           {#if data.ledger.length === 0}
             <p class="p-5 text-sm text-base-content/70">Belum ada transaksi buku kas tercatat.</p>
           {:else}
-            <div class="divide-y divide-base-300/70">
-              {#each data.ledger as txn (txn.id)}
+            {@const pagedShareLedger = paginateItems(data.ledger, shareLedgerPage, shareLedgerPageSize)}
+            <div class="pt-scroll-list divide-y divide-base-300/70">
+              {#each pagedShareLedger.items as txn (txn.id)}
                 {@const kindMeta = LEDGER_KIND_BADGE[txn.kind]}
                 <div class="px-5 py-3.5 flex flex-col gap-1">
                   <div class="flex flex-wrap items-center gap-1.5 text-xs text-base-content/70">
@@ -897,6 +912,12 @@
                 </div>
               {/each}
             </div>
+            <PaginationBar
+              totalItems={data.ledger.length}
+              bind:page={shareLedgerPage}
+              bind:pageSize={shareLedgerPageSize}
+              itemLabel="transaksi"
+            />
           {/if}
         </div>
       </div>

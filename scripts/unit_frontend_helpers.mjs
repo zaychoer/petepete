@@ -18,6 +18,7 @@ const esbuildBin = join(rootDir, 'node_modules', '.bin', 'esbuild');
 const apiBundle = join(tmpDir, 'api.mjs');
 const waBundle = join(tmpDir, 'whatsapp.mjs');
 const kasSheetBundle = join(tmpDir, 'kasSheet.mjs');
+const paginationBundle = join(tmpDir, 'pagination.mjs');
 
 execFileSync(esbuildBin, [
   join(rootDir, 'apps/web/src/lib/api.ts'),
@@ -36,6 +37,12 @@ execFileSync(esbuildBin, [
   '--bundle',
   '--format=esm',
   `--outfile=${kasSheetBundle}`,
+]);
+execFileSync(esbuildBin, [
+  join(rootDir, 'apps/web/src/lib/pagination.ts'),
+  '--bundle',
+  '--format=esm',
+  `--outfile=${paginationBundle}`,
 ]);
 
 const {
@@ -62,6 +69,9 @@ const {
   parseSheetDate,
   parseSheetMoney,
 } = await import(pathToFileURL(kasSheetBundle).href);
+const { buildPageTokens, clampPage, paginateItems } = await import(
+  pathToFileURL(paginationBundle).href,
+);
 
 let passed = 0;
 let failed = 0;
@@ -286,6 +296,22 @@ runTest('[POS+NEG] Parser Google Sheet Buku Kas (Fortuned FC 2026, format desima
   assert.equal(parsed.rows[4].entry_date, '2026-09-30');
   assert.equal(parsed.clampedDates.length, 1);
   assert.ok(parsed.roundedCount >= 2);
+});
+
+runTest('[POS+NEG] Helper pagination (paginateItems, clampPage, buildPageTokens)', () => {
+  const arr = Array.from({ length: 25 }, (_, i) => i + 1);
+  const p1 = paginateItems(arr, 1, 10);
+  assert.equal(p1.totalPages, 3);
+  assert.deepEqual(p1.items, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+  const p3 = paginateItems(arr, 99, 10);
+  assert.equal(p3.page, 3);
+  assert.deepEqual(p3.items, [21, 22, 23, 24, 25]);
+
+  assert.equal(clampPage(0, 25, 10), 1);
+  assert.equal(clampPage(5, 0, 10), 1);
+  assert.deepEqual(buildPageTokens(1, 3), [1, 2, 3]);
+  assert.deepEqual(buildPageTokens(4, 8), [1, 'ellipsis', 3, 4, 5, 'ellipsis', 8]);
 });
 
 console.log(`\n══════════════════════════════════════════════════`);

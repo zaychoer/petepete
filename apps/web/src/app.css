@@ -262,6 +262,20 @@
   min-width: 0;
 }
 
+/* Bounded scrollable containers for long lists & tables */
+.pt-scroll-list {
+  max-height: min(62vh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.pt-scroll-table {
+  max-height: min(62vh, 34rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .pt-cash-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

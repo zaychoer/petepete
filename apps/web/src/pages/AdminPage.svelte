@@ -12,7 +12,9 @@
     type MeProfile,
   } from '../lib/api';
   import Icon from '../components/Icon.svelte';
+  import PaginationBar from '../components/PaginationBar.svelte';
   import Toast from '../components/Toast.svelte';
+  import { paginateItems } from '../lib/pagination';
 
   interface Props {
     me: MeProfile;
@@ -42,6 +44,8 @@
   // Filter & aksi Host/Grup
   let searchQuery = $state('');
   let planFilter = $state<'all' | 'pro' | 'free'>('all');
+  let hostsPage = $state(1);
+  let hostsPageSize = $state(10);
   let busyTargetId = $state<string | null>(null);
   let accountErr = $state<string | null>(null);
 
@@ -595,8 +599,9 @@
               Tidak ada akun Host yang cocok dengan filter pencarian.
             </div>
           {:else}
-            <div class="flex flex-col gap-3">
-              {#each filteredHosts as host (host.id)}
+            {@const pagedHosts = paginateItems(filteredHosts, hostsPage, hostsPageSize)}
+            <div class="pt-scroll-list flex flex-col gap-3 pr-0.5">
+              {#each pagedHosts.items as host (host.id)}
                 {@const hostGroups = groupsByHostId.get(host.id) ?? []}
                 {@const isHostPro = host.pro_group_count > 0}
                 <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
@@ -677,6 +682,14 @@
                   {/if}
                 </div>
               {/each}
+            </div>
+            <div class="pt-inset-group overflow-hidden">
+              <PaginationBar
+                totalItems={filteredHosts.length}
+                bind:page={hostsPage}
+                bind:pageSize={hostsPageSize}
+                itemLabel="akun host"
+              />
             </div>
           {/if}
         </div>

@@ -40,9 +40,11 @@
   } from '../lib/kasSheet';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
+  import PaginationBar from '../components/PaginationBar.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
   import Toast from '../components/Toast.svelte';
   import { drawerReveal } from '../lib/motion';
+  import { paginateItems } from '../lib/pagination';
 
   interface Props {
     groupId: string;
@@ -164,6 +166,18 @@
   // Mode tampilan Buku Kas: 'table' (Laporan Kas ala Google Sheet) vs 'cards' (Riwayat 3-akun)
   let ledgerViewMode = $state<'table' | 'cards'>('table');
 
+  // Pagination state untuk list panjang di tab Sesi, Buku Kas, dan Anggota
+  let sessionsPage = $state(1);
+  let sessionsPageSize = $state(10);
+  let balancesPage = $state(1);
+  let balancesPageSize = $state(10);
+  let kasTablePage = $state(1);
+  let kasTablePageSize = $state(15);
+  let ledgerCardsPage = $state(1);
+  let ledgerCardsPageSize = $state(10);
+  let membersPage = $state(1);
+  let membersPageSize = $state(10);
+
   // Modal Input Tabel Kas massal ala Google Sheet (POST /api/groups/:gid/kas-batch)
   let showKasSheetModal = $state(false);
   let kasSheetPaste = $state('');
@@ -250,6 +264,15 @@
     };
     return [...sessions].sort((a, b) => rank[a.status] - rank[b.status]);
   });
+
+  const pagedSessions = $derived(paginateItems(sortedSessions, sessionsPage, sessionsPageSize));
+  const pagedBalanceMembers = $derived(
+    paginateItems(balances?.members ?? [], balancesPage, balancesPageSize),
+  );
+  const pagedMembers = $derived(paginateItems(members, membersPage, membersPageSize));
+  const pagedLedgerItems = $derived(
+    paginateItems(ledgerItems, ledgerCardsPage, ledgerCardsPageSize),
+  );
 
   function clearTabFeedback() {
     sessError = null;
@@ -736,6 +759,10 @@
       endBalance: running,
     };
   });
+
+  const pagedKasReportRows = $derived(
+    paginateItems(kasReportTable.rows, kasTablePage, kasTablePageSize),
+  );
 
   function openReimburseModal(m: MemberBalanceSummary) {
     reimbTarget = m;
@@ -1951,52 +1978,60 @@
             {@render createSessionForm(false)}
           </div>
         {:else}
-          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
-            {#each sortedSessions as s (s.id)}
-              <button
-                type="button"
-                class="pt-row-interactive flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-left sm:px-5"
-                onclick={() => onNavigate(`/g/${groupId}/s/${s.id}`)}
-              >
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-semibold text-base-content">{s.title}</span>
-                    {#if s.status === 'draft'}
-                      <span class="badge badge-info badge-soft badge-xs gap-1">
-                        <Icon name="clock" size={10} />
-                        Draf
-                      </span>
-                    {:else if s.status === 'billed'}
-                      <span class="badge badge-warning badge-soft badge-xs gap-1">
-                        <Icon name="circle-dot" size={10} />
-                        Ditagih
-                      </span>
-                    {:else}
-                      <span class="badge badge-success badge-soft badge-xs gap-1">
-                        <Icon name="check" size={10} />
-                        Selesai
-                      </span>
-                    {/if}
-                    {#if (s.revision_count ?? 0) > 0}
-                      <span class="badge badge-secondary badge-soft badge-xs num">
-                        Direvisi ×{s.revision_count}
-                      </span>
-                    {/if}
+          <div class="pt-inset-group overflow-hidden">
+            <div class="pt-scroll-list divide-y divide-base-300/70">
+              {#each pagedSessions.items as s (s.id)}
+                <button
+                  type="button"
+                  class="pt-row-interactive flex min-h-16 w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-left sm:px-5"
+                  onclick={() => onNavigate(`/g/${groupId}/s/${s.id}`)}
+                >
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-semibold text-base-content">{s.title}</span>
+                      {#if s.status === 'draft'}
+                        <span class="badge badge-info badge-soft badge-xs gap-1">
+                          <Icon name="clock" size={10} />
+                          Draf
+                        </span>
+                      {:else if s.status === 'billed'}
+                        <span class="badge badge-warning badge-soft badge-xs gap-1">
+                          <Icon name="circle-dot" size={10} />
+                          Ditagih
+                        </span>
+                      {:else}
+                        <span class="badge badge-success badge-soft badge-xs gap-1">
+                          <Icon name="check" size={10} />
+                          Selesai
+                        </span>
+                      {/if}
+                      {#if (s.revision_count ?? 0) > 0}
+                        <span class="badge badge-secondary badge-soft badge-xs num">
+                          Direvisi ×{s.revision_count}
+                        </span>
+                      {/if}
+                    </div>
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                      {formatSessionScheduleId(s.starts_at, s.ends_at)}
+                      · Total <span class="num font-medium text-base-content/85">{formatRupiah(s.total_cost)}</span>
+                      {#if s.status !== 'draft'}
+                        · Lunas <span class="num font-medium text-base-content/85">{s.paid_count}/{s.billed_count}</span>
+                      {/if}
+                    </p>
                   </div>
-                  <p class="mt-0.5 text-xs text-base-content/70">
-                    {formatSessionScheduleId(s.starts_at, s.ends_at)}
-                    · Total <span class="num font-medium text-base-content/85">{formatRupiah(s.total_cost)}</span>
-                    {#if s.status !== 'draft'}
-                      · Lunas <span class="num font-medium text-base-content/85">{s.paid_count}/{s.billed_count}</span>
-                    {/if}
-                  </p>
-                </div>
-                <span class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
-                  <span>Buka</span>
-                  <Icon name="arrow-right" size={14} />
-                </span>
-              </button>
-            {/each}
+                  <span class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
+                    <span>Buka</span>
+                    <Icon name="arrow-right" size={14} />
+                  </span>
+                </button>
+              {/each}
+            </div>
+            <PaginationBar
+              totalItems={sortedSessions.length}
+              bind:page={sessionsPage}
+              bind:pageSize={sessionsPageSize}
+              itemLabel="sesi"
+            />
           </div>
         {/if}
       </div>
@@ -2076,8 +2111,8 @@
             {#if balances.members.length === 0}
               <p class="p-5 text-sm text-base-content/70">Belum ada saldo anggota.</p>
             {:else}
-              <div class="divide-y divide-base-300/70">
-                {#each balances.members as m (m.member_id)}
+              <div class="pt-scroll-list divide-y divide-base-300/70">
+                {#each pagedBalanceMembers.items as m (m.member_id)}
                   <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
                     <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-1.5">
@@ -2133,6 +2168,12 @@
                   </div>
                 {/each}
               </div>
+              <PaginationBar
+                totalItems={balances.members.length}
+                bind:page={balancesPage}
+                bind:pageSize={balancesPageSize}
+                itemLabel="anggota"
+              />
             {/if}
           </div>
         {/if}
@@ -2213,10 +2254,10 @@
                   </button>
                 </div>
               {/if}
-              <div class="overflow-x-auto">
+              <div class="pt-scroll-table">
                 <table class="table table-sm w-full text-xs">
-                  <thead>
-                    <tr class="border-b border-base-300 bg-base-200/70 text-base-content/85">
+                  <thead class="sticky top-0 z-10 bg-base-200/95 backdrop-blur">
+                    <tr class="border-b border-base-300 text-base-content/85">
                       <th class="w-10 text-center font-bold">NO</th>
                       <th class="w-28 whitespace-nowrap font-bold">TGL</th>
                       <th class="min-w-48 font-bold">KETERANGAN</th>
@@ -2227,7 +2268,7 @@
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-base-300/60">
-                    {#each kasReportTable.rows as r (r.txn.id)}
+                    {#each pagedKasReportRows.items as r (r.txn.id)}
                       <tr class={r.txn.is_reversed ? 'opacity-55 line-through' : 'hover:bg-base-200/35'}>
                         <td class="num text-center text-base-content/70">{r.no}</td>
                         <td class="num whitespace-nowrap text-base-content/80">{r.dateLabel}</td>
@@ -2258,10 +2299,10 @@
                       </tr>
                     {/each}
                   </tbody>
-                  <tfoot>
-                    <tr class="border-t-2 border-base-300 bg-base-200/60 font-bold text-base-content">
+                  <tfoot class="sticky bottom-0 z-10 bg-base-200/95 backdrop-blur">
+                    <tr class="border-t-2 border-base-300 font-bold text-base-content">
                       <td colspan="3" class="text-right uppercase tracking-wide text-[11px] text-base-content/75">
-                        Total
+                        Total Keseluruhan
                       </td>
                       <td class="num text-right text-success">
                         {formatRupiahInput(kasReportTable.totalDebit)}
@@ -2277,14 +2318,21 @@
                   </tfoot>
                 </table>
               </div>
+              <PaginationBar
+                totalItems={kasReportTable.rows.length}
+                bind:page={kasTablePage}
+                bind:pageSize={kasTablePageSize}
+                pageSizeOptions={[10, 15, 25, 50]}
+                itemLabel="baris kas"
+              />
             {/if}
           {:else if ledgerItems.length === 0}
             <p class="p-5 text-sm text-base-content/70">
               Belum ada transaksi buku kas yang cocok dengan filter ini.
             </p>
           {:else}
-            <div class="divide-y divide-base-300/70">
-              {#each ledgerItems as txn (txn.id)}
+            <div class="pt-scroll-list divide-y divide-base-300/70">
+              {#each pagedLedgerItems.items as txn (txn.id)}
                 {@const meta = LEDGER_KIND_BADGE[txn.kind]}
                 <div class="flex flex-col gap-2 px-4 py-3.5 sm:px-5">
                   <div class="flex flex-wrap items-start justify-between gap-2">
@@ -2324,6 +2372,13 @@
                 </div>
               {/each}
             </div>
+
+            <PaginationBar
+              totalItems={ledgerItems.length}
+              bind:page={ledgerCardsPage}
+              bind:pageSize={ledgerCardsPageSize}
+              itemLabel="transaksi"
+            />
 
             {#if ledgerNextCursor}
               <div class="border-t border-base-300/70 p-3.5 flex justify-center">
@@ -2380,71 +2435,79 @@
             {@render addMemberForm(false)}
           </div>
         {:else}
-          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
-            {#each members as m (m.id)}
-              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                <div class={`min-w-0 flex-1 ${m.is_active === 0 ? 'opacity-70' : ''}`}>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-semibold text-sm text-base-content">{m.display_name}</span>
-                    {#if m.role === 'host'}
-                      <span class="badge badge-primary badge-soft badge-xs gap-1">
-                        <Icon name="star" size={10} />
-                        Host
-                      </span>
-                    {:else if m.role === 'guest'}
-                      <span class="badge badge-warning badge-soft badge-xs gap-1">
-                        <Icon name="user" size={10} />
-                        Tamu
-                      </span>
-                    {:else}
-                      <span class="badge badge-neutral badge-soft badge-xs gap-1">
-                        <Icon name="users" size={10} />
-                        Anggota
-                      </span>
-                    {/if}
-                    {#if m.is_active === 0}
-                      <span class="badge badge-ghost badge-xs">Nonaktif</span>
+          <div class="pt-inset-group overflow-hidden">
+            <div class="pt-scroll-list divide-y divide-base-300/70">
+              {#each pagedMembers.items as m (m.id)}
+                <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+                  <div class={`min-w-0 flex-1 ${m.is_active === 0 ? 'opacity-70' : ''}`}>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-semibold text-sm text-base-content">{m.display_name}</span>
+                      {#if m.role === 'host'}
+                        <span class="badge badge-primary badge-soft badge-xs gap-1">
+                          <Icon name="star" size={10} />
+                          Host
+                        </span>
+                      {:else if m.role === 'guest'}
+                        <span class="badge badge-warning badge-soft badge-xs gap-1">
+                          <Icon name="user" size={10} />
+                          Tamu
+                        </span>
+                      {:else}
+                        <span class="badge badge-neutral badge-soft badge-xs gap-1">
+                          <Icon name="users" size={10} />
+                          Anggota
+                        </span>
+                      {/if}
+                      {#if m.is_active === 0}
+                        <span class="badge badge-ghost badge-xs">Nonaktif</span>
+                      {/if}
+                    </div>
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                      Bobot porsi: {formatWeight(m.default_weight_centi)}
+                      {m.phone ? ` · WA: ${m.phone} (privat)` : ' · Tanpa nomor WA'}
+                    </p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={`Edit anggota ${m.display_name}`}
+                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
+                      disabled={reactivatingMemberId === m.id}
+                      onclick={() => openEditMemberModal(m)}
+                    >
+                      Edit
+                    </button>
+                    {#if m.role !== 'host' && m.is_active === 0}
+                      <button
+                        type="button"
+                        aria-label={`Aktifkan kembali anggota ${m.display_name}`}
+                        class="btn btn-outline btn-success min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+                        disabled={reactivatingMemberId !== null}
+                        onclick={() => reactivateMember(m)}
+                      >
+                        <Icon name="check" size={14} />
+                        <span>{reactivatingMemberId === m.id ? 'Mengaktifkan…' : 'Aktifkan'}</span>
+                      </button>
+                    {:else if m.role !== 'host' && m.is_active === 1}
+                      <button
+                        type="button"
+                        aria-label={`Nonaktifkan anggota ${m.display_name}`}
+                        class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
+                        onclick={() => requestRemoveMember(m)}
+                      >
+                        Hapus
+                      </button>
                     {/if}
                   </div>
-                  <p class="mt-0.5 text-xs text-base-content/70">
-                    Bobot porsi: {formatWeight(m.default_weight_centi)}
-                    {m.phone ? ` · WA: ${m.phone} (privat)` : ' · Tanpa nomor WA'}
-                  </p>
                 </div>
-                <div class="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={`Edit anggota ${m.display_name}`}
-                    class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
-                    disabled={reactivatingMemberId === m.id}
-                    onclick={() => openEditMemberModal(m)}
-                  >
-                    Edit
-                  </button>
-                  {#if m.role !== 'host' && m.is_active === 0}
-                    <button
-                      type="button"
-                      aria-label={`Aktifkan kembali anggota ${m.display_name}`}
-                      class="btn btn-outline btn-success min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
-                      disabled={reactivatingMemberId !== null}
-                      onclick={() => reactivateMember(m)}
-                    >
-                      <Icon name="check" size={14} />
-                      <span>{reactivatingMemberId === m.id ? 'Mengaktifkan…' : 'Aktifkan'}</span>
-                    </button>
-                  {:else if m.role !== 'host' && m.is_active === 1}
-                    <button
-                      type="button"
-                      aria-label={`Nonaktifkan anggota ${m.display_name}`}
-                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
-                      onclick={() => requestRemoveMember(m)}
-                    >
-                      Hapus
-                    </button>
-                  {/if}
-                </div>
-              </div>
-            {/each}
+              {/each}
+            </div>
+            <PaginationBar
+              totalItems={members.length}
+              bind:page={membersPage}
+              bind:pageSize={membersPageSize}
+              itemLabel="anggota"
+            />
           </div>
         {/if}
       </div>

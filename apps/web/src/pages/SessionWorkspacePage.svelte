@@ -41,10 +41,12 @@
   } from '../lib/summaryCardCanvas';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
+  import PaginationBar from '../components/PaginationBar.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
   import SwipeBillRow from '../components/SwipeBillRow.svelte';
   import Toast from '../components/Toast.svelte';
   import { drawerReveal } from '../lib/motion';
+  import { paginateItems } from '../lib/pagination';
 
   interface Props {
     groupId: string;
@@ -264,6 +266,21 @@
   let editCostSaving = $state(false);
   let editCostErr = $state<string | null>(null);
 
+  // Pagination state untuk list panjang di workspace sesi
+  let previewPage = $state(1);
+  let previewPageSize = $state(10);
+  let openBillsPage = $state(1);
+  let openBillsPageSize = $state(10);
+  let paidBillsPage = $state(1);
+  let paidBillsPageSize = $state(10);
+  let costsPage = $state(1);
+  let costsPageSize = $state(10);
+  let participantsPage = $state(1);
+  let participantsPageSize = $state(10);
+  let participantSearch = $state('');
+  let paymentsPage = $state(1);
+  let paymentsPageSize = $state(10);
+
   // Tambah tamu cepat & tarif tetap seragam di Tab Peserta (PP-SES-05)
   let quickGuestName = $state('');
   let addingGuest = $state(false);
@@ -382,6 +399,18 @@
   const displayedParticipants = $derived(
     revisionMode ? revParticipants : (data?.participants ?? []),
   );
+  const filteredParticipants = $derived.by(() => {
+    const q = participantSearch.trim().toLowerCase();
+    if (!q) return displayedParticipants;
+    return displayedParticipants.filter((p) => p.display_name.toLowerCase().includes(q));
+  });
+  const pagedParticipants = $derived(
+    paginateItems(filteredParticipants, participantsPage, participantsPageSize),
+  );
+  const pagedPreviewParticipants = $derived(
+    paginateItems(data?.preview?.result?.participants ?? [], previewPage, previewPageSize),
+  );
+  const pagedPayments = $derived(paginateItems(data?.payments ?? [], paymentsPage, paymentsPageSize));
   const displayedTotalCost = $derived(
     revisionMode
       ? revCosts.reduce((sum, item) => sum + item.total_amount, 0)
@@ -2557,9 +2586,9 @@
             </div>
 
             {#if data.preview?.valid && data.preview.result}
-              <div class="w-full min-w-0 overflow-x-auto">
+              <div class="pt-scroll-table w-full min-w-0">
                 <table class="table table-sm w-full">
-                  <thead>
+                  <thead class="sticky top-0 z-10 bg-base-100/95 backdrop-blur">
                     <tr class="text-xs text-base-content/75">
                       <th>Peserta</th>
                       <th class="text-right">Bagian</th>
@@ -2569,7 +2598,7 @@
                     </tr>
                   </thead>
                   <tbody class="text-xs">
-                    {#each data.preview.result.participants as row}
+                    {#each pagedPreviewParticipants.items as row}
                       <tr>
                         <td class="whitespace-nowrap">
                           <span class="font-medium text-base-content">
@@ -2597,6 +2626,12 @@
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                totalItems={data.preview.result.participants.length}
+                bind:page={previewPage}
+                bind:pageSize={previewPageSize}
+                itemLabel="peserta"
+              />
 
               <div class="px-5 py-4 flex justify-end">
                 <button
@@ -2685,8 +2720,9 @@
 
               <!-- Daftar Tagihan Belum Lunas (Swipe-to-Pay Langsung Lunas + 6s Undo) -->
               {#if filteredOpenBills.length > 0}
-                <div class="divide-y divide-base-300/70">
-                  {#each filteredOpenBills as b (b.id)}
+                {@const pagedOpenBills = paginateItems(filteredOpenBills, openBillsPage, openBillsPageSize)}
+                <div class="pt-scroll-list divide-y divide-base-300/70">
+                  {#each pagedOpenBills.items as b (b.id)}
                     {@const covered = b.paid_amount + b.fifo_credit_applied}
                     {@const pct = b.amount_due > 0 ? Math.min(100, Math.round((covered / b.amount_due) * 100)) : 100}
                     <SwipeBillRow
@@ -2782,6 +2818,13 @@
                     </SwipeBillRow>
                   {/each}
                 </div>
+                <PaginationBar
+                  totalItems={filteredOpenBills.length}
+                  bind:page={openBillsPage}
+                  bind:pageSize={openBillsPageSize}
+                  itemLabel="tagihan"
+                  compact
+                />
               {:else if billSearch.trim().length > 0 && filteredPaidBills.length === 0}
                 <div class="p-6 text-center text-xs text-base-content/70">
                   Tidak ada peserta yang cocok dengan pencarian "{billSearch.trim()}".
@@ -2821,37 +2864,47 @@
                   {/if}
 
                   {#if shouldExpandPaidBills}
-                    <div id="sw-paid-bills-list" class="divide-y divide-base-300/60" transition:drawerReveal>
-                      {#each filteredPaidBills as b (b.id)}
-                        <div class="px-4 py-3 flex flex-nowrap items-center justify-between gap-3 bg-base-100/70">
-                          <div class="min-w-0 flex-1">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                              <span class="font-semibold text-sm text-base-content">{b.display_name}</span>
-                              <span class="badge badge-success badge-soft badge-sm gap-1">
-                                <Icon name="check" size={11} />
-                                Lunas
-                              </span>
+                    {@const pagedPaidBills = paginateItems(filteredPaidBills, paidBillsPage, paidBillsPageSize)}
+                    <div id="sw-paid-bills-list" transition:drawerReveal>
+                      <div class="pt-scroll-list divide-y divide-base-300/60">
+                        {#each pagedPaidBills.items as b (b.id)}
+                          <div class="px-4 py-3 flex flex-nowrap items-center justify-between gap-3 bg-base-100/70">
+                            <div class="min-w-0 flex-1">
+                              <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-semibold text-sm text-base-content">{b.display_name}</span>
+                                <span class="badge badge-success badge-soft badge-sm gap-1">
+                                  <Icon name="check" size={11} />
+                                  Lunas
+                                </span>
+                              </div>
+                              <p class="mt-0.5 text-xs text-base-content/70 num">
+                                Bagian {formatRupiah(b.share)}
+                                {b.credit_applied > 0 ? ` · Talangan ${formatRupiah(b.credit_applied)}` : ''}
+                                {b.fifo_credit_applied > 0 ? ` · Potongan sesi lain ${formatRupiah(b.fifo_credit_applied)}` : ''}
+                              </p>
                             </div>
-                            <p class="mt-0.5 text-xs text-base-content/70 num">
-                              Bagian {formatRupiah(b.share)}
-                              {b.credit_applied > 0 ? ` · Talangan ${formatRupiah(b.credit_applied)}` : ''}
-                              {b.fifo_credit_applied > 0 ? ` · Potongan sesi lain ${formatRupiah(b.fifo_credit_applied)}` : ''}
-                            </p>
+                            <div class="flex items-center gap-2 shrink-0">
+                              <span class="text-xs font-semibold text-success num">{formatRupiah(0)}</span>
+                              <button
+                                type="button"
+                                aria-label={`Salin tautan tagihan ${b.display_name}`}
+                                class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5"
+                                onclick={() => copyBillLink(b)}
+                              >
+                                <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={13} />
+                                <span>{copiedBillId === b.id ? 'Disalin' : 'Tautan'}</span>
+                              </button>
+                            </div>
                           </div>
-                          <div class="flex items-center gap-2 shrink-0">
-                            <span class="text-xs font-semibold text-success num">{formatRupiah(0)}</span>
-                            <button
-                              type="button"
-                              aria-label={`Salin tautan tagihan ${b.display_name}`}
-                              class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold gap-1.5"
-                              onclick={() => copyBillLink(b)}
-                            >
-                              <SwapIcon active={copiedBillId === b.id} idleIcon="link" size={13} />
-                              <span>{copiedBillId === b.id ? 'Disalin' : 'Tautan'}</span>
-                            </button>
-                          </div>
-                        </div>
-                      {/each}
+                        {/each}
+                      </div>
+                      <PaginationBar
+                        totalItems={filteredPaidBills.length}
+                        bind:page={paidBillsPage}
+                        bind:pageSize={paidBillsPageSize}
+                        itemLabel="lunas"
+                        compact
+                      />
                     </div>
                   {/if}
                 </div>
@@ -3335,48 +3388,57 @@
             Belum ada pos biaya yang dicatat untuk sesi ini.
           </div>
         {:else}
-          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
-            {#each filteredCosts as item (item.id)}
-              <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-3.5 sm:flex-nowrap sm:items-start sm:px-5">
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="font-semibold text-sm text-base-content">{item.label}</span>
-                    <span class="badge badge-ghost badge-sm">{item.category}</span>
-                    {#if item.scope === 'subset'}
-                      <span class="badge badge-info badge-soft badge-sm">Sebagian ({item.subset_member_ids.length})</span>
-                    {/if}
+          {@const pagedCosts = paginateItems(filteredCosts, costsPage, costsPageSize)}
+          <div class="pt-inset-group overflow-hidden">
+            <div class="pt-scroll-list divide-y divide-base-300/70">
+              {#each pagedCosts.items as item (item.id)}
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-3.5 sm:flex-nowrap sm:items-start sm:px-5">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-semibold text-sm text-base-content">{item.label}</span>
+                      <span class="badge badge-ghost badge-sm">{item.category}</span>
+                      {#if item.scope === 'subset'}
+                        <span class="badge badge-info badge-soft badge-sm">Sebagian ({item.subset_member_ids.length})</span>
+                      {/if}
+                    </div>
+                    <p class="mt-0.5 text-xs text-base-content/70 num">
+                      {#if item.quantity > 1}
+                        {item.quantity} × {formatRupiah(item.unit_price)} =
+                      {/if}
+                      <strong class="text-base-content">{formatRupiah(item.total_amount)}</strong>
+                      · Penalang: {item.paid_by_name}
+                      {item.notes ? ` · ${item.notes}` : ''}
+                    </p>
                   </div>
-                  <p class="mt-0.5 text-xs text-base-content/70 num">
-                    {#if item.quantity > 1}
-                      {item.quantity} × {formatRupiah(item.unit_price)} =
-                    {/if}
-                    <strong class="text-base-content">{formatRupiah(item.total_amount)}</strong>
-                    · Penalang: {item.paid_by_name}
-                    {item.notes ? ` · ${item.notes}` : ''}
-                  </p>
+                  {#if isEditable}
+                    <div class="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Edit pos biaya ${item.label}`}
+                        class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
+                        onclick={() => openEditCostModal(item)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Hapus pos biaya ${item.label}`}
+                        class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
+                        onclick={() => requestRemoveCostItem(item)}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  {/if}
                 </div>
-                {#if isEditable}
-                  <div class="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      aria-label={`Edit pos biaya ${item.label}`}
-                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
-                      onclick={() => openEditCostModal(item)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Hapus pos biaya ${item.label}`}
-                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
-                      onclick={() => requestRemoveCostItem(item)}
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                {/if}
-              </div>
-            {/each}
+              {/each}
+            </div>
+            <PaginationBar
+              totalItems={filteredCosts.length}
+              bind:page={costsPage}
+              bind:pageSize={costsPageSize}
+              itemLabel="pos biaya"
+            />
           </div>
         {/if}
       </div>
@@ -3499,107 +3561,139 @@
             Belum ada peserta di sesi ini. Tambahkan tamu cepat di atas atau tambah anggota di beranda grup.
           </div>
         {:else}
-          <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
-            {#each displayedParticipants as p (p.member_id)}
-              <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <label class="flex min-h-11 min-w-0 flex-1 items-center gap-3 cursor-pointer">
+          <div class="pt-inset-group overflow-hidden">
+            {#if displayedParticipants.length > 10}
+              <div class="border-b border-base-300/70 px-4 py-3 sm:px-5 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-base-content/75 num">
+                  Total {displayedParticipants.length} peserta ({displayedParticipants.filter((p) => p.is_billed).length} ikut patungan)
+                </span>
+                <label class="input flex items-center gap-1.5 min-h-10 w-full sm:w-56 rounded-xl bg-base-200/60">
+                  <Icon name="search" size={14} class="text-base-content/65 shrink-0" />
                   <input
-                    type="checkbox"
-                    class="checkbox checkbox-primary"
-                    disabled={!isEditable || updatingMemberId === p.member_id}
-                    checked={p.is_billed}
-                    onchange={(e) =>
-                      updateParticipant(p, { is_billed: (e.currentTarget as HTMLInputElement).checked })}
-                    aria-label={`Ikut patungan untuk ${p.display_name}`}
+                    type="search"
+                    class="grow min-w-0 bg-transparent text-xs outline-none"
+                    placeholder="Cari nama peserta…"
+                    aria-label="Cari nama peserta di tab peserta"
+                    bind:value={participantSearch}
+                    oninput={() => (participantsPage = 1)}
                   />
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="font-semibold text-sm text-base-content">{p.display_name}</span>
-                      {#if p.role === 'guest'}
-                        <span class="badge badge-neutral badge-soft badge-xs">Tamu</span>
-                      {/if}
-                      {#if p.rsvp === 'yes'}
-                        <span class="badge badge-success badge-soft badge-sm gap-1">
-                          <Icon name="check" size={11} />
-                          RSVP Ikut
-                        </span>
-                      {:else if p.rsvp === 'maybe'}
-                        <span class="badge badge-warning badge-soft badge-sm gap-1">
-                          <Icon name="clock" size={11} />
-                          Ragu
-                        </span>
-                      {:else if p.rsvp === 'no'}
-                        <span class="badge badge-error badge-soft badge-sm gap-1">
-                          <Icon name="x" size={11} />
-                          Tidak
-                        </span>
-                      {/if}
-                    </div>
-                    <p class="mt-0.5 text-xs text-base-content/70">
-                      Porsi: {formatWeight(p.weight_centi)}
-                      {p.custom_amount !== null ? ` · Biaya Kustom: ${formatRupiah(p.custom_amount)}` : ''}
-                    </p>
-                  </div>
                 </label>
-
-                {#if (isEditable && p.is_billed) || canDeleteGuestParticipant(p)}
-                  <div class="flex flex-wrap items-center gap-2 shrink-0">
-                    {#if isEditable && p.is_billed}
-                      <select
-                        aria-label={`Porsi patungan untuk ${p.display_name}`}
-                        class="select min-h-11 rounded-xl text-xs"
-                        value={p.weight_centi}
-                        disabled={p.custom_amount !== null || updatingMemberId === p.member_id}
-                        onchange={(e) =>
-                          updateParticipant(p, {
-                            weight_centi: Number((e.currentTarget as HTMLSelectElement).value),
-                          })}
-                      >
-                        <option value={50}>0,5×</option>
-                        <option value={100}>1×</option>
-                        <option value={120}>1,2×</option>
-                        <option value={200}>2×</option>
-                      </select>
+              </div>
+            {/if}
+            {#if filteredParticipants.length === 0}
+              <p class="p-6 text-center text-xs text-base-content/70">
+                Tidak ada peserta yang cocok dengan pencarian "{participantSearch.trim()}".
+              </p>
+            {:else}
+              <div class="pt-scroll-list divide-y divide-base-300/70">
+                {#each pagedParticipants.items as p (p.member_id)}
+                  <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                    <label class="flex min-h-11 min-w-0 flex-1 items-center gap-3 cursor-pointer">
                       <input
-                        type="text"
-                        inputmode="numeric"
-                        autocomplete="off"
-                        aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
-                        class="input num min-h-11 w-32 rounded-xl text-xs"
-                        placeholder="Kustom Rp"
-                        disabled={updatingMemberId === p.member_id}
-                        value={p.custom_amount !== null ? formatRupiahInput(p.custom_amount) : ''}
-                        oninput={(e) => {
-                          applyRupiahInput(e.currentTarget);
-                        }}
-                        onchange={(e) => {
-                          const raw = (e.currentTarget as HTMLInputElement).value.trim();
-                          if (raw === '') {
-                            void updateParticipant(p, { custom_amount: null });
-                          } else {
-                            const parsed = parseRupiahInput(raw);
-                            if (parsed !== null && parsed >= 0) {
-                              void updateParticipant(p, { custom_amount: parsed });
-                            }
-                          }
-                        }}
+                        type="checkbox"
+                        class="checkbox checkbox-primary"
+                        disabled={!isEditable || updatingMemberId === p.member_id}
+                        checked={p.is_billed}
+                        onchange={(e) =>
+                          updateParticipant(p, { is_billed: (e.currentTarget as HTMLInputElement).checked })}
+                        aria-label={`Ikut patungan untuk ${p.display_name}`}
                       />
-                    {/if}
-                    {#if canDeleteGuestParticipant(p)}
-                      <button
-                        type="button"
-                        aria-label={`Hapus tamu ${p.display_name}`}
-                        class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error gap-1.5"
-                        onclick={() => requestDeleteGuestParticipant(p)}
-                      >
-                        <Icon name="trash" size={14} />
-                        <span>Hapus</span>
-                      </button>
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-semibold text-sm text-base-content">{p.display_name}</span>
+                          {#if p.role === 'guest'}
+                            <span class="badge badge-neutral badge-soft badge-xs">Tamu</span>
+                          {/if}
+                          {#if p.rsvp === 'yes'}
+                            <span class="badge badge-success badge-soft badge-sm gap-1">
+                              <Icon name="check" size={11} />
+                              RSVP Ikut
+                            </span>
+                          {:else if p.rsvp === 'maybe'}
+                            <span class="badge badge-warning badge-soft badge-sm gap-1">
+                              <Icon name="clock" size={11} />
+                              Ragu
+                            </span>
+                          {:else if p.rsvp === 'no'}
+                            <span class="badge badge-error badge-soft badge-sm gap-1">
+                              <Icon name="x" size={11} />
+                              Tidak
+                            </span>
+                          {/if}
+                        </div>
+                        <p class="mt-0.5 text-xs text-base-content/70">
+                          Porsi: {formatWeight(p.weight_centi)}
+                          {p.custom_amount !== null ? ` · Biaya Kustom: ${formatRupiah(p.custom_amount)}` : ''}
+                        </p>
+                      </div>
+                    </label>
+
+                    {#if (isEditable && p.is_billed) || canDeleteGuestParticipant(p)}
+                      <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        {#if isEditable && p.is_billed}
+                          <select
+                            aria-label={`Porsi patungan untuk ${p.display_name}`}
+                            class="select min-h-11 rounded-xl text-xs"
+                            value={p.weight_centi}
+                            disabled={p.custom_amount !== null || updatingMemberId === p.member_id}
+                            onchange={(e) =>
+                              updateParticipant(p, {
+                                weight_centi: Number((e.currentTarget as HTMLSelectElement).value),
+                              })}
+                          >
+                            <option value={50}>0,5×</option>
+                            <option value={100}>1×</option>
+                            <option value={120}>1,2×</option>
+                            <option value={200}>2×</option>
+                          </select>
+                          <input
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
+                            class="input num min-h-11 w-32 rounded-xl text-xs"
+                            placeholder="Kustom Rp"
+                            disabled={updatingMemberId === p.member_id}
+                            value={p.custom_amount !== null ? formatRupiahInput(p.custom_amount) : ''}
+                            oninput={(e) => {
+                              applyRupiahInput(e.currentTarget);
+                            }}
+                            onchange={(e) => {
+                              const raw = (e.currentTarget as HTMLInputElement).value.trim();
+                              if (raw === '') {
+                                void updateParticipant(p, { custom_amount: null });
+                              } else {
+                                const parsed = parseRupiahInput(raw);
+                                if (parsed !== null && parsed >= 0) {
+                                  void updateParticipant(p, { custom_amount: parsed });
+                                }
+                              }
+                            }}
+                          />
+                        {/if}
+                        {#if canDeleteGuestParticipant(p)}
+                          <button
+                            type="button"
+                            aria-label={`Hapus tamu ${p.display_name}`}
+                            class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error gap-1.5"
+                            onclick={() => requestDeleteGuestParticipant(p)}
+                          >
+                            <Icon name="trash" size={14} />
+                            <span>Hapus</span>
+                          </button>
+                        {/if}
+                      </div>
                     {/if}
                   </div>
-                {/if}
+                {/each}
               </div>
-            {/each}
+              <PaginationBar
+                totalItems={filteredParticipants.length}
+                bind:page={participantsPage}
+                bind:pageSize={participantsPageSize}
+                itemLabel="peserta"
+              />
+            {/if}
           </div>
         {/if}
       </div>
@@ -3620,8 +3714,8 @@
               Belum ada pembayaran yang dicatat untuk sesi ini.
             </p>
           {:else}
-            <div class="divide-y divide-base-300/70">
-              {#each data.payments as p (p.id)}
+            <div class="pt-scroll-list divide-y divide-base-300/70">
+              {#each pagedPayments.items as p (p.id)}
                 <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
@@ -3664,6 +3758,12 @@
                 </div>
               {/each}
             </div>
+            <PaginationBar
+              totalItems={data.payments.length}
+              bind:page={paymentsPage}
+              bind:pageSize={paymentsPageSize}
+              itemLabel="pembayaran"
+            />
           {/if}
         </div>
       </div>
