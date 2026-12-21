@@ -65,7 +65,7 @@
       {#if pageSizeOptions.length > 1}
         <select
           aria-label={`Jumlah ${itemLabel} per halaman`}
-          class="select select-xs min-h-9 rounded-lg border-base-300/90 bg-base-100 pr-7 text-xs num"
+          class="select select-sm min-h-11 rounded-xl border-base-300/90 bg-base-100 pr-8 text-xs num"
           value={pageSize}
           onchange={handlePageSizeChange}
         >
@@ -80,24 +80,24 @@
           <button
             type="button"
             aria-label="Halaman sebelumnya"
-            class="btn btn-ghost btn-xs min-h-9 min-w-9 rounded-lg px-2"
+            class="btn btn-ghost btn-sm min-h-11 min-w-11 rounded-xl px-2"
             disabled={safePage <= 1}
             onclick={() => goTo(safePage - 1)}
           >
-            <Icon name="arrow-left" size={13} />
+            <Icon name="arrow-left" size={14} />
           </button>
 
           {#each tokens as tok, idx (tok === 'ellipsis' ? `e-${idx}` : tok)}
             {#if tok === 'ellipsis'}
-              <span class="px-1 text-base-content/50" aria-hidden="true">…</span>
+              <span class="px-1.5 text-base-content/50" aria-hidden="true">…</span>
             {:else}
               <button
                 type="button"
                 aria-label={`Halaman ${tok}`}
                 aria-current={tok === safePage ? 'page' : undefined}
                 class={tok === safePage
-                  ? 'btn btn-primary btn-xs num min-h-9 min-w-9 rounded-lg font-semibold'
-                  : 'btn btn-ghost btn-xs num min-h-9 min-w-9 rounded-lg font-medium text-base-content/80'}
+                  ? 'btn btn-primary btn-sm num min-h-11 min-w-11 rounded-xl font-semibold'
+                  : 'btn btn-ghost btn-sm num min-h-11 min-w-11 rounded-xl font-medium text-base-content/80'}
                 onclick={() => goTo(tok)}
               >
                 {tok}
@@ -108,11 +108,11 @@
           <button
             type="button"
             aria-label="Halaman berikutnya"
-            class="btn btn-ghost btn-xs min-h-9 min-w-9 rounded-lg px-2"
+            class="btn btn-ghost btn-sm min-h-11 min-w-11 rounded-xl px-2"
             disabled={safePage >= totalPages}
             onclick={() => goTo(safePage + 1)}
           >
-            <Icon name="arrow-right" size={13} />
+            <Icon name="arrow-right" size={14} />
           </button>
         </div>
       {/if}

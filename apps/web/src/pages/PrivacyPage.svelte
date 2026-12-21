@@ -16,30 +16,38 @@
   }
 </script>
 
-<article class="mx-auto flex w-full min-w-0 max-w-[58ch] flex-col gap-4 py-1 text-[15px] leading-relaxed text-pretty sm:py-3">
-  <div class="flex flex-col items-start gap-2">
+<article class="mx-auto flex w-full min-w-0 max-w-[65ch] flex-col gap-5 py-1 text-[15px] leading-[1.7] text-pretty sm:py-4">
+  <header class="flex flex-col items-start gap-2.5">
     <button
       type="button"
-      class="btn btn-ghost min-h-11 -ml-2 gap-1.5 rounded-xl px-2.5 text-sm font-medium text-base-content/80"
+      class="btn btn-ghost min-h-11 -ml-2.5 gap-1.5 rounded-xl px-2.5 text-sm font-medium text-base-content/80"
       onclick={goBack}
     >
       <Icon name="arrow-left" size={16} />
       <span>Kembali</span>
     </button>
     <h1 class="font-display text-2xl font-bold tracking-tight text-base-content sm:text-3xl">
-      Kebijakan Privasi Petepete
+      Kebijakan Privasi petepete
     </h1>
-    <p class="max-w-[58ch] text-sm text-base-content/75">
+    <p class="text-sm leading-relaxed text-base-content/75">
       Berlaku mulai 15 Desember 2026 · Mengacu pada UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi.
     </p>
-  </div>
+
+    <nav aria-label="Daftar isi kebijakan privasi" class="flex flex-wrap gap-1.5 pt-1">
+      <a href="#priv-data" class="btn btn-ghost btn-sm min-h-11 rounded-xl border border-base-300/80 px-3 text-xs font-medium text-base-content/85">1. Data Disimpan</a>
+      <a href="#priv-non-custodial" class="btn btn-ghost btn-sm min-h-11 rounded-xl border border-base-300/80 px-3 text-xs font-medium text-base-content/85">2. Non-Kustodian</a>
+      <a href="#priv-public-links" class="btn btn-ghost btn-sm min-h-11 rounded-xl border border-base-300/80 px-3 text-xs font-medium text-base-content/85">3. Tautan Publik</a>
+      <a href="#priv-deletion" class="btn btn-ghost btn-sm min-h-11 rounded-xl border border-base-300/80 px-3 text-xs font-medium text-base-content/85">4. Hak Hapus</a>
+      <a href="#priv-security" class="btn btn-ghost btn-sm min-h-11 rounded-xl border border-base-300/80 px-3 text-xs font-medium text-base-content/85">5. Keamanan &amp; Kontak</a>
+    </nav>
+  </header>
 
   <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
-    <section class="flex flex-col gap-2.5 p-5 sm:p-6">
-      <h2 class="font-display text-base font-bold leading-snug text-base-content">
+    <section id="priv-data" class="scroll-mt-24 flex flex-col gap-3 p-5 sm:p-7">
+      <h2 class="font-display text-lg font-bold leading-snug text-base-content">
         1. Data Pribadi yang Kami Simpan
       </h2>
-      <ul class="list-disc space-y-1.5 pl-5 text-base-content/90">
+      <ul class="list-disc space-y-2 pl-5 text-base-content/90">
         <li>
           <strong>Akun Host:</strong> alamat email, pengenal unik akun Google (jika masuk lewat Google), serta nama tampilan Anda.
         </li>
@@ -52,17 +60,17 @@
       </ul>
     </section>
 
-    <section class="flex flex-col gap-2.5 p-5 sm:p-6">
-      <h2 class="font-display text-base font-bold leading-snug text-base-content">
-        2. Petepete Tidak Menampung Dana
+    <section id="priv-non-custodial" class="scroll-mt-24 flex flex-col gap-3 p-5 sm:p-7">
+      <h2 class="font-display text-lg font-bold leading-snug text-base-content">
+        2. petepete Tidak Menampung Dana
       </h2>
       <p class="text-base-content/90">
-        Petepete adalah alat pencatatan patungan dan buku kas transparan. <strong>Saldo pada Petepete bukan dana tersimpan, bukan uang elektronik, dan bukan rekening penampungan.</strong> Seluruh transfer atau pembayaran tunai dilakukan langsung antar peserta dan Host di luar sistem Petepete.
+        petepete adalah alat pencatatan patungan dan buku kas transparan. <strong>Saldo pada petepete bukan dana tersimpan, bukan uang elektronik, dan bukan rekening penampungan.</strong> Seluruh transfer atau pembayaran tunai dilakukan langsung antar peserta dan Host di luar sistem petepete.
       </p>
     </section>
 
-    <section class="flex flex-col gap-2.5 p-5 sm:p-6">
-      <h2 class="font-display text-base font-bold leading-snug text-base-content">
+    <section id="priv-public-links" class="scroll-mt-24 flex flex-col gap-3 p-5 sm:p-7">
+      <h2 class="font-display text-lg font-bold leading-snug text-base-content">
         3. Privasi Tautan Publik (Share Link, RSVP Link, dan Bill Link)
       </h2>
       <p class="text-base-content/90">
@@ -70,8 +78,8 @@
       </p>
     </section>
 
-    <section class="flex flex-col gap-3 p-5 sm:p-6">
-      <h2 class="font-display text-base font-bold leading-snug text-base-content">
+    <section id="priv-deletion" class="scroll-mt-24 flex flex-col gap-3 p-5 sm:p-7">
+      <h2 class="font-display text-lg font-bold leading-snug text-base-content">
         4. Hak Hapus Akun &amp; Anonimisasi Permanen
       </h2>
       <p class="text-base-content/90">
@@ -80,7 +88,7 @@
       <p class="text-base-content/90">
         Salinan cadangan sistem otomatis harian akan terhapus secara bergulir mengikuti masa retensi maksimal 14 hingga 30 hari.
       </p>
-      <div class="pt-0.5">
+      <div class="pt-1">
         <button
           type="button"
           class="btn btn-outline min-h-11 gap-2 rounded-xl px-4 text-sm font-semibold"
@@ -92,8 +100,8 @@
       </div>
     </section>
 
-    <section class="flex flex-col gap-3 p-5 sm:p-6">
-      <h2 class="font-display text-base font-bold leading-snug text-base-content">
+    <section id="priv-security" class="scroll-mt-24 flex flex-col gap-3 p-5 sm:p-7">
+      <h2 class="font-display text-lg font-bold leading-snug text-base-content">
         5. Keamanan, Kontak &amp; Pemberitahuan Insiden
       </h2>
       <p class="text-base-content/90">
@@ -102,7 +110,7 @@
       <p class="text-base-content/90">
         Untuk pertanyaan terkait privasi atau permintaan hak subjek data, hubungi kami melalui email resmi:
       </p>
-      <div class="flex flex-wrap items-center gap-2 pt-0.5">
+      <div class="flex flex-wrap items-center gap-2 pt-1">
         <a
           href="mailto:petepete@zaycho.id"
           class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-base-300 bg-base-200/70 px-4 text-sm font-semibold text-primary hover:bg-base-300/60"

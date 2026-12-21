@@ -299,7 +299,7 @@
   const owedMembers = $derived((data?.balances.members ?? []).filter((m) => m.balance < 0));
 </script>
 
-<section class="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 py-2 sm:py-4">
+<section class="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-4 py-2 sm:py-4">
   {#if loading}
     <div
       class="flex w-full flex-col gap-4"
@@ -378,7 +378,7 @@
 
       <div class="pt-cash-strip !border-b-0" aria-label="Ringkasan posisi kas grup">
         <div class="pt-cash-cell">
-          <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Kas Grup</span>
+          <span class="text-xs font-semibold text-base-content/70">Kas Grup</span>
           <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.balances.kas_balance < 0 ? 'text-error' : 'text-success'}">
             {formatRupiah(data.balances.kas_balance)}
           </strong>
@@ -387,21 +387,21 @@
           </span>
         </div>
         <div class="pt-cash-cell">
-          <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Dana di Bendahara</span>
+          <span class="text-xs font-semibold text-base-content/70">Dana di Bendahara</span>
           <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.balances.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
             {formatRupiah(data.balances.treasury_balance)}
           </strong>
           <span class="text-xs text-base-content/70">Setoran yang dipegang</span>
         </div>
         <div class="pt-cash-cell">
-          <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Tagihan Terbuka</span>
+          <span class="text-xs font-semibold text-base-content/70">Tagihan Terbuka</span>
           <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.balances.total_open_bills > 0 ? 'text-warning' : 'text-base-content'}">
             {formatRupiah(data.balances.total_open_bills)}
           </strong>
           <span class="text-xs text-base-content/70">Belum dilunasi</span>
         </div>
         <div class="pt-cash-cell">
-          <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Perlu Diganti</span>
+          <span class="text-xs font-semibold text-base-content/70">Perlu Diganti</span>
           <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.balances.total_to_reimburse > 0 ? 'text-info' : 'text-base-content/75'}">
             {formatRupiah(data.balances.total_to_reimburse)}
           </strong>
@@ -548,7 +548,7 @@
               </div>
 
               {#if activeSession.status !== 'draft' && activeOpenBillsCount === 0 && activeNonVoidBillsCount > 0}
-                <div class="pt-piko-banner flex items-center gap-3 px-3.5 py-2.5 text-xs text-base-content">
+                <div class="pt-piko-banner rounded-xl flex items-center gap-3 px-3.5 py-2.5 text-xs">
                   <img
                     src="/brand/sukses.webp"
                     alt="Semua tagihan lunas"
@@ -558,8 +558,8 @@
                     decoding="async"
                   />
                   <div class="min-w-0">
-                    <p class="font-display font-bold text-success">Semua peserta sudah lunas!</p>
-                    <p class="text-base-content/75">Tidak ada tagihan tersisa di sesi ini. Terima kasih semuanya!</p>
+                    <p class="font-display font-bold text-[var(--pt-piko-ink)]">Semua peserta sudah lunas!</p>
+                    <p class="text-[var(--pt-piko-ink)]/85">Tidak ada tagihan tersisa di sesi ini. Terima kasih semuanya!</p>
                   </div>
                 </div>
               {/if}
@@ -596,7 +596,7 @@
               {/if}
 
               {#if activeSession.revisions && activeSession.revisions.length > 0}
-                <div class="rounded-xl border border-base-300/70 bg-base-200/40 overflow-hidden">
+                <div class="rounded-xl bg-base-200/55 overflow-hidden">
                   <button
                     type="button"
                     class="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-semibold text-base-content"
@@ -1039,10 +1039,10 @@
           {/if}
 
           {#if data.group.payment_instructions && data.group.payment_instructions.accounts.length > 0}
-            <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
+            <div class="border-y border-base-300/70 divide-y divide-base-300/70">
               {#each data.group.payment_instructions.accounts as acc, idx}
                 {@const cleanNum = cleanAccountNumber(acc.number)}
-                <div class="flex flex-nowrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <div class="flex flex-nowrap items-center justify-between gap-2 py-2.5">
                   <div class="min-w-0 flex-1">
                     <p class="text-xs font-semibold text-base-content/70">{acc.label}</p>
                     <button

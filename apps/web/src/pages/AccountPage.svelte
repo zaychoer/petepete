@@ -222,7 +222,7 @@
   }
 </script>
 
-<section class="mx-auto flex w-full min-w-0 max-w-lg flex-col gap-4 py-1 sm:py-3">
+<section class="mx-auto flex w-full min-w-0 max-w-2xl flex-col gap-5 py-1 sm:py-3">
   <div class="flex flex-col items-start gap-2">
     <button
       type="button"
@@ -249,7 +249,7 @@
     <div
       role="status"
       aria-live="polite"
-      class="pt-surface flex flex-col gap-3 border-primary/35 bg-primary/8 px-4 py-3.5 text-sm text-base-content"
+      class="pt-inset-group flex flex-col gap-3 border-primary/35 bg-primary/8 px-5 py-4 text-sm text-base-content"
     >
       <div class="flex items-start gap-2.5">
         <Icon name="check-circle" size={18} class="mt-0.5 shrink-0 text-primary" />

@@ -145,14 +145,14 @@
         class="flex min-h-16 items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-base-100/45 sm:px-6"
         onclick={onClickReimburse}
       >
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-info/15 text-info">
           <Icon name="coin" size={18} />
         </span>
         <div class="min-w-0">
           <span class="block text-[11px] font-semibold text-base-content/70">Perlu Diganti</span>
           <strong
             class="num block whitespace-nowrap text-base font-bold {totalToReimburse > 0
-              ? 'text-primary'
+              ? 'text-info'
               : 'text-base-content'}"
           >
             {privacyStore.format(totalToReimburse)}
@@ -161,14 +161,14 @@
       </button>
     {:else}
       <div class="flex min-h-16 items-center gap-3 px-5 py-3.5 sm:px-6">
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-info/15 text-info">
           <Icon name="coin" size={18} />
         </span>
         <div class="min-w-0">
           <span class="block text-[11px] font-semibold text-base-content/70">Perlu Diganti</span>
           <strong
             class="num block whitespace-nowrap text-base font-bold {totalToReimburse > 0
-              ? 'text-primary'
+              ? 'text-info'
               : 'text-base-content'}"
           >
             {privacyStore.format(totalToReimburse)}
@@ -184,7 +184,7 @@
           class="flex min-h-16 items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-base-100/45 sm:px-6"
           onclick={onClickOpenBills}
         >
-          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-info/15 text-info">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
             <Icon name="clock" size={18} />
           </span>
           <div class="min-w-0">
@@ -202,7 +202,7 @@
         </button>
       {:else}
         <div class="flex min-h-16 items-center gap-3 px-5 py-3.5 sm:px-6">
-          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-info/15 text-info">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
             <Icon name="clock" size={18} />
           </span>
           <div class="min-w-0">

@@ -66,55 +66,64 @@
   });
 </script>
 
-<section class="mx-auto flex w-full max-w-4xl flex-col gap-5">
-  <div>
-    <h1 class="text-2xl font-bold text-base-content">Aktivitas</h1>
-    <p class="mt-0.5 text-sm text-base-content/70">
-      Catatan kronologis pembayaran, penerbitan tagihan, penggantian talangan, dan kas di semua grup.
-    </p>
+<section class="flex w-full min-w-0 flex-col gap-5 sm:gap-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-2xl font-bold text-base-content">Aktivitas</h1>
+      <p class="mt-0.5 text-sm text-base-content/70">
+        Catatan kronologis pembayaran, penerbitan tagihan, penggantian talangan, dan kas di semua grup.
+      </p>
+    </div>
+    {#if !loading && items.length > 0}
+      <span class="badge badge-neutral badge-soft badge-sm num font-semibold">
+        {items.length} catatan termuat
+      </span>
+    {/if}
   </div>
 
   <!-- Filter Bar -->
   <div class="flex flex-wrap items-center gap-2.5">
-    <div role="group" aria-label="Filter arah transaksi" class="pt-segmented">
-      <button
-        type="button"
-        aria-pressed={directionFilter === ''}
-        class="pt-seg-btn text-xs"
-        onclick={() => {
-          directionFilter = '';
-          void loadActivity(true);
-        }}
-      >
-        Semua
-      </button>
-      <button
-        type="button"
-        aria-pressed={directionFilter === 'in'}
-        class="pt-seg-btn text-xs"
-        onclick={() => {
-          directionFilter = 'in';
-          void loadActivity(true);
-        }}
-      >
-        Masuk
-      </button>
-      <button
-        type="button"
-        aria-pressed={directionFilter === 'out'}
-        class="pt-seg-btn text-xs"
-        onclick={() => {
-          directionFilter = 'out';
-          void loadActivity(true);
-        }}
-      >
-        Keluar
-      </button>
+    <div class="max-w-full overflow-x-auto pb-0.5">
+      <div role="group" aria-label="Filter arah transaksi" class="pt-segmented">
+        <button
+          type="button"
+          aria-pressed={directionFilter === ''}
+          class="pt-seg-btn text-xs"
+          onclick={() => {
+            directionFilter = '';
+            void loadActivity(true);
+          }}
+        >
+          Semua
+        </button>
+        <button
+          type="button"
+          aria-pressed={directionFilter === 'in'}
+          class="pt-seg-btn text-xs"
+          onclick={() => {
+            directionFilter = 'in';
+            void loadActivity(true);
+          }}
+        >
+          Masuk
+        </button>
+        <button
+          type="button"
+          aria-pressed={directionFilter === 'out'}
+          class="pt-seg-btn text-xs"
+          onclick={() => {
+            directionFilter = 'out';
+            void loadActivity(true);
+          }}
+        >
+          Keluar
+        </button>
+      </div>
     </div>
 
     <select
       aria-label="Filter jenis transaksi"
-      class="select select-sm min-h-11 rounded-xl text-xs"
+      class="select select-sm min-h-11 w-full rounded-xl text-xs sm:w-48"
       bind:value={kindFilter}
       onchange={() => void loadActivity(true)}
     >
@@ -131,7 +140,7 @@
     {#if (dashboard?.groups.length ?? 0) > 1}
       <select
         aria-label="Filter grup"
-        class="select select-sm min-h-11 rounded-xl text-xs"
+        class="select select-sm min-h-11 w-full rounded-xl text-xs sm:w-52"
         bind:value={groupFilter}
         onchange={() => void loadActivity(true)}
       >
@@ -208,7 +217,7 @@
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <span
-                class="num text-xs font-bold sm:text-sm {item.direction === 'in'
+                class="num whitespace-nowrap text-xs font-bold sm:text-sm {item.direction === 'in'
                   ? 'text-success'
                   : item.direction === 'out'
                     ? 'text-primary'
@@ -229,10 +238,10 @@
         itemLabel="aktivitas"
       />
       {#if nextCursor}
-        <div class="border-t border-base-300/70 px-4 py-2.5 flex justify-center">
+        <div class="border-t border-base-300/70 px-4 py-3 flex justify-center">
           <button
             type="button"
-            class="btn btn-outline btn-sm min-h-10 rounded-xl px-4 text-xs font-semibold"
+            class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold"
             disabled={loadingMore}
             onclick={() => void loadActivity(false)}
           >

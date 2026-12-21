@@ -1670,7 +1670,7 @@
   </form>
 {/snippet}
 
-<section class="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5">
+<section class="flex w-full min-w-0 flex-col gap-5">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <button
       type="button"
@@ -1755,9 +1755,6 @@
               Pembulatan <span class="num font-medium text-base-content">{formatRupiah(group.rounding_unit)}</span>
               · <span class="num">{members.filter((m) => m.is_active === 1).length}</span> anggota aktif
               · <span class="num">{schedules.filter((s) => s.active).length}</span> jadwal rutin
-              {#if balances && balances.total_open_bills > 0}
-                · <button type="button" class="link text-warning font-semibold" onclick={() => switchTab('sessions')}>Tagihan terbuka {formatRupiah(balances.total_open_bills)}</button>
-              {/if}
             </p>
           </div>
         </div>
@@ -1774,6 +1771,7 @@
           kasBalance={balances.kas_balance}
           treasuryBalance={balances.treasury_balance}
           totalToReimburse={balances.total_to_reimburse}
+          totalOpenBills={balances.total_open_bills}
           onAskPiko={() => (showGroupPiko = true)}
           onClickKas={() => {
             if (balances && balances.kas_balance > 0) openKasExpenseModal();
@@ -1781,6 +1779,7 @@
           }}
           onClickTreasury={() => switchTab('ledger')}
           onClickReimburse={() => switchTab('ledger')}
+          onClickOpenBills={() => switchTab('sessions')}
         />
       {/if}
     </div>
@@ -1867,8 +1866,8 @@
       </div>
     {/if}
 
-    <!-- Bilah Tab Segmented (Scrollable di dalam 390px, WAI-ARIA + Navigasi Panah) -->
-    <div class="w-full min-w-0 overflow-x-auto pb-0.5">
+    <!-- Bilah Tab Segmented (Scrollable di dalam 390px dengan cue kanan, WAI-ARIA + Navigasi Panah) -->
+    <div class="pt-seg-scroll-cue w-full min-w-0 overflow-x-auto pb-0.5 pr-4 sm:pr-0">
       <div role="tablist" aria-label="Bagian beranda grup" class="pt-segmented">
         <button
           id="gd-tab-sessions"
@@ -2088,7 +2087,7 @@
                 </span>
                 <button
                   type="button"
-                  class="btn btn-primary btn-xs min-h-9 rounded-lg px-3 font-semibold"
+                  class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold"
                   onclick={openKasSheetModal}
                 >
                   + Impor / Input Tabel Kas
@@ -2170,21 +2169,19 @@
           <div class="flex flex-col gap-3 border-b border-base-300/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div class="flex flex-wrap items-center gap-2.5">
               <h2 class="font-display text-base font-bold text-base-content">Laporan &amp; Riwayat Buku Kas</h2>
-              <div class="inline-flex rounded-xl bg-base-200/80 p-1 text-xs" role="group" aria-label="Mode tampilan buku kas">
+              <div class="pt-segmented" role="group" aria-label="Mode tampilan buku kas">
                 <button
                   type="button"
-                  class={ledgerViewMode === 'table'
-                    ? 'rounded-lg bg-base-100 px-3 py-1.5 font-semibold text-base-content shadow-xs'
-                    : 'rounded-lg px-3 py-1.5 font-medium text-base-content/70 hover:text-base-content'}
+                  aria-pressed={ledgerViewMode === 'table'}
+                  class="pt-seg-btn text-xs"
                   onclick={() => (ledgerViewMode = 'table')}
                 >
                   Tabel Kas
                 </button>
                 <button
                   type="button"
-                  class={ledgerViewMode === 'cards'
-                    ? 'rounded-lg bg-base-100 px-3 py-1.5 font-semibold text-base-content shadow-xs'
-                    : 'rounded-lg px-3 py-1.5 font-medium text-base-content/70 hover:text-base-content'}
+                  aria-pressed={ledgerViewMode === 'cards'}
+                  class="pt-seg-btn text-xs"
                   onclick={() => (ledgerViewMode = 'cards')}
                 >
                   Riwayat Detail
@@ -2234,7 +2231,7 @@
                   <span>Menampilkan {kasReportTable.rows.length} mutasi kas termuat. Muat halaman berikutnya agar total saldo kumulatif lengkap.</span>
                   <button
                     type="button"
-                    class="btn btn-outline btn-xs min-h-8 rounded-lg px-3 font-semibold"
+                    class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold"
                     disabled={ledgerLoadingMore}
                     onclick={loadMoreLedger}
                   >
@@ -2275,7 +2272,7 @@
                             <button
                               type="button"
                               aria-label={`Koreksi baris ${r.description}`}
-                              class="btn btn-ghost btn-xs rounded-lg text-error font-semibold"
+                              class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs text-error font-semibold"
                               onclick={() => openReverseModal(r.txn)}
                             >
                               Koreksi
@@ -2289,7 +2286,7 @@
                   </tbody>
                   <tfoot class="sticky bottom-0 z-10 bg-base-200/95 backdrop-blur">
                     <tr class="border-t-2 border-base-300 font-bold text-base-content">
-                      <td colspan="3" class="text-right uppercase tracking-wide text-[11px] text-base-content/75">
+                      <td colspan="3" class="text-right text-xs font-semibold text-base-content/75">
                         Total Keseluruhan
                       </td>
                       <td class="num text-right text-success">
@@ -2789,29 +2786,29 @@
             </button>
 
             {#if showGroupStats}
-              <div id="gd-group-stats-panel" class="border-t border-base-300/70 p-5 flex flex-col gap-4" transition:drawerReveal>
-                <div class="pt-specimen-strip rounded-xl border border-base-300/70 overflow-hidden">
+              <div id="gd-group-stats-panel" class="overflow-hidden" transition:drawerReveal>
+                <div class="pt-specimen-strip border-t border-base-300/70">
                   <div class="pt-specimen-cell">
-                    <span class="text-[11px] text-base-content/70">Grup Aktif</span>
+                    <span class="text-xs text-base-content/70">Grup Aktif</span>
                     <strong class="num text-sm font-bold text-base-content">
                       {metrics.quota.active_groups}{metrics.quota.max_active_groups ? ` / ${metrics.quota.max_active_groups}` : ' (Tanpa batas)'}
                     </strong>
                   </div>
                   <div class="pt-specimen-cell">
-                    <span class="text-[11px] text-base-content/70">Jadwal Aktif</span>
+                    <span class="text-xs text-base-content/70">Jadwal Aktif</span>
                     <strong class="num text-sm font-bold text-base-content">
                       {metrics.quota.active_schedules}{metrics.quota.max_active_schedules ? ` / ${metrics.quota.max_active_schedules}` : ' (Tanpa batas)'}
                     </strong>
                   </div>
                   <div class="pt-specimen-cell">
-                    <span class="text-[11px] text-base-content/70">Maks. Peserta / Sesi</span>
+                    <span class="text-xs text-base-content/70">Maks. Peserta / Sesi</span>
                     <strong class="num text-sm font-bold text-base-content">{metrics.quota.max_participants_per_session} orang</strong>
                   </div>
                 </div>
 
-                <div class="pt-cash-strip rounded-xl border border-base-300/70 overflow-hidden">
+                <div class="pt-cash-strip !border-b-0">
                   <div class="pt-cash-cell">
-                    <span class="text-[11px] text-base-content/70">Waktu Buat ke Tagih</span>
+                    <span class="text-xs text-base-content/70">Waktu Buat ke Tagih</span>
                     <strong class="num text-sm font-bold text-base-content">
                       {metrics.metrics.median_create_to_issue_minutes !== null
                         ? `${metrics.metrics.median_create_to_issue_minutes} mnt`
@@ -2819,11 +2816,11 @@
                     </strong>
                   </div>
                   <div class="pt-cash-cell">
-                    <span class="text-[11px] text-base-content/70">Total Tagihan Terbit</span>
+                    <span class="text-xs text-base-content/70">Total Tagihan Terbit</span>
                     <strong class="num text-sm font-bold text-base-content">{metrics.metrics.total_issued_bills}</strong>
                   </div>
                   <div class="pt-cash-cell">
-                    <span class="text-[11px] text-base-content/70">Rata-rata Waktu Lunas</span>
+                    <span class="text-xs text-base-content/70">Rata-rata Waktu Lunas</span>
                     <strong class="num text-sm font-bold text-base-content">
                       {metrics.metrics.median_hours_to_paid !== null
                         ? `${metrics.metrics.median_hours_to_paid} jam`
@@ -2831,7 +2828,7 @@
                     </strong>
                   </div>
                   <div class="pt-cash-cell">
-                    <span class="text-[11px] text-base-content/70">Kunjungan Tautan</span>
+                    <span class="text-xs text-base-content/70">Kunjungan Tautan</span>
                     <strong class="num text-sm font-bold text-base-content">{metrics.metrics.public_views_total}×</strong>
                   </div>
                 </div>
@@ -2883,7 +2880,7 @@
         </label>
         <button
           type="button"
-          class="btn btn-outline btn-primary btn-xs min-h-9 rounded-lg px-3 font-semibold"
+          class="btn btn-outline btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold"
           disabled={!kasSheetPaste.trim()}
           onclick={() => applyKasSheetPaste()}
         >
@@ -2938,7 +2935,7 @@
                   <input
                     type="date"
                     aria-label={`Tanggal baris ${idx + 1}`}
-                    class="input input-sm min-h-10 w-full rounded-lg px-2 text-xs"
+                    class="input input-sm min-h-11 w-full rounded-xl px-2 text-xs"
                     bind:value={item.row.entry_date}
                     oninput={() => (kasSheetErr = null)}
                   />
@@ -2947,7 +2944,7 @@
                   <input
                     type="text"
                     aria-label={`Keterangan baris ${idx + 1}`}
-                    class="input input-sm min-h-10 w-full rounded-lg px-2.5 text-xs"
+                    class="input input-sm min-h-11 w-full rounded-xl px-2.5 text-xs"
                     placeholder={idx === 0 ? 'Mis. Perpindahan dari tahun sebelumnya' : 'Mis. Patungan Mini Soccer'}
                     bind:value={item.row.description}
                     oninput={() => (kasSheetErr = null)}
@@ -2960,7 +2957,7 @@
                     inputmode="numeric"
                     autocomplete="off"
                     aria-label={`Debit Rupiah baris ${idx + 1}`}
-                    class="input input-sm num min-h-10 w-full rounded-lg px-2.5 text-right text-xs text-success"
+                    class="input input-sm num min-h-11 w-full rounded-xl px-2.5 text-right text-xs text-success"
                     placeholder="0"
                     value={item.row.debit_input}
                     oninput={(e) => {
@@ -2975,7 +2972,7 @@
                     inputmode="numeric"
                     autocomplete="off"
                     aria-label={`Kredit Rupiah baris ${idx + 1}`}
-                    class="input input-sm num min-h-10 w-full rounded-lg px-2.5 text-right text-xs text-warning"
+                    class="input input-sm num min-h-11 w-full rounded-xl px-2.5 text-right text-xs text-warning"
                     placeholder="0"
                     value={item.row.credit_input}
                     oninput={(e) => {
@@ -2995,10 +2992,10 @@
                   <button
                     type="button"
                     aria-label={`Hapus baris ${idx + 1}`}
-                    class="btn btn-ghost btn-xs min-h-9 rounded-lg text-base-content/55 hover:text-error"
+                    class="btn btn-ghost min-h-11 min-w-11 rounded-xl p-0 text-base-content/55 hover:text-error"
                     onclick={() => removeKasSheetRow(item.row.id)}
                   >
-                    <Icon name="trash" size={13} />
+                    <Icon name="trash" size={14} />
                   </button>
                 </td>
               </tr>
@@ -3006,7 +3003,7 @@
           </tbody>
           <tfoot class="sticky bottom-0 bg-base-200/95 backdrop-blur">
             <tr class="border-t-2 border-base-300 font-bold text-base-content">
-              <td colspan="3" class="text-right uppercase tracking-wide text-[11px] text-base-content/75">
+              <td colspan="3" class="text-right text-xs font-semibold text-base-content/75">
                 Total ({kasSheetComputed.validCount} baris siap)
               </td>
               <td class="num text-right text-success">
@@ -3032,16 +3029,16 @@
         <div class="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            class="btn btn-outline btn-xs min-h-9 rounded-lg px-3 font-semibold gap-1"
+            class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1"
             disabled={kasSheetRows.length >= 100}
             onclick={() => addKasSheetRows(1)}
           >
-            <Icon name="plus" size={12} />
+            <Icon name="plus" size={13} />
             <span>Tambah Baris</span>
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-xs min-h-9 rounded-lg px-2.5 text-base-content/75"
+            class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs text-base-content/75"
             disabled={kasSheetRows.length >= 100}
             onclick={() => addKasSheetRows(Math.min(5, 100 - kasSheetRows.length))}
           >
@@ -3049,7 +3046,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-xs min-h-9 rounded-lg px-2.5 text-error/80"
+            class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs text-error/85"
             onclick={clearKasSheetRows}
           >
             Kosongkan
@@ -3158,7 +3155,7 @@
           {#each ['Saldo kas awal (Google Sheet)', 'Iuran kas grup', 'Donasi / sponsor'] as preset}
             <button
               type="button"
-              class="btn btn-ghost btn-xs rounded-lg border border-base-300/80 text-xs font-normal"
+              class="btn btn-ghost min-h-11 rounded-xl border border-base-300/80 px-3 text-xs font-medium"
               onclick={() => {
                 kasIncomeReason = preset;
                 kasIncomeModalErr = null;

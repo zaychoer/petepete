@@ -164,9 +164,9 @@
   });
 </script>
 
-<section class="mx-auto flex w-full max-w-4xl flex-col gap-6">
+<section class="flex w-full min-w-0 flex-col gap-5 sm:gap-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <div>
+    <div class="min-w-0">
       <h1 class="text-2xl font-bold text-base-content">Buku Kas</h1>
       <p class="mt-0.5 text-sm text-base-content/70">
         Pantau saldo kas, dana bendahara, dan hak penalang di seluruh grup aktif.
@@ -198,7 +198,10 @@
     kasBalance={dashboard?.totals.kas_balance ?? 0}
     treasuryBalance={dashboard?.totals.treasury_balance ?? 0}
     totalToReimburse={dashboard?.totals.total_to_reimburse ?? 0}
+    totalOpenBills={dashboard?.totals.total_open_bills ?? 0}
+    openBillsCount={dashboard?.totals.open_bills_count ?? 0}
     onAskPiko={() => (showPiko = true)}
+    onClickKas={() => openQuickKas('income')}
   />
 
   <!-- Ringkasan Kas Per Grup -->
@@ -233,17 +236,17 @@
             <div class="flex min-w-0 items-center gap-3">
               <GroupCategoryIcon template={g.template} />
               <div class="min-w-0">
-                <p class="font-display truncate text-sm font-bold text-base-content">{g.name}</p>
+                <p class="font-display truncate text-sm font-bold text-base-content sm:text-base">{g.name}</p>
                 <p class="mt-0.5 text-xs text-base-content/70">
-                  Bendahara: <span class="num font-semibold text-base-content">{privacyStore.format(g.treasury_balance)}</span>
-                  · Perlu Diganti: <span class="num font-semibold text-primary">{privacyStore.format(g.total_to_reimburse)}</span>
+                  Bendahara: <span class="num whitespace-nowrap font-semibold text-base-content">{privacyStore.format(g.treasury_balance)}</span>
+                  {' · '}Perlu Diganti: <span class="num whitespace-nowrap font-semibold {g.total_to_reimburse > 0 ? 'text-info' : 'text-base-content/75'}">{privacyStore.format(g.total_to_reimburse)}</span>
                 </p>
               </div>
             </div>
             <div class="flex items-center justify-between gap-3 sm:justify-end">
               <div class="text-left sm:text-right">
-                <span class="block text-[11px] text-base-content/65">Kas Grup</span>
-                <strong class="num text-sm font-bold {g.kas_balance < 0 ? 'text-error' : 'text-success'}">
+                <span class="block text-[11px] font-medium text-base-content/65">Kas Grup</span>
+                <strong class="num whitespace-nowrap text-sm font-bold {g.kas_balance < 0 ? 'text-error' : 'text-success'}">
                   {privacyStore.format(g.kas_balance)}
                 </strong>
               </div>
@@ -257,49 +260,51 @@
 
   <!-- Mutasi Kas & Pembayaran Lintas Grup -->
   <div class="flex flex-col gap-3">
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
+    <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
       <h2 class="text-base font-bold text-base-content">Mutasi Lintas Grup</h2>
       <div class="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Filter arus kas" class="pt-segmented">
-          <button
-            type="button"
-            aria-pressed={directionFilter === ''}
-            class="pt-seg-btn text-xs"
-            onclick={() => {
-              directionFilter = '';
-              void loadFeed(true);
-            }}
-          >
-            Semua
-          </button>
-          <button
-            type="button"
-            aria-pressed={directionFilter === 'in'}
-            class="pt-seg-btn text-xs"
-            onclick={() => {
-              directionFilter = 'in';
-              void loadFeed(true);
-            }}
-          >
-            Masuk
-          </button>
-          <button
-            type="button"
-            aria-pressed={directionFilter === 'out'}
-            class="pt-seg-btn text-xs"
-            onclick={() => {
-              directionFilter = 'out';
-              void loadFeed(true);
-            }}
-          >
-            Keluar
-          </button>
+        <div class="max-w-full overflow-x-auto pb-0.5">
+          <div role="group" aria-label="Filter arus kas" class="pt-segmented">
+            <button
+              type="button"
+              aria-pressed={directionFilter === ''}
+              class="pt-seg-btn text-xs"
+              onclick={() => {
+                directionFilter = '';
+                void loadFeed(true);
+              }}
+            >
+              Semua
+            </button>
+            <button
+              type="button"
+              aria-pressed={directionFilter === 'in'}
+              class="pt-seg-btn text-xs"
+              onclick={() => {
+                directionFilter = 'in';
+                void loadFeed(true);
+              }}
+            >
+              Masuk
+            </button>
+            <button
+              type="button"
+              aria-pressed={directionFilter === 'out'}
+              class="pt-seg-btn text-xs"
+              onclick={() => {
+                directionFilter = 'out';
+                void loadFeed(true);
+              }}
+            >
+              Keluar
+            </button>
+          </div>
         </div>
 
         {#if activeGroups.length > 1}
           <select
             aria-label="Filter grup"
-            class="select select-sm min-h-11 rounded-xl text-xs"
+            class="select select-sm min-h-11 w-full rounded-xl text-xs sm:w-52"
             bind:value={groupFilter}
             onchange={() => void loadFeed(true)}
           >
@@ -366,7 +371,7 @@
                 </div>
               </div>
               <span
-                class="num shrink-0 text-xs font-bold sm:text-sm {item.direction === 'in'
+                class="num shrink-0 whitespace-nowrap text-xs font-bold sm:text-sm {item.direction === 'in'
                   ? 'text-success'
                   : item.direction === 'out'
                     ? 'text-primary'
@@ -384,10 +389,10 @@
           itemLabel="transaksi"
         />
         {#if nextCursor}
-          <div class="border-t border-base-300/70 px-4 py-2.5 flex justify-center">
+          <div class="border-t border-base-300/70 px-4 py-3 flex justify-center">
             <button
               type="button"
-              class="btn btn-outline btn-sm min-h-10 rounded-xl px-4 text-xs font-semibold"
+              class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold"
               disabled={loadingMore}
               onclick={() => void loadFeed(false)}
             >
@@ -500,11 +505,11 @@
     <p class="text-xs text-base-content/70">
       Buka mode impor massal bergaya Google Sheet langsung di Buku Kas grup pilihanmu.
     </p>
-    <div class="divide-y divide-base-300/70 rounded-xl border border-base-300/80 overflow-hidden">
+    <div class="divide-y divide-base-300/70 border-y border-base-300/70 -mx-1">
       {#each activeGroups as g (g.id)}
         <button
           type="button"
-          class="pt-row-interactive flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+          class="pt-row-interactive flex min-h-12 w-full items-center justify-between gap-3 px-2 py-3 text-left"
           onclick={() => {
             showSheetPicker = false;
             onNavigate(`/g/${g.id}?tab=ledger&sheet=1`);

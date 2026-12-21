@@ -1987,7 +1987,7 @@
   );
 </script>
 
-<section class="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-5">
+<section class="flex w-full min-w-0 flex-col gap-5">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <button
       type="button"
@@ -2077,7 +2077,7 @@
     <!-- Header Sesi, Strip 4-Angka & Split Ledger Proportion Bar -->
     <div class="pt-inset-group overflow-hidden">
       <div class="p-5 flex flex-col gap-3">
-        <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h1 class="text-2xl font-bold text-base-content">{data.session.title}</h1>
@@ -2112,10 +2112,10 @@
               {#if data.session.group_status !== 'archived'}
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs min-h-8 rounded-lg px-2 text-xs font-semibold text-primary gap-1"
+                  class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary gap-1.5"
                   onclick={openEditSessionModal}
                 >
-                  <Icon name="calendar" size={12} />
+                  <Icon name="calendar" size={13} />
                   <span>Edit Jadwal</span>
                 </button>
               {/if}
@@ -2157,10 +2157,10 @@
       {#if data.session.status !== 'draft'}
         <div class="pt-cash-strip" aria-label="Ringkasan posisi kas sesi">
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
+            <span class="text-xs font-semibold text-base-content/70">
               Sisa Tagihan
             </span>
-            <strong class="num text-lg sm:text-xl font-bold {openBillsTotal > 0 ? 'text-warning' : 'text-success'}">
+            <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {openBillsTotal > 0 ? 'text-warning' : 'text-success'}">
               {formatRupiah(openBillsTotal)}
             </strong>
             <span class="text-xs text-base-content/70">
@@ -2168,19 +2168,19 @@
             </span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
+            <span class="text-xs font-semibold text-base-content/70">
               Dana di Bendahara
             </span>
-            <strong class="num text-lg sm:text-xl font-bold {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
+            <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
               {formatRupiah(data.treasury_balance)}
             </strong>
             <span class="text-xs text-base-content/70">Siap dipakai ganti talangan</span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
+            <span class="text-xs font-semibold text-base-content/70">
               Perlu Diganti
             </span>
-            <strong class="num text-lg sm:text-xl font-bold {reimburseTotal > 0 ? 'text-info' : 'text-base-content/75'}">
+            <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {reimburseTotal > 0 ? 'text-info' : 'text-base-content/75'}">
               {formatRupiah(reimburseTotal)}
             </strong>
             <span class="text-xs text-base-content/70">
@@ -2188,10 +2188,10 @@
             </span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
+            <span class="text-xs font-semibold text-base-content/70">
               Kas Grup
             </span>
-            <strong class="num text-lg sm:text-xl font-bold {data.kas_balance < 0 ? 'text-error' : 'text-success'}">
+            <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.kas_balance < 0 ? 'text-error' : 'text-success'}">
               {formatRupiah(data.kas_balance)}
             </strong>
             <span class="text-xs text-base-content/70">
@@ -2652,14 +2652,14 @@
             <!-- Kolom Kiri: Tagihan Patungan -->
             <div class="pt-inset-group min-w-0 overflow-hidden">
               <div class="p-4 sm:p-5 flex flex-col gap-3 border-b border-base-300/70">
-                <div class="flex flex-nowrap items-start justify-between gap-2">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div class="min-w-0">
                     <h2 class="font-display text-base font-bold text-base-content">Tagihan Patungan</h2>
                     <p class="text-xs text-base-content/70">
                       Geser baris ke kanan untuk langsung Lunas ({PAYMENT_METHOD_LABELS[lastPayMethod]}), atau klik tombol untuk pilih metode.
                     </p>
                   </div>
-                  <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <div class="flex flex-wrap items-center justify-start gap-1.5 shrink-0 sm:justify-end">
                     {#if sessionKasDiff > 0}
                       <span class="badge badge-success badge-soft badge-sm num">
                         Kelebihan +{formatRupiah(sessionKasDiff)}
@@ -3567,7 +3567,7 @@
                 <span class="text-xs font-semibold text-base-content/75 num">
                   Total {displayedParticipants.length} peserta ({displayedParticipants.filter((p) => p.is_billed).length} ikut patungan)
                 </span>
-                <label class="input flex items-center gap-1.5 min-h-10 w-full sm:w-56 rounded-xl bg-base-200/60">
+                <label class="input flex items-center gap-1.5 min-h-11 w-full sm:w-64 rounded-xl bg-base-200/60">
                   <Icon name="search" size={14} class="text-base-content/65 shrink-0" />
                   <input
                     type="search"
@@ -3988,7 +3988,7 @@
         <div class="-mt-1 flex justify-end">
           <button
             type="button"
-            class="btn btn-ghost btn-xs text-xs text-base-content/70"
+            class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-medium text-base-content/75"
             onclick={() => {
               editSessEndDate = '';
               editSessEndTime = '';
@@ -4609,13 +4609,13 @@
           <!-- Perbandingan Per Peserta -->
           <div class="flex flex-col gap-2">
             <div class="flex items-center justify-between gap-2">
-              <h3 class="text-xs font-bold uppercase tracking-wide text-base-content/75">
+              <h3 class="text-xs font-bold text-base-content/80">
                 Dampak ke Peserta ({changedRevMemberDiffs.length} berubah)
               </h3>
               {#if unchangedRevMemberDiffs.length > 0}
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs text-xs text-primary"
+                  class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
                   onclick={() => (showUnchangedRevDiffs = !showUnchangedRevDiffs)}
                 >
                   {showUnchangedRevDiffs
@@ -4718,7 +4718,7 @@
               {#if revStaleConflict}
                 <button
                   type="button"
-                  class="btn btn-outline btn-xs min-h-9 rounded-lg shrink-0"
+                  class="btn btn-outline min-h-11 rounded-xl px-3.5 text-xs font-semibold shrink-0"
                   onclick={async () => {
                     showRevPreviewModal = false;
                     revisionMode = false;

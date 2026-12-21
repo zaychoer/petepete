@@ -554,7 +554,7 @@
         </div>
         <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/70">
           <span class="whitespace-nowrap">
-            {formatTemplateLabel(g.template)}{#if g.member_count > 0} · <span class="num">{g.member_count} anggota</span>{/if}
+            {formatTemplateLabel(g.template)}{#if g.member_count > 0}{' · '}<span class="num">{g.member_count} anggota</span>{/if}
           </span>
           {#if g.open_bills_count > 0}
             <span class="badge badge-warning badge-soft badge-xs font-semibold">
@@ -571,7 +571,7 @@
 
     <div class="flex shrink-0 items-center gap-2.5">
       <div class="text-right">
-        <span class="block text-[10px] font-semibold uppercase tracking-wide text-base-content/65">Kas</span>
+        <span class="block text-[11px] font-medium text-base-content/65">Kas</span>
         <strong class="num block whitespace-nowrap text-xs font-bold sm:text-sm {g.kas_balance < 0 ? 'text-error' : 'text-success'}">
           {privacyStore.format(g.kas_balance)}
         </strong>
@@ -585,9 +585,9 @@
   <LandingView {onNavigate} />
 {:else if viewMode === 'groups'}
   <!-- TAB GRUP SAYA (/groups) -->
-  <section class="mx-auto flex w-full max-w-4xl flex-col gap-5">
+  <section class="flex w-full min-w-0 flex-col gap-5 sm:gap-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
+      <div class="min-w-0">
         <h1 class="text-2xl font-bold text-base-content">Grup Saya</h1>
         <p class="mt-0.5 text-sm text-base-content/70">
           Kelola semua grup rutin, acara sekali jalan, hingga arsip grup yang sudah selesai.
@@ -603,59 +603,61 @@
       </button>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div role="group" aria-label="Filter status grup" class="pt-segmented">
-        <button
-          type="button"
-          aria-pressed={groupFilterTab === 'active'}
-          class="pt-seg-btn text-xs"
-          onclick={() => {
-            groupFilterTab = 'active';
-            groupsPage = 1;
-          }}
-        >
-          Aktif ({activeGroups.length})
-        </button>
-        <button
-          type="button"
-          aria-pressed={groupFilterTab === 'recurring'}
-          class="pt-seg-btn text-xs"
-          onclick={() => {
-            groupFilterTab = 'recurring';
-            groupsPage = 1;
-          }}
-        >
-          Rutin
-        </button>
-        <button
-          type="button"
-          aria-pressed={groupFilterTab === 'one_off'}
-          class="pt-seg-btn text-xs"
-          onclick={() => {
-            groupFilterTab = 'one_off';
-            groupsPage = 1;
-          }}
-        >
-          Sekali Jalan
-        </button>
-        <button
-          type="button"
-          aria-pressed={groupFilterTab === 'archived'}
-          class="pt-seg-btn text-xs"
-          onclick={() => {
-            groupFilterTab = 'archived';
-            groupsPage = 1;
-          }}
-        >
-          Diarsipkan ({archivedGroupsCount})
-        </button>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="w-full min-w-0 overflow-x-auto pb-0.5 sm:w-auto">
+        <div role="group" aria-label="Filter status grup" class="pt-segmented">
+          <button
+            type="button"
+            aria-pressed={groupFilterTab === 'active'}
+            class="pt-seg-btn text-xs"
+            onclick={() => {
+              groupFilterTab = 'active';
+              groupsPage = 1;
+            }}
+          >
+            Aktif ({activeGroups.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={groupFilterTab === 'recurring'}
+            class="pt-seg-btn text-xs"
+            onclick={() => {
+              groupFilterTab = 'recurring';
+              groupsPage = 1;
+            }}
+          >
+            Rutin
+          </button>
+          <button
+            type="button"
+            aria-pressed={groupFilterTab === 'one_off'}
+            class="pt-seg-btn text-xs"
+            onclick={() => {
+              groupFilterTab = 'one_off';
+              groupsPage = 1;
+            }}
+          >
+            Sekali Jalan
+          </button>
+          <button
+            type="button"
+            aria-pressed={groupFilterTab === 'archived'}
+            class="pt-seg-btn text-xs"
+            onclick={() => {
+              groupFilterTab = 'archived';
+              groupsPage = 1;
+            }}
+          >
+            Diarsipkan ({archivedGroupsCount})
+          </button>
+        </div>
       </div>
 
-      <label class="input min-h-11 flex items-center gap-2 rounded-xl bg-base-100 px-3 w-full sm:w-64">
+      <label class="input min-h-11 flex items-center gap-2 rounded-xl bg-base-100 px-3 w-full sm:w-72">
         <Icon name="search" size={15} class="text-base-content/60 shrink-0" />
         <input
           type="search"
-          class="grow bg-transparent text-sm outline-none"
+          class="grow min-w-0 bg-transparent text-sm outline-none"
           placeholder="Cari nama grup…"
           aria-label="Cari nama grup"
           bind:value={groupSearch}

@@ -421,6 +421,18 @@ html[data-theme="petepete-dark"] .pt-hero-strip {
   white-space: nowrap;
 }
 
+@media (max-width: 639px) {
+  .pt-seg-btn {
+    padding: 0 0.65rem;
+    font-size: 0.78rem;
+  }
+
+  .pt-seg-scroll-cue {
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  }
+}
+
 .pt-seg-btn-active,
 .pt-seg-btn[aria-selected="true"],
 .pt-seg-btn[aria-pressed="true"] {

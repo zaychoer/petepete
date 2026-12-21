@@ -257,7 +257,7 @@
   });
 </script>
 
-<section class="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-5 py-1 sm:py-3">
+<section class="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-5 py-1 sm:py-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <button
       type="button"
@@ -337,30 +337,30 @@
     {:else}
       <!-- Ringkasan Platform -->
       <div class="pt-inset-group overflow-hidden">
-        <div class="pt-cash-strip !border-b-0">
+        <div class="pt-cash-strip !border-t-0 !border-b-0">
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Total Host</span>
+            <span class="text-xs font-semibold text-base-content/70">Total Host</span>
             <strong class="num text-lg sm:text-xl font-bold text-base-content">
               {settingsData.summary.total_users}
             </strong>
             <span class="text-xs text-base-content/70">Akun terdaftar aktif</span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Grup Aktif</span>
+            <span class="text-xs font-semibold text-base-content/70">Grup Aktif</span>
             <strong class="num text-lg sm:text-xl font-bold text-primary">
               {settingsData.summary.active_groups}
             </strong>
             <span class="text-xs text-base-content/70">Dari {settingsData.summary.total_groups} total grup</span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Grup Host Pro</span>
+            <span class="text-xs font-semibold text-base-content/70">Grup Host Pro</span>
             <strong class="num text-lg sm:text-xl font-bold text-success">
               {settingsData.summary.pro_groups}
             </strong>
             <span class="text-xs text-base-content/70">Kuota Pro aktif</span>
           </div>
           <div class="pt-cash-cell">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Grup Gratis</span>
+            <span class="text-xs font-semibold text-base-content/70">Grup Gratis</span>
             <strong class="num text-lg sm:text-xl font-bold text-base-content">
               {settingsData.summary.free_groups}
             </strong>
@@ -500,7 +500,7 @@
             </div>
 
             <!-- Pratinjau Pesan Batas Paket Gratis -->
-            <div class="rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-xs text-base-content/85 flex items-start gap-2.5">
+            <div class="rounded-xl bg-info/10 px-4 py-3 text-xs text-base-content/85 flex items-start gap-2.5">
               <Icon name="info" size={15} class="text-info mt-0.5 shrink-0" />
               <div class="space-y-0.5">
                 <p class="font-semibold text-base-content">Pratinjau pesan saat Host Gratis mencapai batas:</p>
@@ -664,7 +664,7 @@
                           </div>
                           <button
                             type="button"
-                            class="btn btn-ghost min-h-10 shrink-0 rounded-xl px-3 text-xs font-semibold text-primary"
+                            class="btn btn-ghost min-h-11 shrink-0 rounded-xl px-3 text-xs font-semibold text-primary"
                             disabled={busyTargetId !== null}
                             onclick={() => toggleGroupPlan(g, g.plan === 'pro' ? 'free' : 'pro')}
                           >

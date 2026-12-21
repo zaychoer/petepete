@@ -246,13 +246,16 @@
     <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
       <!-- Header Grup & Sesi -->
       <div class="px-5 py-4 flex flex-col gap-2.5">
-        <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0 flex-1">
-            <p class="text-xs font-semibold text-primary">{data.group_name}</p>
-            <h1 class="mt-0.5 text-2xl font-bold text-base-content">{data.session_title}</h1>
-            <p class="mt-1 flex items-center gap-1.5 text-xs text-base-content/70">
-              <Icon name="calendar" size={13} class="shrink-0" />
-              <time datetime={data.starts_at}>{dateRangeLabel}</time>
+            <h1 class="text-2xl font-bold leading-tight text-base-content">{data.session_title}</h1>
+            <p class="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-base-content/75">
+              <span class="font-semibold text-base-content/90">{data.group_name}</span>
+              <span aria-hidden="true">·</span>
+              <span class="inline-flex items-center gap-1">
+                <Icon name="calendar" size={13} class="shrink-0" />
+                <time datetime={data.starts_at}>{dateRangeLabel}</time>
+              </span>
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -353,21 +356,21 @@
             </div>
           </div>
         {:else if data.bill.status === 'paid'}
-          <div role="status" class="pt-piko-banner px-4 py-3.5 text-xs text-base-content flex items-center gap-3.5">
+          <div role="status" class="pt-piko-banner rounded-xl px-4 py-3.5 text-xs flex items-center gap-3.5">
             <img
               src="/brand/sukses.webp"
               alt="Tagihan Lunas"
-              width="60"
-              height="60"
-              class="h-15 w-15 shrink-0 object-contain"
+              width="56"
+              height="56"
+              class="h-14 w-14 shrink-0 object-contain"
               decoding="async"
             />
             <div class="min-w-0">
-              <p class="font-display font-bold text-sm text-success flex items-center gap-1.5">
+              <p class="font-display font-bold text-sm text-[var(--pt-piko-ink)] flex items-center gap-1.5">
                 <Icon name="check-circle" size={16} class="shrink-0" />
                 <span>Tagihan Lunas Tercatat!</span>
               </p>
-              <p class="mt-0.5 text-base-content/80 leading-relaxed">
+              <p class="mt-0.5 text-[var(--pt-piko-ink)]/85 leading-relaxed">
                 {#if isCoveredByTalangan}
                   Bagian patunganmu tertutup penuh oleh talangan atau kredit kamu di grup ini.
                 {:else if latestPayment}
@@ -395,7 +398,7 @@
 
         <!-- Saldo Kredit / Perlu Diganti (jika ada kelebihan bayar atau talangan) -->
         {#if (data.member_credit_balance ?? 0) > 0}
-          <div role="status" class="rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-xs text-base-content flex items-start gap-2.5">
+          <div role="status" class="rounded-xl bg-success/10 px-4 py-3 text-xs text-base-content flex items-start gap-2.5">
             <Icon name="wallet" size={16} class="text-success mt-0.5 shrink-0" />
             <div class="min-w-0">
               <p class="font-semibold text-success num">
@@ -411,7 +414,7 @@
         <!-- Banner Transparansi Revisi Tagihan (khusus pemilik tagihan ini, bebas PII) -->
         {#if (data.revision_count ?? 0) > 0 && data.latest_revision}
           {@const rev = data.latest_revision}
-          <div class="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3 text-xs text-base-content flex flex-col gap-1.5">
+          <div class="rounded-xl bg-primary/8 px-4 py-3 text-xs text-base-content flex flex-col gap-1.5">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
               <span class="font-semibold text-primary inline-flex items-center gap-1.5">
                 <Icon name="sliders" size={13} />
@@ -424,8 +427,8 @@
             <p class="text-base-content/85">Alasan: {rev.reason}</p>
             {#if rev.prev_share !== rev.new_share}
               <p class="text-base-content/80 num">
-                Bagian kamu: {formatRupiah(rev.prev_share)} → <strong class="text-base-content">{formatRupiah(rev.new_share)}</strong>
-                ({rev.share_delta > 0 ? '+' : ''}{formatRupiah(rev.share_delta)})
+                Bagian kamu: <span class="whitespace-nowrap">{formatRupiah(rev.prev_share)}</span> → <strong class="whitespace-nowrap text-base-content">{formatRupiah(rev.new_share)}</strong>
+                <span class="whitespace-nowrap">({rev.share_delta > 0 ? '+' : ''}{formatRupiah(rev.share_delta)})</span>
               </p>
             {/if}
             {#if rev.prev_talangan !== rev.new_talangan}
@@ -438,7 +441,7 @@
               <div class="pt-1">
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs min-h-9 rounded-lg px-2 text-xs font-semibold text-primary gap-1"
+                  class="btn btn-ghost min-h-11 -ml-2 rounded-xl px-3 text-xs font-semibold text-primary gap-1.5"
                   aria-expanded={showRevisionHistory}
                   aria-controls="pb-revision-history"
                   onclick={() => (showRevisionHistory = !showRevisionHistory)}
@@ -446,7 +449,7 @@
                   <span>Lihat riwayat revisi ({data.revision_history?.length})</span>
                   <Icon
                     name="chevron-down"
-                    size={12}
+                    size={13}
                     class={showRevisionHistory ? 'pt-chevron pt-chevron-open' : 'pt-chevron'}
                   />
                 </button>
@@ -676,7 +679,7 @@
                   <p class="mt-1 text-xs text-base-content/75">{item.notes}</p>
                 {/if}
               </div>
-              <span class="num shrink-0 text-right text-sm font-semibold text-base-content">
+              <span class="num shrink-0 whitespace-nowrap text-right text-sm font-semibold text-base-content">
                 {formatRupiah(item.total_amount)}
               </span>
             </div>

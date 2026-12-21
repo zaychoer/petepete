@@ -388,39 +388,42 @@
   {:else}
     <!-- Kartu 1: Header Sesi + Strip Kuota Kehadiran 3-Sel (Apple Inset Surface) -->
     <div class="pt-inset-group overflow-hidden">
-      <div class="px-5 py-4 flex flex-col gap-2">
-        <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="px-5 py-4 flex flex-col gap-2.5">
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-semibold text-primary">{data.group_name}</span>
-              {#if data.read_only}
-                <span class="badge badge-neutral badge-soft badge-sm gap-1">
-                  <Icon name="clock" size={11} />
-                  Absen Ditutup
-                </span>
-              {:else}
-                <span class="badge badge-success badge-soft badge-sm gap-1">
-                  <Icon name="circle-dot" size={11} />
-                  Absen Dibuka
-                </span>
-              {/if}
-            </div>
-            <h1 class="mt-1 text-2xl font-bold text-base-content">{data.session_title}</h1>
-            <p class="mt-1 flex items-center gap-1.5 text-xs text-base-content/75">
-              <Icon name="calendar" size={13} class="shrink-0" />
-              <time datetime={data.starts_at}>{formatSessionSchedule(data.starts_at, data.ends_at)}</time>
+            <h1 class="text-2xl font-bold leading-tight text-base-content">{data.session_title}</h1>
+            <p class="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-base-content/75">
+              <span class="font-semibold text-base-content/90">{data.group_name}</span>
+              <span aria-hidden="true">·</span>
+              <span class="inline-flex items-center gap-1">
+                <Icon name="calendar" size={13} class="shrink-0" />
+                <time datetime={data.starts_at}>{formatSessionSchedule(data.starts_at, data.ends_at)}</time>
+              </span>
             </p>
           </div>
-          <button
-            type="button"
-            aria-label="Perbarui daftar kehadiran"
-            class="btn btn-ghost min-h-11 shrink-0 rounded-xl px-3 text-xs font-semibold text-primary gap-1.5"
-            disabled={refreshing}
-            onclick={() => loadRsvp(true)}
-          >
-            <Icon name="refresh" size={14} class={refreshing ? 'animate-spin' : ''} />
-            <span>{refreshing ? 'Memuat…' : 'Perbarui'}</span>
-          </button>
+          <div class="flex flex-wrap items-center justify-between gap-2 shrink-0 sm:justify-end">
+            {#if data.read_only}
+              <span class="badge badge-neutral badge-soft badge-sm gap-1">
+                <Icon name="clock" size={11} />
+                Absen Ditutup
+              </span>
+            {:else}
+              <span class="badge badge-success badge-soft badge-sm gap-1">
+                <Icon name="circle-dot" size={11} />
+                Absen Dibuka
+              </span>
+            {/if}
+            <button
+              type="button"
+              aria-label="Perbarui daftar kehadiran"
+              class="btn btn-ghost min-h-11 shrink-0 rounded-xl px-3 text-xs font-semibold text-primary gap-1.5"
+              disabled={refreshing}
+              onclick={() => loadRsvp(true)}
+            >
+              <Icon name="refresh" size={14} class={refreshing ? 'animate-spin' : ''} />
+              <span>{refreshing ? 'Memuat…' : 'Perbarui'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -639,7 +642,7 @@
           </div>
 
           {#if successMsg}
-            <div role="status" aria-live="polite" class="pt-piko-banner flex items-center gap-3 p-3.5 text-sm text-base-content">
+            <div role="status" aria-live="polite" class="pt-piko-banner rounded-xl flex items-center gap-3 p-3.5 text-sm">
               <img
                 src="/brand/sukses.webp"
                 alt="Kehadiran tercatat"
@@ -649,11 +652,11 @@
                 decoding="async"
               />
               <div class="min-w-0">
-                <p class="font-display text-xs font-bold text-success flex items-center gap-1.5">
+                <p class="font-display text-xs font-bold text-[var(--pt-piko-ink)] flex items-center gap-1.5">
                   <Icon name="check-circle" size={14} class="shrink-0" />
                   <span>Konfirmasi Tersimpan</span>
                 </p>
-                <p class="mt-0.5 text-xs leading-relaxed text-base-content/85">{successMsg}</p>
+                <p class="mt-0.5 text-xs leading-relaxed text-[var(--pt-piko-ink)]/85">{successMsg}</p>
               </div>
             </div>
           {/if}
