@@ -307,7 +307,7 @@
 
   <footer class="border-t border-base-300/70 bg-base-100/70 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs text-base-content/70">
     <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4">
-      <p>Petepete · Patungan &amp; kas bersama tanpa spreadsheet · petepete.zaycho.id</p>
+      <p>Petepete · Patungan bareng, urusan uang nggak perlu ribet. · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
         <button type="button" class="link link-hover inline-flex min-h-11 items-center" onclick={() => navigate('/privacy')}>
           Kebijakan Privasi
