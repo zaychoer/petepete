@@ -1047,7 +1047,7 @@
         <div class="overflow-hidden rounded-2xl border border-base-300 bg-black">
           <!-- svelte-ignore a11y_media_has_caption -->
           <video
-            src="/media/promo-piko-v2.mp4"
+            src="/media/promo-piko-v2.mp4?v=2"
             controls
             playsinline
             preload="metadata"

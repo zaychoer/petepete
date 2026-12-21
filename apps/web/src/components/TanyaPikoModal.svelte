@@ -373,7 +373,7 @@
           <div class="overflow-hidden rounded-2xl border border-base-300 bg-neutral">
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
-              src="/media/explainer-minisoccer-v2.mp4"
+              src="/media/explainer-minisoccer-v2.mp4?v=2"
               controls
               playsinline
               preload="metadata"
