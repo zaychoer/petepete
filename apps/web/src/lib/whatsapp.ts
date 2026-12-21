@@ -91,6 +91,8 @@ export function buildBulkSessionBillsMessage(
     : formatDateId(data.session.starts_at);
   const activeBills = data.bills.filter((b) => b.status !== 'void');
   const paidCount = activeBills.filter((b) => b.status === 'paid').length;
+  const totalBilledShares = activeBills.reduce((sum, b) => sum + b.share, 0);
+  const sessionKasDelta = totalBilledShares - data.total_cost;
   const revCount = data.session.revision_count ?? 0;
   const shareUrl = `${origin}/share/${data.session.group_share_token}`;
 
@@ -101,6 +103,11 @@ export function buildBulkSessionBillsMessage(
     `${data.session.group_name} · ${dateLabel}`,
     `Total biaya: *${formatRupiah(data.total_cost)}* · Lunas ${paidCount}/${activeBills.length}`,
   ];
+  if (sessionKasDelta > 0) {
+    lines.push(`Kelebihan masuk Kas Grup: *+${formatRupiah(sessionKasDelta)}*`);
+  } else if (sessionKasDelta < 0) {
+    lines.push(`Kekurangan sesi (ditutup Kas Grup): *-${formatRupiah(Math.abs(sessionKasDelta))}*`);
+  }
 
   if (data.session.target_budget && data.session.target_budget > 0) {
     lines.push(

@@ -92,6 +92,10 @@ fn build_router(env: Arc<Env>) -> Router {
             patch(routes::sessions::patch_cost_item).delete(routes::sessions::delete_cost_item),
         )
         .route(
+            "/api/sessions/{sid}/participants/apply-custom",
+            post(routes::sessions::apply_custom_to_billed_participants),
+        )
+        .route(
             "/api/sessions/{sid}/participants/{mid}",
             put(routes::sessions::upsert_participant),
         )
@@ -123,6 +127,10 @@ fn build_router(env: Arc<Env>) -> Router {
         .route(
             "/api/groups/{gid}/reimbursements",
             post(routes::payments::record_reimbursement),
+        )
+        .route(
+            "/api/groups/{gid}/kas-incomes",
+            post(routes::payments::record_kas_income),
         )
         .route(
             "/api/groups/{gid}/kas-expenses",

@@ -1240,6 +1240,76 @@ pub async fn upsert_participant(
     Ok(ok_json(json!({ "updated": true })))
 }
 
+#[derive(Deserialize)]
+pub struct ApplyCustomToBilledRequest {
+    pub custom_amount: Option<i64>,
+}
+
+/// `POST /api/sessions/:sid/participants/apply-custom` - terapkan tarif patungan tetap (Biaya Kustom)
+/// atau reset kembali ke bagi rata (`custom_amount: null`) untuk seluruh peserta aktif di sesi Draf.
+#[worker::send]
+pub async fn apply_custom_to_billed_participants(
+    State(env): State<Arc<Env>>,
+    headers: HeaderMap,
+    Path(sid): Path<String>,
+    Json(body): Json<ApplyCustomToBilledRequest>,
+) -> Result<Json<ApiEnvelope<serde_json::Value>>, ApiError> {
+    require_csrf_origin(&env, &headers)?;
+    let user = require_auth_user(&env, &headers).await?;
+    let db = env.d1("DB")?;
+    let hdr = load_session_header(&db, &sid).await?;
+    let _ = require_group_host(&db, &user.user_id, &hdr.group_id).await?;
+    if hdr.status != "draft" {
+        return Err(ApiError::conflict(
+            "SESSION_LOCKED",
+            "Gunakan Revisi Tagihan untuk mengubah tarif peserta pada sesi yang sudah terbit.",
+            None,
+        ));
+    }
+
+    let custom_val: worker::wasm_bindgen::JsValue = match body.custom_amount {
+        Some(ca) => {
+            if ca < 0 {
+                return Err(ApiError::bad_request(
+                    "INVALID_CUSTOM_AMOUNT",
+                    "Biaya kustom tidak boleh negatif.",
+                ));
+            }
+            d1_rupiah_js(ca)?
+        }
+        None => worker::wasm_bindgen::JsValue::NULL,
+    };
+
+    let mut stmts = vec![db
+        .prepare(
+            "UPDATE session_participants
+             SET custom_amount = ?1
+             WHERE session_id = ?2 AND is_billed = 1",
+        )
+        .bind(&[custom_val, sid.clone().into()])?];
+
+    if body.custom_amount.is_some() {
+        stmts.push(
+            db.prepare(
+                "DELETE FROM cost_item_members
+                 WHERE cost_item_id IN (SELECT id FROM cost_items WHERE session_id = ?1)",
+            )
+            .bind(&[sid.clone().into()])?,
+        );
+    }
+
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE id = ?1")
+            .bind(&[sid.into()])?,
+    );
+
+    db.batch(stmts).await?;
+    Ok(ok_json(json!({
+        "updated": true,
+        "custom_amount": body.custom_amount
+    })))
+}
+
 #[derive(Serialize)]
 pub struct PreviewEndpointResponse {
     pub valid: bool,

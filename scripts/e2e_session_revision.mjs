@@ -944,6 +944,142 @@ async function run() {
     assert.equal(sumMembers + bal4.json.data.kas_balance + bal4.json.data.raw_holding_balance, 0);
   });
 
+  await test('[POS-8] Input Kas Awal (Google Sheet), terbitkan sesi kekurangan (defisit kas), & tambah peserta susulan menambah Kas Grup', async () => {
+    const { cookie: cookie5 } = await loginViaConsoleOtp(`e2e_kas_awal_${runId}@example.com`, 'Host Fortuned');
+    const g5 = await req('/api/groups', {
+      method: 'POST',
+      cookie: cookie5,
+      body: { name: `Fortuned FC ${runId}`, template: 'mini_soccer', rounding_unit: 1000 },
+    });
+    assert.equal(g5.status, 200, g5.text);
+    const gid5 = g5.json.data.group.id;
+
+    // 1. Input Kas Awal dari Google Sheet (+300.000)
+    const ki = await req(`/api/groups/${gid5}/kas-incomes`, {
+      method: 'POST',
+      cookie: cookie5,
+      headers: { 'Idempotency-Key': idem('kas_in') },
+      body: { amount: 300000, reason: 'Saldo kas awal (Google Sheet)' },
+    });
+    assert.equal(ki.status, 200, ki.text);
+    assert.equal(ki.json.data.kas_balance, 300000);
+    assert.equal(ki.json.data.treasury_balance, 300000);
+
+    const ldgIn = await req(`/api/groups/${gid5}/ledger?kind=kas_income`, { cookie: cookie5 });
+    assert.equal(ldgIn.status, 200, ldgIn.text);
+    assert.equal(ldgIn.json.data.items.length, 1);
+    assert.equal(ldgIn.json.data.items[0].kind, 'kas_income');
+    assert.equal(ldgIn.json.data.items[0].can_reverse, true);
+
+    // 2. Tambah 1 anggota (total 2 orang: Host + Raka) & sesi biaya 150.000, tarif tetap 50.000/orang -> total ditagih 100.000 (kekurangan -50.000)
+    const mRaka = (
+      await req(`/api/groups/${gid5}/members`, {
+        method: 'POST',
+        cookie: cookie5,
+        body: { display_name: 'Raka', role: 'member' },
+      })
+    ).json.data.id;
+
+    const s5Id = (
+      await req(`/api/groups/${gid5}/sessions`, {
+        method: 'POST',
+        cookie: cookie5,
+        body: { title: 'Mini Soccer Malam', starts_at: '2026-12-21T12:00:00Z' },
+      })
+    ).json.data.id;
+    const ws50 = await req(`/api/sessions/${s5Id}`, { cookie: cookie5 });
+    const mHost = ws50.json.data.host_member_id;
+
+    await req(`/api/sessions/${s5Id}/costs`, {
+      method: 'POST',
+      cookie: cookie5,
+      body: {
+        category: 'Lapangan',
+        label: 'Sewa Lapangan',
+        quantity: 1,
+        unit_price: 150000,
+        paid_by_member_id: mHost,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+
+    // Terapkan tarif tetap 50.000 ke semua peserta aktif (bulk endpoint)
+    const flat = await req(`/api/sessions/${s5Id}/participants/apply-custom`, {
+      method: 'POST',
+      cookie: cookie5,
+      body: { custom_amount: 50000 },
+    });
+    assert.equal(flat.status, 200, flat.text);
+
+    const prev5 = await req(`/api/sessions/${s5Id}/preview`, { cookie: cookie5 });
+    assert.equal(prev5.status, 200, prev5.text);
+    assert.equal(prev5.json.data.valid, true);
+    assert.equal(prev5.json.data.preview.kas_delta, -50000);
+
+    // Terbitkan sesi meskipun ada kekurangan -50.000
+    const iss5 = await req(`/api/sessions/${s5Id}/issue`, {
+      method: 'POST',
+      cookie: cookie5,
+      headers: { 'Idempotency-Key': idem('def_iss') },
+    });
+    assert.equal(iss5.status, 200, iss5.text);
+    assert.equal(iss5.json.data.kas_delta, -50000);
+
+    const ws51 = await req(`/api/sessions/${s5Id}`, { cookie: cookie5 });
+    assert.equal(ws51.json.data.kas_balance, 250000, 'Kas awal 300k - kekurangan 50k = 250k');
+
+    // 3. Tambah 2 peserta susulan (walk-in) masing-masing tarif tetap 50.000 -> Kas Grup naik +100.000 menjadi 350.000!
+    const mWalk1 = (
+      await req(`/api/groups/${gid5}/members`, {
+        method: 'POST',
+        cookie: cookie5,
+        body: { display_name: 'Tamu Walkin 1', role: 'guest' },
+      })
+    ).json.data.id;
+    const mWalk2 = (
+      await req(`/api/groups/${gid5}/members`, {
+        method: 'POST',
+        cookie: cookie5,
+        body: { display_name: 'Tamu Walkin 2', role: 'guest' },
+      })
+    ).json.data.id;
+
+    const revWalk = await req(`/api/sessions/${s5Id}/revise`, {
+      method: 'POST',
+      cookie: cookie5,
+      headers: { 'Idempotency-Key': idem('walk_rev') },
+      body: {
+        cost_items: ws51.json.data.cost_items.map((c) => ({
+          id: c.id,
+          category: c.category,
+          label: c.label,
+          quantity: c.quantity,
+          unit_price: c.unit_price,
+          paid_by_member_id: c.paid_by_member_id,
+          scope: c.scope,
+          subset_member_ids: c.subset_member_ids,
+        })),
+        participants: [
+          { member_id: mHost, is_billed: true, weight_centi: 100, custom_amount: 50000 },
+          { member_id: mRaka, is_billed: true, weight_centi: 100, custom_amount: 50000 },
+          { member_id: mWalk1, is_billed: true, weight_centi: 100, custom_amount: 50000 },
+          { member_id: mWalk2, is_billed: true, weight_centi: 100, custom_amount: 50000 },
+        ],
+        reason: 'Tambah 2 peserta susulan di lapangan',
+        expected_rsvp_version: ws51.json.data.session.rsvp_version,
+      },
+    });
+    assert.equal(revWalk.status, 200, revWalk.text);
+    assert.equal(revWalk.json.data.delta_kas, 100000);
+
+    const bal5 = await req(`/api/groups/${gid5}/balances`, { cookie: cookie5 });
+    assert.equal(bal5.status, 200, bal5.text);
+    assert.equal(bal5.json.data.kas_balance, 350000);
+    const sum5 = bal5.json.data.members.reduce((acc, m) => acc + m.balance, 0);
+    assert.equal(sum5 + bal5.json.data.kas_balance + bal5.json.data.raw_holding_balance, 0);
+  });
+
   console.log(`\n══════════════════════════════════════════════════`);
   console.log(`Hasil Session Revision E2E: ${passed} LULUS, ${failed} GAGAL`);
   console.log(`══════════════════════════════════════════════════\n`);

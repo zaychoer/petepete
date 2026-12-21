@@ -369,13 +369,9 @@ pub fn preview_session(input: &SessionCalcInput) -> Result<SessionPreviewResult,
     }
 
     if non_custom_billed.is_empty() {
-        // Semua peserta billed memakai Custom Share: wajib total_custom >= total_cost (dan tidak ada subset)
-        if total_custom_amount < total_cost {
-            return Err(CalcError::CustomShareUnderfunded {
-                custom_total: total_custom_amount as i64,
-                total_cost: total_cost_i64,
-            });
-        }
+        // Semua peserta billed memakai Custom Share (mis. tarif tetap per orang).
+        // Diizinkan surplus (`kas_delta > 0`, masuk Kas Grup) maupun defisit (`kas_delta < 0`,
+        // kekurangan ditutup dari Kas Grup) agar sesi tetap bisa diterbitkan dan transparan.
     } else {
         // Ada peserta non-kustom: wajib total_custom <= pool `all`
         if total_custom_amount > total_all_pool {
@@ -478,7 +474,6 @@ pub fn preview_session(input: &SessionCalcInput) -> Result<SessionPreviewResult,
     let total_billed_i64 =
         i64::try_from(total_billed_shares).map_err(|_| CalcError::ArithmeticOverflow)?;
     let kas_delta = total_billed_i64 - total_cost_i64;
-    debug_assert!(kas_delta >= 0);
 
     Ok(SessionPreviewResult {
         total_cost: total_cost_i64,
@@ -513,7 +508,7 @@ pub fn build_session_issue_ledger_txn(
         }
     }
 
-    if preview.kas_delta > 0 {
+    if preview.kas_delta != 0 {
         entries.push(LedgerEntryDraft {
             account: LedgerAccount::Kas,
             amount: preview.kas_delta,
@@ -663,7 +658,11 @@ pub fn plan_session_revision(
         .ok_or(RevisionError::Calc(CalcError::ArithmeticOverflow))?;
 
     let projected_kas = (current_kas_balance as i128) + (delta_kas as i128);
-    if projected_kas < 0 {
+    // Tolak revisi yang menurunkan saldo Kas Grup menjadi negatif ketika sesi sebenarnya bukan
+    // sesi tarif-tetap defisit (`preview.kas_delta >= 0`) dan saldo kas sebelumnya sudah terpakai.
+    // Sebaliknya, menambah peserta susulan (`delta_kas > 0`) atau mencatat kekurangan sesi
+    // tarif-tetap (`preview.kas_delta < 0`) tetap diizinkan agar transparan ke seluruh peserta.
+    if delta_kas < 0 && projected_kas < 0 && preview.kas_delta >= 0 {
         return Err(RevisionError::KasWouldBeNegative {
             current_kas: current_kas_balance,
             delta_kas,
@@ -1194,16 +1193,22 @@ mod tests {
         assert_eq!(find_p(&res_5b, "A1").share, 50_000);
         assert_eq!(find_p(&res_5b, "A2").share, 50_000);
 
-        // 5c: Underfunded
+        // 5c: Underfunded custom shares kini diizinkan (kas_delta negatif = kekurangan ditutup Kas Grup)
         let mut underfunded = input_5a.clone();
         underfunded.participants[2].custom_amount = Some(150_000);
+        let res_under = preview_session(&underfunded).unwrap();
+        assert_eq!(res_under.total_cost, 1_000_000);
+        assert_eq!(res_under.total_billed_shares, 950_000);
+        assert_eq!(res_under.kas_delta, -50_000);
+        let txn_under = build_session_issue_ledger_txn(&res_under).unwrap();
         assert_eq!(
-            preview_session(&underfunded),
-            Err(CalcError::CustomShareUnderfunded {
-                custom_total: 950_000,
-                total_cost: 1_000_000,
-            })
+            txn_under.entries().iter().map(|e| e.amount as i128).sum::<i128>(),
+            0
         );
+        assert!(txn_under
+            .entries()
+            .iter()
+            .any(|e| e.account == LedgerAccount::Kas && e.amount == -50_000));
 
         // 5c: ExceedsCommonPool
         let exceeds = SessionCalcInput {

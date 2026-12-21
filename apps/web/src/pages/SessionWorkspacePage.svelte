@@ -264,10 +264,22 @@
   let editCostSaving = $state(false);
   let editCostErr = $state<string | null>(null);
 
-  // Tambah tamu cepat di Tab Peserta (PP-SES-05)
+  // Tambah tamu cepat & tarif tetap seragam di Tab Peserta (PP-SES-05)
   let quickGuestName = $state('');
   let addingGuest = $state(false);
   let updatingMemberId = $state<string | null>(null);
+  let bulkFlatFeeInput = $state('');
+  let applyingFlatFee = $state(false);
+
+  // Fluid Sheet: Tambah Peserta Susulan (1-klik pada sesi billed/settled -> menambah tagihan & Kas Grup)
+  let showLateParticipantModal = $state(false);
+  let latePartMode = $state<'guest' | 'existing'>('guest');
+  let lateGuestName = $state('');
+  let lateExistingMemberId = $state('');
+  let lateCustomAmount = $state('');
+  let lateReason = $state('');
+  let lateSaving = $state(false);
+  let lateErr = $state<string | null>(null);
 
   // Terbit / Batalkan tagihan (PP-CALC-03)
   let issuing = $state(false);
@@ -939,6 +951,198 @@
       actionErr = err instanceof ApiClientError ? err.message : 'Gagal menambah tamu.';
     } finally {
       addingGuest = false;
+    }
+  }
+
+  async function applyFlatFeeToAll(clear = false) {
+    if (!data || applyingFlatFee) return;
+    actionErr = null;
+    const billedList = displayedParticipants.filter((p) => p.is_billed);
+    if (billedList.length === 0) {
+      actionErr = 'Centang minimal 1 peserta yang ikut patungan terlebih dahulu.';
+      return;
+    }
+    let nextCustom: number | null = null;
+    if (!clear) {
+      const parsed = parseRupiahInput(bulkFlatFeeInput);
+      if (parsed === null || parsed < 0) {
+        actionErr = 'Masukkan nominal tarif tetap per orang yang valid.';
+        return;
+      }
+      nextCustom = parsed;
+    }
+
+    if (revisionMode) {
+      revParticipants = revParticipants.map((p) =>
+        p.is_billed ? { ...p, custom_amount: nextCustom } : p,
+      );
+      if (nextCustom !== null) {
+        revCosts = revCosts.map((c) =>
+          c.scope === 'subset' ? { ...c, scope: 'all', subset_member_ids: [] } : c,
+        );
+      }
+      revDirty = true;
+      showToast(
+        nextCustom !== null
+          ? `Tarif tetap ${formatRupiah(nextCustom)} diterapkan ke ${billedList.length} peserta (draf revisi).`
+          : 'Tarif peserta dikembalikan ke bagi rata (draf revisi).',
+      );
+      return;
+    }
+
+    applyingFlatFee = true;
+    try {
+      await apiRequest(`/api/sessions/${sessionId}/participants/apply-custom`, {
+        method: 'POST',
+        body: JSON.stringify({ custom_amount: nextCustom }),
+      });
+      showToast(
+        nextCustom !== null
+          ? `Tarif tetap ${formatRupiah(nextCustom)} diterapkan ke ${billedList.length} peserta.`
+          : 'Tarif peserta dikembalikan ke bagi rata.',
+      );
+      await loadSession(false);
+    } catch (err) {
+      actionErr =
+        err instanceof ApiClientError ? err.message : 'Gagal menerapkan tarif tetap peserta.';
+    } finally {
+      applyingFlatFee = false;
+    }
+  }
+
+  const uncheckedParticipants = $derived(
+    (data?.participants ?? []).filter((p) => !p.is_billed),
+  );
+
+  function detectUniformCustomFee(): number | null {
+    if (!data) return null;
+    const billedCustom = data.participants.filter((p) => p.is_billed && p.custom_amount !== null);
+    const totalBilled = data.participants.filter((p) => p.is_billed).length;
+    if (totalBilled > 0 && billedCustom.length === totalBilled) {
+      const first = billedCustom[0].custom_amount;
+      if (first !== null && billedCustom.every((p) => p.custom_amount === first)) {
+        return first;
+      }
+    }
+    return null;
+  }
+
+  function openLateParticipantModal() {
+    if (!data || !canRevise) return;
+    const uniformFee = detectUniformCustomFee();
+    latePartMode = uncheckedParticipants.length > 0 ? 'existing' : 'guest';
+    lateExistingMemberId = uncheckedParticipants[0]?.member_id ?? '';
+    lateGuestName = '';
+    lateCustomAmount = uniformFee !== null ? formatRupiahInput(uniformFee) : '';
+    lateReason = '';
+    lateErr = null;
+    showLateParticipantModal = true;
+  }
+
+  async function submitLateParticipant(e: SubmitEvent) {
+    e.preventDefault();
+    if (!data || lateSaving) return;
+    lateErr = null;
+
+    let targetMemberId = '';
+    let targetName = '';
+    let isNewGuest = false;
+
+    if (latePartMode === 'existing') {
+      const found = uncheckedParticipants.find((p) => p.member_id === lateExistingMemberId);
+      if (!found) {
+        lateErr = 'Pilih anggota yang ingin ditambahkan ke sesi ini.';
+        return;
+      }
+      targetMemberId = found.member_id;
+      targetName = found.display_name;
+    } else {
+      const trimmed = lateGuestName.trim();
+      if (!trimmed) {
+        lateErr = 'Nama peserta susulan wajib diisi.';
+        return;
+      }
+      targetName = trimmed;
+      isNewGuest = true;
+    }
+
+    const rawCustom = lateCustomAmount.trim();
+    let customVal: number | null = null;
+    if (rawCustom !== '') {
+      const parsed = parseRupiahInput(rawCustom);
+      if (parsed === null || parsed < 0) {
+        lateErr = 'Nominal biaya kustom harus berupa angka Rupiah yang valid.';
+        return;
+      }
+      customVal = parsed;
+    }
+
+    lateSaving = true;
+    try {
+      if (isNewGuest) {
+        const created = await apiRequest<{ id: string }>(`/api/groups/${groupId}/members`, {
+          method: 'POST',
+          body: JSON.stringify({ display_name: targetName, role: 'guest' }),
+        });
+        targetMemberId = created.id;
+      }
+
+      const nextParticipants = data.participants.map((p) =>
+        p.member_id === targetMemberId
+          ? {
+              member_id: p.member_id,
+              is_billed: true,
+              weight_centi: p.weight_centi || 100,
+              custom_amount: customVal,
+            }
+          : {
+              member_id: p.member_id,
+              is_billed: p.is_billed,
+              weight_centi: p.weight_centi,
+              custom_amount: p.custom_amount,
+            },
+      );
+      if (!nextParticipants.some((p) => p.member_id === targetMemberId)) {
+        nextParticipants.push({
+          member_id: targetMemberId,
+          is_billed: true,
+          weight_centi: 100,
+          custom_amount: customVal,
+        });
+      }
+
+      const reason = lateReason.trim() || `Tambah peserta susulan: ${targetName}`;
+      await apiRequest(`/api/sessions/${sessionId}/revise`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+        body: JSON.stringify({
+          cost_items: data.cost_items.map((c) => ({
+            id: c.id,
+            category: c.category,
+            label: c.label,
+            quantity: c.quantity,
+            unit_price: c.unit_price,
+            paid_by_member_id: c.paid_by_member_id,
+            scope: c.scope,
+            subset_member_ids: c.scope === 'subset' ? c.subset_member_ids : [],
+            notes: c.notes,
+          })),
+          participants: nextParticipants,
+          reason,
+          expected_rsvp_version: data.session.rsvp_version,
+        }),
+      });
+      showLateParticipantModal = false;
+      showToast(
+        customVal !== null
+          ? `${targetName} ditambahkan (${formatRupiah(customVal)}). Tagihan & Kas Grup diperbarui!`
+          : `${targetName} ditambahkan ke daftar tagihan sesi!`,
+      );
+      await loadSession(false);
+    } catch (err) {
+      lateErr = err instanceof ApiClientError ? err.message : 'Gagal menambahkan peserta susulan.';
+    } finally {
+      lateSaving = false;
     }
   }
 
@@ -1618,6 +1822,13 @@
   // Pisahkan tagihan aktif vs tagihan dibatalkan (void) agar tidak pernah salah hitung / tampil Menunggu
   const activeBills = $derived((data?.bills ?? []).filter((b) => b.status !== 'void'));
   const voidBills = $derived((data?.bills ?? []).filter((b) => b.status === 'void'));
+  const sessionBilledTotal = $derived(activeBills.reduce((sum, b) => sum + b.share, 0));
+  const sessionKasDiff = $derived(
+    data && data.session.status !== 'draft' ? sessionBilledTotal - data.total_cost : 0,
+  );
+  const hasAnyCustomParticipant = $derived(
+    displayedParticipants.some((p) => p.is_billed && p.custom_amount !== null),
+  );
 
   const settlementBreakdown = $derived.by(() => {
     const total = activeBills.length;
@@ -1815,6 +2026,14 @@
             {:else if canRevise && !revisionMode}
               <button
                 type="button"
+                class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                onclick={openLateParticipantModal}
+              >
+                <Icon name="plus" size={15} />
+                <span>Peserta Susulan</span>
+              </button>
+              <button
+                type="button"
                 class="btn btn-outline btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
                 onclick={() => enterRevisionMode('costs')}
               >
@@ -1864,10 +2083,12 @@
             <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">
               Kas Grup
             </span>
-            <strong class="num text-lg sm:text-xl font-bold text-success">
+            <strong class="num text-lg sm:text-xl font-bold {data.kas_balance < 0 ? 'text-error' : 'text-success'}">
               {formatRupiah(data.kas_balance)}
             </strong>
-            <span class="text-xs text-base-content/70">Surplus pembulatan &amp; kas</span>
+            <span class="text-xs text-base-content/70">
+              {data.kas_balance < 0 ? 'Kekurangan / defisit kas' : 'Surplus pembulatan & kas'}
+            </span>
           </div>
         </div>
       {/if}
@@ -2233,11 +2454,26 @@
                   <span>Belum bisa diterbitkan: {data.preview.error}</span>
                 </div>
               {:else if data.preview?.result}
+                {@const kd = data.preview.result.kas_delta}
                 <div class="flex flex-wrap gap-2 text-xs">
                   <span class="badge badge-neutral badge-soft badge-sm num">Total biaya: {formatRupiah(data.preview.result.total_cost)}</span>
                   <span class="badge badge-primary badge-soft badge-sm num">Total ditagih: {formatRupiah(data.preview.result.total_billed_shares)}</span>
-                  <span class="badge badge-success badge-soft badge-sm num">Masuk kas: {formatRupiah(data.preview.result.kas_delta)}</span>
+                  {#if kd > 0}
+                    <span class="badge badge-success badge-soft badge-sm num">Kelebihan masuk kas: +{formatRupiah(kd)}</span>
+                  {:else if kd < 0}
+                    <span class="badge badge-warning badge-soft badge-sm num">Kekurangan (ditutup kas): -{formatRupiah(Math.abs(kd))}</span>
+                  {:else}
+                    <span class="badge badge-ghost badge-sm num">Pas (Rp 0 ke kas)</span>
+                  {/if}
                 </div>
+                {#if kd < 0}
+                  <div role="status" class="rounded-xl border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-base-content/85 flex items-start gap-2">
+                    <Icon name="info" size={15} class="text-warning mt-0.5 shrink-0" />
+                    <span>
+                      Tagihan tetap bisa diterbitkan agar peserta tahu ada kekurangan <strong>{formatRupiah(Math.abs(kd))}</strong> (ditutup dari Kas Grup). Jika nanti ada peserta susulan yang ikut main, tambahkan lewat <strong>+ Peserta Susulan</strong> untuk menambah saldo Kas Grup.
+                    </span>
+                  </div>
+                {/if}
               {/if}
             </div>
 
@@ -2309,9 +2545,20 @@
                       Geser baris ke kanan untuk langsung Lunas ({PAYMENT_METHOD_LABELS[lastPayMethod]}), atau klik tombol untuk pilih metode.
                     </p>
                   </div>
-                  <span class="badge badge-neutral badge-soft badge-sm num shrink-0">
-                    Lunas {paidBillsCount}/{activeBills.length}
-                  </span>
+                  <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                    {#if sessionKasDiff > 0}
+                      <span class="badge badge-success badge-soft badge-sm num">
+                        Kelebihan +{formatRupiah(sessionKasDiff)}
+                      </span>
+                    {:else if sessionKasDiff < 0}
+                      <span class="badge badge-warning badge-soft badge-sm num">
+                        Kekurangan -{formatRupiah(Math.abs(sessionKasDiff))}
+                      </span>
+                    {/if}
+                    <span class="badge badge-neutral badge-soft badge-sm num">
+                      Lunas {paidBillsCount}/{activeBills.length}
+                    </span>
+                  </div>
                 </div>
 
                 <!-- Toolbar Filter & Search -->
@@ -3082,23 +3329,70 @@
             <p class="mt-2 text-xs text-base-content/70">
               Porsi mengatur perbandingan patungan (mis. 0,5× setengah porsi), atau isi Biaya Kustom bila nominalnya tetap.
             </p>
+
+            <!-- Atur Tarif Patungan Tetap Seragam (memudahkan iuran flat per pemain) -->
+            <div class="mt-3 pt-3 border-t border-base-300/70 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div class="flex flex-1 items-center gap-2">
+                <input
+                  type="text"
+                  name="bulk_flat_fee"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  aria-label="Tarif patungan tetap per orang dalam Rupiah"
+                  class="input num min-h-11 w-full rounded-xl text-xs sm:max-w-52"
+                  placeholder="Tarif tetap Rp (mis. 50.000)"
+                  value={bulkFlatFeeInput}
+                  oninput={(e) => {
+                    bulkFlatFeeInput = applyRupiahInput(e.currentTarget);
+                  }}
+                />
+                <button
+                  type="button"
+                  class="btn btn-outline btn-primary min-h-11 rounded-xl px-3.5 text-xs font-semibold shrink-0"
+                  disabled={applyingFlatFee || !bulkFlatFeeInput.trim()}
+                  onclick={() => applyFlatFeeToAll(false)}
+                >
+                  {applyingFlatFee ? 'Menerapkan…' : 'Terapkan ke Semua'}
+                </button>
+              </div>
+              {#if hasAnyCustomParticipant}
+                <button
+                  type="button"
+                  class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-base-content/75 shrink-0"
+                  disabled={applyingFlatFee}
+                  onclick={() => applyFlatFeeToAll(true)}
+                >
+                  Reset ke Bagi Rata
+                </button>
+              {/if}
+            </div>
           </div>
         {:else if canRevise}
           <div class="pt-inset-group p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div class="flex items-start gap-2.5 max-w-xl">
               <Icon name="info" size={16} class="text-primary mt-0.5 shrink-0" />
               <p class="text-base-content/80">
-                Daftar peserta dikunci karena tagihan sudah diterbitkan. Ingin menambah peserta baru, mengeluarkan peserta, atau mengubah porsi? Gunakan <strong>Revisi Tagihan</strong>.
+                Ada peserta yang belum terdata sebelumnya? Klik <strong>+ Peserta Susulan</strong> untuk langsung menambahkan tagihannya dan menambah saldo Kas Grup, atau gunakan <strong>Revisi Tagihan</strong> untuk ubah daftar lengkap.
               </p>
             </div>
-            <button
-              type="button"
-              class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
-              onclick={() => enterRevisionMode('participants')}
-            >
-              <Icon name="sliders" size={14} />
-              <span>Revisi Tagihan</span>
-            </button>
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                class="btn btn-primary min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                onclick={openLateParticipantModal}
+              >
+                <Icon name="plus" size={14} />
+                <span>Peserta Susulan</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                onclick={() => enterRevisionMode('participants')}
+              >
+                <Icon name="sliders" size={14} />
+                <span>Revisi Tagihan</span>
+              </button>
+            </div>
           </div>
         {/if}
 
@@ -3261,6 +3555,139 @@
       </div>
     {/if}
   {/if}
+
+  <!-- Fluid Sheet: Tambah Peserta Susulan (1-Klik pada sesi billed/settled) -->
+  <Modal
+    open={showLateParticipantModal}
+    label="Tambah peserta susulan"
+    boxClass="max-w-lg"
+    onClose={() => {
+      if (!lateSaving) showLateParticipantModal = false;
+    }}
+  >
+    <h2 class="font-display text-lg font-bold text-base-content">Tambah Peserta Susulan</h2>
+    <p class="mt-1 text-xs text-base-content/75">
+      Tambahkan peserta yang belum terdata saat tagihan diterbitkan. Tagihannya langsung masuk daftar dan nominal tarif tetapnya otomatis menambah <strong>Kas Grup</strong>.
+    </p>
+    <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitLateParticipant} novalidate>
+      {#if uncheckedParticipants.length > 0}
+        <div class="pt-segmented" role="group" aria-label="Pilih sumber peserta susulan">
+          <button
+            type="button"
+            class="pt-seg-btn text-xs"
+            aria-pressed={latePartMode === 'existing'}
+            onclick={() => {
+              latePartMode = 'existing';
+              lateErr = null;
+            }}
+          >
+            Anggota Grup ({uncheckedParticipants.length})
+          </button>
+          <button
+            type="button"
+            class="pt-seg-btn text-xs"
+            aria-pressed={latePartMode === 'guest'}
+            onclick={() => {
+              latePartMode = 'guest';
+              lateErr = null;
+            }}
+          >
+            Tamu Baru
+          </button>
+        </div>
+      {/if}
+
+      {#if latePartMode === 'existing' && uncheckedParticipants.length > 0}
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Pilih Anggota yang Belum Ikut</span>
+          <select
+            name="late_member_id"
+            class="select min-h-11 w-full rounded-xl"
+            bind:value={lateExistingMemberId}
+            onchange={() => (lateErr = null)}
+          >
+            {#each uncheckedParticipants as p (p.member_id)}
+              <option value={p.member_id}>{p.display_name}</option>
+            {/each}
+          </select>
+        </label>
+      {:else}
+        <label class="flex flex-col gap-1.5 text-xs">
+          <span class="font-semibold text-base-content/85">Nama Peserta / Tamu Susulan</span>
+          <input
+            type="text"
+            name="late_guest_name"
+            data-autofocus
+            autocomplete="name"
+            class="input min-h-11 w-full rounded-xl"
+            placeholder="Mis. Riko (pemain tambahan)"
+            bind:value={lateGuestName}
+            oninput={() => (lateErr = null)}
+            maxlength="60"
+            required
+          />
+        </label>
+      {/if}
+
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Tarif / Biaya Kustom Rp (opsional)</span>
+        <input
+          type="text"
+          name="late_custom_amount"
+          inputmode="numeric"
+          autocomplete="off"
+          class="input num min-h-11 w-full rounded-xl"
+          placeholder="Mis. 50.000 (kosongkan jika ikut bagi rata)"
+          value={lateCustomAmount}
+          oninput={(e) => {
+            lateCustomAmount = applyRupiahInput(e.currentTarget);
+            lateErr = null;
+          }}
+        />
+        <span class="text-base-content/70">
+          Jika diisi nominal tetap (mis. Rp 50.000), tagihan peserta lain tidak berubah dan nominal ini langsung menambah saldo <strong>Kas Grup</strong>.
+        </span>
+      </label>
+
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="font-semibold text-base-content/85">Catatan Revisi (opsional)</span>
+        <input
+          type="text"
+          name="late_reason"
+          class="input min-h-11 w-full rounded-xl"
+          placeholder="Default: Tambah peserta susulan"
+          bind:value={lateReason}
+          maxlength="200"
+        />
+      </label>
+
+      {#if lateErr}
+        <div role="alert" class="alert alert-error alert-soft text-xs">
+          <Icon name="alert" size={15} class="shrink-0" />
+          <span>{lateErr}</span>
+        </div>
+      {/if}
+
+      <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={lateSaving}
+          onclick={() => (showLateParticipantModal = false)}
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold gap-1.5 sm:w-auto"
+          disabled={lateSaving}
+        >
+          <Icon name="plus" size={14} />
+          <span>{lateSaving ? 'Menambahkan…' : 'Tambahkan Peserta'}</span>
+        </button>
+      </div>
+    </form>
+  </Modal>
 
   <!-- Fluid Sheet: Edit Info & Jadwal Sesi (PATCH /api/sessions/:sid) -->
   <Modal
@@ -3772,8 +4199,20 @@
 
       <div class="mt-3 flex flex-wrap gap-2 text-xs">
         <span class="badge badge-neutral badge-soft badge-sm num">Total ditagih: {formatRupiah(res.total_billed_shares)}</span>
-        <span class="badge badge-success badge-soft badge-sm num">Masuk kas: {formatRupiah(res.kas_delta)}</span>
+        {#if res.kas_delta > 0}
+          <span class="badge badge-success badge-soft badge-sm num">Kelebihan masuk kas: +{formatRupiah(res.kas_delta)}</span>
+        {:else if res.kas_delta < 0}
+          <span class="badge badge-warning badge-soft badge-sm num">Kekurangan (ditutup kas): -{formatRupiah(Math.abs(res.kas_delta))}</span>
+        {:else}
+          <span class="badge badge-ghost badge-sm num">Pas (Rp 0 ke kas)</span>
+        {/if}
       </div>
+
+      {#if res.kas_delta < 0}
+        <div class="mt-3 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs text-base-content/85">
+          Sesi ini memiliki kekurangan sebesar <strong class="num">{formatRupiah(Math.abs(res.kas_delta))}</strong> yang akan diambil dari <strong>Kas Grup</strong> agar tetap transparan ke seluruh peserta.
+        </div>
+      {/if}
 
       {#if issuePayerSummaries.length > 0}
         <div class="mt-4 rounded-xl border border-info/30 bg-info/10 p-3.5 flex flex-col gap-2">

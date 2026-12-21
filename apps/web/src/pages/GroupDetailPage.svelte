@@ -146,6 +146,13 @@
   let kasSaving = $state(false);
   let kasModalErr = $state<string | null>(null);
 
+  // Modal Input Kas Awal / Pemasukan Kas (migrasi Google Sheet / iuran kas)
+  let showKasIncomeModal = $state(false);
+  let kasIncomeAmount = $state('');
+  let kasIncomeReason = $state('');
+  let kasIncomeSaving = $state(false);
+  let kasIncomeModalErr = $state<string | null>(null);
+
   // Modal Catat Penggantian Penalang (PP-PAY-03)
   let reimbTarget = $state<MemberBalanceSummary | null>(null);
   let reimbAmount = $state('');
@@ -418,6 +425,52 @@
     }
   }
 
+  function openKasIncomeModal() {
+    kasIncomeAmount = '';
+    kasIncomeReason =
+      balances && balances.kas_balance === 0 && ledgerItems.length === 0
+        ? 'Saldo kas awal (pindahan dari Google Sheet)'
+        : '';
+    kasIncomeModalErr = null;
+    showKasIncomeModal = true;
+  }
+
+  async function submitKasIncome(e: Event) {
+    e.preventDefault();
+    if (kasIncomeSaving) return;
+    kasIncomeModalErr = null;
+    const amt = parseRupiahInput(kasIncomeAmount);
+    if (amt === null || amt <= 0) {
+      kasIncomeModalErr = `Nominal pemasukan kas harus lebih dari ${formatRupiah(0)}.`;
+      return;
+    }
+    if (!kasIncomeReason.trim()) {
+      kasIncomeModalErr = 'Keterangan saldo awal / pemasukan kas wajib diisi.';
+      return;
+    }
+    kasIncomeSaving = true;
+    ledgerMsg = null;
+    ledgerInfo = null;
+    try {
+      await apiRequest(`/api/groups/${groupId}/kas-incomes`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+        body: JSON.stringify({ amount: amt, reason: kasIncomeReason.trim() }),
+      });
+      showKasIncomeModal = false;
+      kasIncomeAmount = '';
+      kasIncomeReason = '';
+      ledgerMsg = `Pemasukan kas sebesar ${formatRupiah(amt)} tercatat di Buku Kas Grup.`;
+      showToast(`Saldo kas bertambah +${formatRupiah(amt)}.`);
+      await loadAll(true);
+    } catch (err) {
+      kasIncomeModalErr =
+        err instanceof ApiClientError ? err.message : 'Gagal mencatat pemasukan kas.';
+    } finally {
+      kasIncomeSaving = false;
+    }
+  }
+
   function openReimburseModal(m: MemberBalanceSummary) {
     reimbTarget = m;
     reimbAmount = formatRupiahInput(m.balance);
@@ -506,6 +559,7 @@
     session_revision: { label: 'Revisi Tagihan', cls: 'badge-info badge-soft' },
     bill_payment: { label: 'Pembayaran', cls: 'badge-success badge-soft' },
     reimbursement: { label: 'Penggantian', cls: 'badge-info badge-soft' },
+    kas_income: { label: 'Pemasukan Kas', cls: 'badge-success badge-soft' },
     kas_expense: { label: 'Pakai Kas', cls: 'badge-warning badge-soft' },
     reversal: { label: 'Koreksi', cls: 'badge-error badge-soft' },
   };
@@ -1336,13 +1390,19 @@
             class="pt-cash-cell pt-row-interactive text-left"
             onclick={() => {
               if (balances && balances.kas_balance > 0) openKasExpenseModal();
-              else switchTab('ledger');
+              else openKasIncomeModal();
             }}
           >
             <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Kas Grup</span>
-            <strong class="num text-lg sm:text-xl font-bold text-success">{formatRupiah(balances.kas_balance)}</strong>
+            <strong class="num text-lg sm:text-xl font-bold {balances.kas_balance < 0 ? 'text-error' : 'text-success'}">
+              {formatRupiah(balances.kas_balance)}
+            </strong>
             <span class="text-[11px] text-base-content/70">
-              {balances.kas_balance > 0 ? 'Ketuk untuk pakai kas' : 'Surplus pembulatan & kas'}
+              {balances.kas_balance < 0
+                ? 'Defisit kas · Ketuk input kas'
+                : balances.kas_balance > 0
+                  ? 'Ketuk untuk pakai kas'
+                  : 'Ketuk untuk input saldo awal'}
             </span>
           </button>
           <button
@@ -1633,15 +1693,40 @@
                 <h2 class="font-display text-base font-bold text-base-content">Saldo Anggota</h2>
                 <p class="text-xs text-base-content/70">Dihitung langsung dari catatan buku kas grup.</p>
               </div>
-              <button
-                type="button"
-                class="btn btn-outline btn-warning min-h-11 rounded-xl px-3.5 text-xs font-semibold"
-                disabled={balances.kas_balance <= 0}
-                onclick={openKasExpenseModal}
-              >
-                - Catat Pengeluaran Kas
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  class="btn btn-outline btn-success min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+                  onclick={openKasIncomeModal}
+                >
+                  <Icon name="plus" size={14} />
+                  <span>Input Kas Awal / Masuk</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline btn-warning min-h-11 rounded-xl px-3.5 text-xs font-semibold"
+                  disabled={balances.kas_balance <= 0}
+                  onclick={openKasExpenseModal}
+                >
+                  - Pengeluaran Kas
+                </button>
+              </div>
             </div>
+
+            {#if balances.kas_balance === 0 && ledgerItems.length === 0}
+              <div class="border-b border-base-300/70 bg-primary/5 px-4 py-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="text-base-content/85">
+                  Pindahan dari Google Sheet atau sudah punya saldo kas sebelumnya? Catat di sini agar saldo Kas Grup &amp; Dana di Bendahara langsung sesuai.
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-xs min-h-9 rounded-lg px-3 font-semibold"
+                  onclick={openKasIncomeModal}
+                >
+                  + Input Saldo Kas Sebelumnya
+                </button>
+              </div>
+            {/if}
 
             {#if balances.members.length === 0}
               <p class="p-5 text-sm text-base-content/70">Belum ada saldo anggota.</p>
@@ -1733,6 +1818,7 @@
                 <option value="session_revision">Revisi Tagihan</option>
                 <option value="bill_payment">Pembayaran</option>
                 <option value="reimbursement">Penggantian</option>
+                <option value="kas_income">Pemasukan Kas</option>
                 <option value="kas_expense">Pengeluaran Kas</option>
                 <option value="reversal">Koreksi</option>
               </select>
@@ -2237,6 +2323,101 @@
   <!-- Fluid Sheet: Buat Jadwal Rutin -->
   <Modal open={showCreateScheduleSheet} label="Buat jadwal rutin" onClose={() => (showCreateScheduleSheet = false)}>
     {@render createScheduleForm(true)}
+  </Modal>
+
+  <!-- Fluid Sheet: Input Saldo Kas Awal / Pemasukan Kas Grup -->
+  <Modal
+    open={showKasIncomeModal}
+    label="Input saldo kas awal atau pemasukan kas"
+    onClose={() => {
+      if (!kasIncomeSaving) showKasIncomeModal = false;
+    }}
+  >
+    <h2 class="font-display text-lg font-bold text-base-content">Input Kas Sebelumnya / Pemasukan Kas</h2>
+    <p class="mt-1 text-xs text-base-content/75">
+      Cocok untuk mencatat saldo kas pindahan dari Google Sheet, iuran kas bulanan, atau pemasukan lain. Saldo <strong>Kas Grup</strong> dan <strong>Dana di Bendahara</strong> otomatis bertambah seimbang.
+    </p>
+    {#if balances}
+      <p class="mt-2 text-xs text-base-content/75">
+        Saldo Kas Grup saat ini:
+        <strong class="num {balances.kas_balance < 0 ? 'text-error' : 'text-success'}">
+          {formatRupiah(balances.kas_balance)}
+        </strong>
+      </p>
+    {/if}
+    <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitKasIncome} novalidate>
+      <label class="flex flex-col gap-1.5 text-sm">
+        <span class="font-medium">Nominal Masuk Kas (Rp)</span>
+        <input
+          type="text"
+          name="kas_income_amount"
+          data-autofocus
+          inputmode="numeric"
+          autocomplete="off"
+          aria-invalid={Boolean(kasIncomeModalErr)}
+          aria-describedby={kasIncomeModalErr ? 'gd-kas-income-error' : undefined}
+          class={kasIncomeModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
+          placeholder="Mis. 1.500.000"
+          value={kasIncomeAmount}
+          oninput={(e) => {
+            kasIncomeAmount = applyRupiahInput(e.currentTarget);
+            kasIncomeModalErr = null;
+          }}
+          required
+        />
+      </label>
+      <div class="flex flex-col gap-1.5 text-sm">
+        <label for="gd-kas-income-reason" class="font-medium">Keterangan (wajib)</label>
+        <input
+          id="gd-kas-income-reason"
+          type="text"
+          name="kas_income_reason"
+          class="input min-h-11 w-full rounded-xl"
+          placeholder="Mis. Saldo kas awal pindahan dari Google Sheet"
+          bind:value={kasIncomeReason}
+          oninput={() => (kasIncomeModalErr = null)}
+          maxlength="200"
+          required
+        />
+        <div class="flex flex-wrap gap-1.5 pt-0.5">
+          {#each ['Saldo kas awal (Google Sheet)', 'Iuran kas grup', 'Donasi / sponsor'] as preset}
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs rounded-lg border border-base-300/80 text-xs font-normal"
+              onclick={() => {
+                kasIncomeReason = preset;
+                kasIncomeModalErr = null;
+              }}
+            >
+              {preset}
+            </button>
+          {/each}
+        </div>
+      </div>
+      {#if kasIncomeModalErr}
+        <div id="gd-kas-income-error" role="alert" class="alert alert-error alert-soft text-sm">
+          <Icon name="alert" size={16} class="shrink-0" />
+          <span>{kasIncomeModalErr}</span>
+        </div>
+      {/if}
+      <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={kasIncomeSaving}
+          onclick={() => (showKasIncomeModal = false)}
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          class="btn btn-success min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+          disabled={kasIncomeSaving}
+        >
+          {kasIncomeSaving ? 'Menyimpan…' : 'Simpan Pemasukan Kas'}
+        </button>
+      </div>
+    </form>
   </Modal>
 
   <!-- Fluid Sheet: Pengeluaran Kas Grup (PP-LDG-02) -->

@@ -307,6 +307,17 @@ fn describe_ledger_txn(
                 "Penggantian talangan dicatat".to_string()
             }
         }
+        "kas_income" => {
+            let amt = entries
+                .iter()
+                .find(|e| e.account == "kas")
+                .map(|e| e.amount.abs())
+                .unwrap_or(0);
+            match reason.filter(|s| !s.trim().is_empty()) {
+                Some(r) => format!("Pemasukan kas {}: {r}", format_rupiah_id(amt)),
+                None => format!("Pemasukan kas {}", format_rupiah_id(amt)),
+            }
+        }
         "kas_expense" => {
             let amt = entries
                 .iter()
@@ -354,6 +365,7 @@ pub async fn load_group_ledger_history(
                 | "session_revision"
                 | "bill_payment"
                 | "reimbursement"
+                | "kas_income"
                 | "kas_expense"
                 | "reversal"
         ) {
@@ -366,6 +378,10 @@ pub async fn load_group_ledger_history(
             sql.push_str(" AND t.kind = 'session_issue' AND t.ref_type = 'session_revision'");
         } else if k == "session_issue" {
             sql.push_str(" AND t.kind = 'session_issue' AND (t.ref_type IS NULL OR t.ref_type != 'session_revision')");
+        } else if k == "kas_income" {
+            sql.push_str(" AND t.kind = 'kas_expense' AND t.ref_type = 'kas_income'");
+        } else if k == "kas_expense" {
+            sql.push_str(" AND t.kind = 'kas_expense' AND (t.ref_type IS NULL OR t.ref_type != 'kas_income')");
         } else {
             sql.push_str(&format!(" AND t.kind = ?{idx}"));
             binds.push(k.into());
@@ -497,6 +513,8 @@ pub async fn load_group_ledger_history(
             let effective_kind =
                 if t.kind == "session_issue" && t.ref_type.as_deref() == Some("session_revision") {
                     "session_revision".to_string()
+                } else if t.kind == "kas_expense" && t.ref_type.as_deref() == Some("kas_income") {
+                    "kas_income".to_string()
                 } else {
                     t.kind
                 };
@@ -505,7 +523,7 @@ pub async fn load_group_ledger_history(
             let can_reverse = !is_reversed
                 && matches!(
                     effective_kind.as_str(),
-                    "bill_payment" | "reimbursement" | "kas_expense"
+                    "bill_payment" | "reimbursement" | "kas_income" | "kas_expense"
                 );
             let summary_text = describe_ledger_txn(
                 &effective_kind,

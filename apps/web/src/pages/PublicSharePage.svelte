@@ -37,6 +37,7 @@
     session_revision: { label: 'Revisi Tagihan', cls: 'badge-secondary badge-soft' },
     bill_payment: { label: 'Pembayaran', cls: 'badge-success badge-soft' },
     reimbursement: { label: 'Penggantian', cls: 'badge-info badge-soft' },
+    kas_income: { label: 'Pemasukan Kas', cls: 'badge-success badge-soft' },
     kas_expense: { label: 'Pengeluaran Kas', cls: 'badge-warning badge-soft' },
     reversal: { label: 'Koreksi', cls: 'badge-error badge-soft' },
   };
@@ -372,10 +373,12 @@
       <div class="pt-cash-strip !border-b-0" aria-label="Ringkasan posisi kas grup">
         <div class="pt-cash-cell">
           <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Kas Grup</span>
-          <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold text-success">
+          <strong class="num whitespace-nowrap text-lg sm:text-xl font-bold {data.balances.kas_balance < 0 ? 'text-error' : 'text-success'}">
             {formatRupiah(data.balances.kas_balance)}
           </strong>
-          <span class="text-xs text-base-content/70">Saldo kas bersama</span>
+          <span class="text-xs text-base-content/70">
+            {data.balances.kas_balance < 0 ? 'Kekurangan / defisit kas' : 'Saldo kas bersama'}
+          </span>
         </div>
         <div class="pt-cash-cell">
           <span class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Dana di Bendahara</span>
@@ -486,6 +489,10 @@
               : 0}
             {@const clampedBudgetPct = Math.min(100, rawBudgetPct)}
             {@const isOverBudget = Boolean(activeSession.target_budget && activeSession.total_cost > activeSession.target_budget)}
+            {@const sessionBilledTotal = activeSession.bills
+              .filter((b) => b.status !== 'void')
+              .reduce((sum, b) => sum + b.share, 0)}
+            {@const sessionKasDiff = activeSession.status !== 'draft' ? sessionBilledTotal - activeSession.total_cost : 0}
 
             <!-- Ringkasan Sesi Aktif -->
             <div class="pt-inset-group p-5 flex flex-col gap-3">
@@ -512,6 +519,15 @@
                     {#if (activeSession.revision_count ?? 0) > 0}
                       <span class="badge badge-secondary badge-soft badge-sm num">
                         Direvisi ×{activeSession.revision_count}
+                      </span>
+                    {/if}
+                    {#if activeSession.status !== 'draft' && sessionKasDiff > 0}
+                      <span class="badge badge-success badge-soft badge-sm num">
+                        Kelebihan +{formatRupiah(sessionKasDiff)} masuk Kas
+                      </span>
+                    {:else if activeSession.status !== 'draft' && sessionKasDiff < 0}
+                      <span class="badge badge-warning badge-soft badge-sm num">
+                        Kekurangan -{formatRupiah(Math.abs(sessionKasDiff))} ditutup Kas
                       </span>
                     {/if}
                   </div>

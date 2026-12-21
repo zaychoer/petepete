@@ -383,6 +383,7 @@ export interface LedgerTxnItem {
     | 'session_revision'
     | 'bill_payment'
     | 'reimbursement'
+    | 'kas_income'
     | 'kas_expense'
     | 'reversal';
   ref_type: string | null;

@@ -609,3 +609,137 @@ pub async fn record_kas_expense(
         "idempotent_replay": false
     })))
 }
+
+#[derive(Deserialize)]
+pub struct RecordKasIncomeRequest {
+    pub amount: i64,
+    pub reason: String,
+}
+
+/// `POST /api/groups/:gid/kas-incomes` - catat saldo kas awal (mis. migrasi Google Sheet)
+/// atau pemasukan kas tambahan (`+amount` ke `kas`, `-amount` ke `holding`).
+#[worker::send]
+pub async fn record_kas_income(
+    State(env): State<Arc<Env>>,
+    headers: HeaderMap,
+    Path(gid): Path<String>,
+    Json(body): Json<RecordKasIncomeRequest>,
+) -> Result<Json<ApiEnvelope<serde_json::Value>>, ApiError> {
+    require_csrf_origin(&env, &headers)?;
+    let user = require_auth_user(&env, &headers).await?;
+    let idem_key = require_idempotency_key(&headers)?;
+    let db = env.d1("DB")?;
+    let _ = require_group_host(&db, &user.user_id, &gid).await?;
+
+    let existing: Option<ExistingTxnRow> = db
+        .prepare(
+            "SELECT id FROM ledger_txns
+             WHERE group_id = ?1 AND idempotency_key = ?2 LIMIT 1",
+        )
+        .bind(&[gid.clone().into(), idem_key.clone().into()])?
+        .first(None)
+        .await?;
+    if let Some(ex) = existing {
+        return Ok(ok_json(json!({
+            "ledger_txn_id": ex.id,
+            "idempotent_replay": true
+        })));
+    }
+
+    let reason = body.reason.trim();
+    if reason.is_empty() || reason.chars().count() > 200 {
+        return Err(ApiError::bad_request(
+            "MISSING_REASON",
+            "Keterangan pemasukan / saldo kas awal wajib diisi (maksimal 200 karakter).",
+        ));
+    }
+
+    if body.amount <= 0 {
+        return Err(ApiError::bad_request(
+            "INVALID_KAS_INCOME_AMOUNT",
+            "Nominal pemasukan kas harus lebih dari Rp0.",
+        ));
+    }
+
+    let txn = BalancedLedgerTxn::kas_income(body.amount, reason)
+        .map_err(|e| ApiError::bad_request("INVALID_LEDGER_TXN", e.to_string()))?;
+
+    let txn_id = new_id("txn")?;
+    let now_str = now_iso8601_utc();
+
+    // Disimpan dengan `kind = 'kas_expense'` + `ref_type = 'kas_income'` agar non-destruktif terhadap
+    // constraint CHECK `ledger_txns` sekaligus tetap mewajibkan `reason` di level database.
+    let mut stmts = vec![db
+        .prepare(
+            "INSERT INTO ledger_txns (id, group_id, kind, ref_type, ref_id, idempotency_key, reason, created_by_user_id, sealed, created_at)
+             VALUES (?1, ?2, 'kas_expense', 'kas_income', ?2, ?3, ?4, ?5, 0, ?6)",
+        )
+        .bind(&[
+            txn_id.clone().into(),
+            gid.clone().into(),
+            idem_key.into(),
+            reason.into(),
+            user.user_id.into(),
+            now_str.clone().into(),
+        ])?];
+
+    for entry in txn.entries() {
+        let eid = new_id("ent")?;
+        stmts.push(
+            db.prepare(
+                "INSERT INTO ledger_entries (id, txn_id, group_id, account, amount, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .bind(&[
+                eid.into(),
+                txn_id.clone().into(),
+                gid.clone().into(),
+                entry.account.as_db_key().into(),
+                d1_rupiah_js(entry.amount)?,
+                now_str.clone().into(),
+            ])?,
+        );
+    }
+
+    stmts.push(
+        db.prepare("UPDATE ledger_txns SET sealed = 1 WHERE id = ?1")
+            .bind(&[txn_id.clone().into()])?,
+    );
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE group_id = ?1")
+            .bind(&[gid.clone().into()])?,
+    );
+
+    db.batch(stmts).await?;
+
+    let kas_balance: i64 = db
+        .prepare(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_entries
+             WHERE group_id = ?1 AND account = 'kas'",
+        )
+        .bind(&[gid.clone().into()])?
+        .first::<BalanceSumRow>(None)
+        .await?
+        .map(|r| r.total)
+        .unwrap_or(0);
+
+    let raw_holding: i64 = db
+        .prepare(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_entries
+             WHERE group_id = ?1 AND account = 'holding'",
+        )
+        .bind(&[gid.into()])?
+        .first::<BalanceSumRow>(None)
+        .await?
+        .map(|r| r.total)
+        .unwrap_or(0);
+
+    Ok(ok_json(json!({
+        "ledger_txn_id": txn_id,
+        "amount": body.amount,
+        "kas_balance": kas_balance,
+        "treasury_balance": -raw_holding,
+        "reason": reason,
+        "idempotent_replay": false
+    })))
+}

@@ -28,6 +28,7 @@ pub enum LedgerTxnKind {
     SessionRevision,
     BillPayment,
     Reimbursement,
+    KasIncome,
     KasExpense,
     Reversal,
 }
@@ -39,6 +40,7 @@ impl LedgerTxnKind {
             LedgerTxnKind::SessionRevision => "session_revision",
             LedgerTxnKind::BillPayment => "bill_payment",
             LedgerTxnKind::Reimbursement => "reimbursement",
+            LedgerTxnKind::KasIncome => "kas_income",
             LedgerTxnKind::KasExpense => "kas_expense",
             LedgerTxnKind::Reversal => "reversal",
         }
@@ -133,7 +135,9 @@ impl BalancedLedgerTxn {
                     return Err(LedgerError::MissingReason { kind });
                 }
             }
-            LedgerTxnKind::KasExpense | LedgerTxnKind::SessionRevision => {
+            LedgerTxnKind::KasIncome
+            | LedgerTxnKind::KasExpense
+            | LedgerTxnKind::SessionRevision => {
                 if reverses_txn_id.is_some() {
                     return Err(LedgerError::UnexpectedReversalTarget);
                 }
@@ -236,6 +240,31 @@ impl BalancedLedgerTxn {
             ],
             None,
             None,
+        )
+    }
+
+    /// Builder transaksi `kas_income` (`+amount` ke `kas`, `-amount` ke `holding`, wajib `reason`).
+    /// Digunakan untuk mencatat saldo kas awal (mis. migrasi Google Sheet) atau pemasukan kas tambahan.
+    pub fn kas_income(amount: i64, reason: impl Into<String>) -> Result<Self, LedgerError> {
+        if amount <= 0 {
+            return Err(LedgerError::ZeroAmountEntry {
+                account: "kas_income".into(),
+            });
+        }
+        Self::new(
+            LedgerTxnKind::KasIncome,
+            vec![
+                LedgerEntryDraft {
+                    account: LedgerAccount::Kas,
+                    amount,
+                },
+                LedgerEntryDraft {
+                    account: LedgerAccount::Holding,
+                    amount: -amount,
+                },
+            ],
+            None,
+            Some(reason.into()),
         )
     }
 
