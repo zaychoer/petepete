@@ -1080,6 +1080,228 @@ async function run() {
     assert.equal(sum5 + bal5.json.data.kas_balance + bal5.json.data.raw_holding_balance, 0);
   });
 
+  await test('[POS-9] Hapus anggota tamu tidak hadir dari RSVP (satuan, massal, guard & pasca terbit)', async () => {
+    const { cookie: cookie6 } = await loginViaConsoleOtp(
+      `e2e_guest_del_${runId}@example.com`,
+      'Host Tamu',
+    );
+    const g6 = await req('/api/groups', {
+      method: 'POST',
+      cookie: cookie6,
+      body: { name: `Guest Cleanup ${runId}`, template: 'mini_soccer', rounding_unit: 1000 },
+    });
+    assert.equal(g6.status, 200, g6.text);
+    const gid6 = g6.json.data.group.id;
+
+    const mTetap = (
+      await req(`/api/groups/${gid6}/members`, {
+        method: 'POST',
+        cookie: cookie6,
+        body: { display_name: 'Anggota Tetap', role: 'member' },
+      })
+    ).json.data.id;
+
+    const s6Id = (
+      await req(`/api/groups/${gid6}/sessions`, {
+        method: 'POST',
+        cookie: cookie6,
+        body: { title: 'Sparring RSVP Tamu', starts_at: '2026-12-20T19:00:00Z' },
+      })
+    ).json.data.id;
+
+    const ws60 = await req(`/api/sessions/${s6Id}`, { cookie: cookie6 });
+    const mHost = ws60.json.data.host_member_id;
+    const rsvpToken = ws60.json.data.session.rsvp_token;
+
+    // 1. Publik RSVP: 3 tamu mendaftar (Ikut, Tidak, Ragu)
+    const rHadir = await req(`/api/public/rsvp/${rsvpToken}`, {
+      method: 'POST',
+      body: { guest_name: 'Tamu Hadir', rsvp: 'yes' },
+    });
+    assert.equal(rHadir.status, 200, rHadir.text);
+    const mTamuHadir = rHadir.json.data.member_id;
+
+    const rBatal = await req(`/api/public/rsvp/${rsvpToken}`, {
+      method: 'POST',
+      body: { guest_name: 'Tamu Batal', rsvp: 'no' },
+    });
+    assert.equal(rBatal.status, 200, rBatal.text);
+    const mTamuBatal = rBatal.json.data.member_id;
+
+    const rRagu = await req(`/api/public/rsvp/${rsvpToken}`, {
+      method: 'POST',
+      body: { guest_name: 'Tamu Ragu', rsvp: 'maybe' },
+    });
+    assert.equal(rRagu.status, 200, rRagu.text);
+    const mTamuRagu = rRagu.json.data.member_id;
+
+    // 2. [NEG] Tidak boleh menghapus Host atau anggota tetap
+    const delMemberErr = await req(`/api/sessions/${s6Id}/participants/${mTetap}`, {
+      method: 'DELETE',
+      cookie: cookie6,
+    });
+    assert.equal(delMemberErr.status, 400, delMemberErr.text);
+    assert.equal(delMemberErr.json.error.code, 'ONLY_GUEST_CAN_BE_REMOVED');
+
+    // 3. [NEG] Tidak boleh menghapus tamu yang tercatat sebagai penalang pos biaya
+    const costByGuest = await req(`/api/sessions/${s6Id}/costs`, {
+      method: 'POST',
+      cookie: cookie6,
+      body: {
+        category: 'Minuman',
+        label: 'Es Teh',
+        quantity: 1,
+        unit_price: 20000,
+        paid_by_member_id: mTamuBatal,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    assert.equal(costByGuest.status, 200, costByGuest.text);
+    const delPayerErr = await req(`/api/sessions/${s6Id}/participants/${mTamuBatal}`, {
+      method: 'DELETE',
+      cookie: cookie6,
+    });
+    assert.equal(delPayerErr.status, 409, delPayerErr.text);
+    assert.equal(delPayerErr.json.error.code, 'GUEST_IS_COST_PAYER');
+
+    // Hapus pos biaya sementara agar Tamu Batal bisa dihapus
+    await req(`/api/sessions/${s6Id}/costs/${costByGuest.json.data.id}`, {
+      method: 'DELETE',
+      cookie: cookie6,
+    });
+
+    // 4. [POS] Hapus satuan Tamu Batal -> terhapus dari sesi & group_members
+    const delBatal = await req(`/api/sessions/${s6Id}/participants/${mTamuBatal}`, {
+      method: 'DELETE',
+      cookie: cookie6,
+    });
+    assert.equal(delBatal.status, 200, delBatal.text);
+    assert.equal(delBatal.json.data.removed_from_session, true);
+    assert.equal(delBatal.json.data.deleted_member, true);
+
+    const rsvpAfterDel = await req(`/api/public/rsvp/${rsvpToken}`);
+    assert.equal(rsvpAfterDel.status, 200, rsvpAfterDel.text);
+    assert.ok(
+      !rsvpAfterDel.json.data.members.some((m) => m.member_id === mTamuBatal),
+      'Tamu Batal harus hilang dari halaman publik RSVP',
+    );
+
+    // 5. [POS] Hapus massal tamu tidak hadir -> menghapus Tamu Ragu (is_billed = false), mempertahankan Tamu Hadir
+    const bulkClean = await req(`/api/sessions/${s6Id}/participants/cleanup-absent-guests`, {
+      method: 'POST',
+      cookie: cookie6,
+    });
+    assert.equal(bulkClean.status, 200, bulkClean.text);
+    assert.equal(bulkClean.json.data.removed_count, 1);
+    assert.equal(bulkClean.json.data.deleted_members_count, 1);
+    assert.deepEqual(bulkClean.json.data.removed_names, ['Tamu Ragu']);
+
+    const ws61 = await req(`/api/sessions/${s6Id}`, { cookie: cookie6 });
+    assert.ok(
+      ws61.json.data.participants.some((p) => p.member_id === mTamuHadir),
+      'Tamu Hadir tetap ada',
+    );
+    assert.ok(
+      !ws61.json.data.participants.some((p) => p.member_id === mTamuRagu),
+      'Tamu Ragu sudah terhapus',
+    );
+
+    // 6. Terbitkan sesi 1 (Tamu Hadir ikut ditagih)
+    await req(`/api/sessions/${s6Id}/costs`, {
+      method: 'POST',
+      cookie: cookie6,
+      body: {
+        category: 'Lapangan',
+        label: 'Sewa Lapangan',
+        quantity: 1,
+        unit_price: 90000,
+        paid_by_member_id: mHost,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    const iss6 = await req(`/api/sessions/${s6Id}/issue`, {
+      method: 'POST',
+      cookie: cookie6,
+      headers: { 'Idempotency-Key': idem('gdel_iss1') },
+    });
+    assert.equal(iss6.status, 200, iss6.text);
+
+    // [NEG] Tamu Hadir yg sudah punya tagihan di sesi 1 tidak bisa dihapus langsung
+    const delBilledErr = await req(`/api/sessions/${s6Id}/participants/${mTamuHadir}`, {
+      method: 'DELETE',
+      cookie: cookie6,
+    });
+    assert.equal(delBilledErr.status, 409, delBilledErr.text);
+    assert.equal(delBilledErr.json.error.code, 'GUEST_HAS_FINANCIAL_RECORD');
+
+    // 7. Sesi 2: Tamu Hadir (punya riwayat sesi 1) & Tamu Baru Batal keduanya RSVP Tidak, lalu sesi 2 terbit
+    const s6bId = (
+      await req(`/api/groups/${gid6}/sessions`, {
+        method: 'POST',
+        cookie: cookie6,
+        body: { title: 'Sparring Sesi 2', starts_at: '2026-12-27T19:00:00Z' },
+      })
+    ).json.data.id;
+    const ws6b0 = await req(`/api/sessions/${s6bId}`, { cookie: cookie6 });
+    const rsvpToken2 = ws6b0.json.data.session.rsvp_token;
+
+    await req(`/api/public/rsvp/${rsvpToken2}`, {
+      method: 'POST',
+      body: { member_id: mTamuHadir, rsvp: 'no' },
+    });
+    const rBaruBatal = await req(`/api/public/rsvp/${rsvpToken2}`, {
+      method: 'POST',
+      body: { guest_name: 'Tamu Baru Batal', rsvp: 'no' },
+    });
+    assert.equal(rBaruBatal.status, 200, rBaruBatal.text);
+
+    await req(`/api/sessions/${s6bId}/costs`, {
+      method: 'POST',
+      cookie: cookie6,
+      body: {
+        category: 'Lapangan',
+        label: 'Sewa Lapangan 2',
+        quantity: 1,
+        unit_price: 60000,
+        paid_by_member_id: mHost,
+        scope: 'all',
+        subset_member_ids: [],
+      },
+    });
+    const iss6b = await req(`/api/sessions/${s6bId}/issue`, {
+      method: 'POST',
+      cookie: cookie6,
+      headers: { 'Idempotency-Key': idem('gdel_iss2') },
+    });
+    assert.equal(iss6b.status, 200, iss6b.text);
+
+    // [POS] Cleanup tamu tidak hadir pada sesi 2 (sudah terbit):
+    // kedua tamu dihapus dari sesi 2, hanya Tamu Baru Batal yg dihapus dari group_members (Tamu Hadir dipertahankan karena ada riwayat di sesi 1)!
+    const bulkClean2 = await req(`/api/sessions/${s6bId}/participants/cleanup-absent-guests`, {
+      method: 'POST',
+      cookie: cookie6,
+    });
+    assert.equal(bulkClean2.status, 200, bulkClean2.text);
+    assert.equal(bulkClean2.json.data.removed_count, 2);
+    assert.equal(bulkClean2.json.data.deleted_members_count, 1);
+
+    const g6Members = await req(`/api/groups/${gid6}/members`, { cookie: cookie6 });
+    assert.equal(g6Members.status, 200, g6Members.text);
+    const memberList6 = Array.isArray(g6Members.json.data)
+      ? g6Members.json.data
+      : g6Members.json.data.members;
+    assert.ok(
+      memberList6.some((m) => m.id === mTamuHadir),
+      'Tamu Hadir tetap tersimpan di group_members karena punya tagihan di Sesi 1',
+    );
+    assert.ok(
+      !memberList6.some((m) => m.id === rBaruBatal.json.data.member_id),
+      'Tamu Baru Batal bersih total dari group_members',
+    );
+  });
+
   console.log(`\n══════════════════════════════════════════════════`);
   console.log(`Hasil Session Revision E2E: ${passed} LULUS, ${failed} GAGAL`);
   console.log(`══════════════════════════════════════════════════\n`);

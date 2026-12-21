@@ -237,10 +237,11 @@ pub async fn post_public_rsvp(
             .await?
             .map(|r| r.cnt)
             .unwrap_or(0);
+        let quota_settings = crate::routes::insights::load_plan_quota_settings(&db).await;
         let max_cap = if sess.group_plan == "pro" {
-            crate::routes::insights::PRO_MAX_PARTICIPANTS_PER_SESSION
+            quota_settings.pro_max_participants_per_session
         } else {
-            crate::routes::insights::FREE_MAX_PARTICIPANTS_PER_SESSION
+            quota_settings.free_max_participants_per_session
         };
         if current_count >= max_cap {
             return Err(ApiError::too_many_requests(

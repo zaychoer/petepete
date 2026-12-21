@@ -1014,6 +1014,85 @@
     (data?.participants ?? []).filter((p) => !p.is_billed),
   );
 
+  const sessionBillMemberIds = $derived(new Set((data?.bills ?? []).map((b) => b.member_id)));
+  const sessionCostPayerIds = $derived(new Set(displayedCosts.map((c) => c.paid_by_member_id)));
+
+  function canDeleteGuestParticipant(p: SessionParticipantDetail): boolean {
+    if (!data || p.role !== 'guest' || revisionMode || data.session.group_status === 'archived') {
+      return false;
+    }
+    if (sessionCostPayerIds.has(p.member_id)) return false;
+    if (data.session.status === 'draft') return true;
+    return !p.is_billed && !sessionBillMemberIds.has(p.member_id);
+  }
+
+  const removableAbsentGuests = $derived(
+    displayedParticipants.filter(
+      (p) => canDeleteGuestParticipant(p) && (p.rsvp === 'no' || !p.is_billed),
+    ),
+  );
+
+  function requestDeleteGuestParticipant(p: SessionParticipantDetail) {
+    if (!canDeleteGuestParticipant(p)) return;
+    confirmErr = null;
+    confirmAction = {
+      title: `Hapus tamu "${p.display_name}"?`,
+      description:
+        'Tamu ini akan dihapus dari daftar peserta sesi ini. Jika belum memiliki riwayat di sesi lain, data tamu juga dibersihkan otomatis dari daftar RSVP grup.',
+      confirmLabel: 'Ya, Hapus Tamu',
+      tone: 'error',
+      run: async () => {
+        const res = await apiRequest<{
+          removed_from_session: boolean;
+          deleted_member: boolean;
+          display_name: string;
+        }>(`/api/sessions/${sessionId}/participants/${p.member_id}`, {
+          method: 'DELETE',
+        });
+        showToast(
+          res.deleted_member
+            ? `Tamu "${p.display_name}" dihapus dari sesi dan dibersihkan dari grup.`
+            : `Tamu "${p.display_name}" dihapus dari sesi ini.`,
+        );
+        await loadSession(false);
+      },
+    };
+  }
+
+  function requestCleanupAbsentGuests() {
+    const targets = removableAbsentGuests;
+    if (targets.length === 0) return;
+    const previewNames =
+      targets.length <= 4
+        ? targets.map((t) => t.display_name).join(', ')
+        : `${targets
+            .slice(0, 4)
+            .map((t) => t.display_name)
+            .join(', ')}, dan ${targets.length - 4} lainnya`;
+    confirmErr = null;
+    confirmAction = {
+      title: `Hapus ${targets.length} tamu tidak hadir?`,
+      description: `Anggota tamu yang tidak hadir / tidak ikut patungan (${previewNames}) akan dihapus dari sesi ini. Tamu yang belum punya riwayat di sesi lain juga dibersihkan otomatis dari daftar RSVP grup.`,
+      confirmLabel: `Ya, Hapus ${targets.length} Tamu`,
+      tone: 'error',
+      run: async () => {
+        const res = await apiRequest<{
+          removed_count: number;
+          deleted_members_count: number;
+          removed_names: string[];
+        }>(`/api/sessions/${sessionId}/participants/cleanup-absent-guests`, {
+          method: 'POST',
+        });
+        showToast(
+          res.removed_count > 0
+            ? `${res.removed_count} anggota tamu tidak hadir berhasil dihapus.`
+            : 'Tidak ada anggota tamu tidak hadir yang perlu dihapus.',
+        );
+        await loadSession(false);
+      },
+    };
+  }
+
   function detectUniformCustomFee(): number | null {
     if (!data) return null;
     const billedCustom = data.participants.filter((p) => p.is_billed && p.custom_amount !== null);
@@ -3396,6 +3475,25 @@
           </div>
         {/if}
 
+        {#if removableAbsentGuests.length > 0}
+          <div class="pt-inset-group p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex items-start gap-2.5 max-w-xl">
+              <Icon name="users" size={16} class="text-error mt-0.5 shrink-0" />
+              <p class="text-base-content/80">
+                Ada <strong>{removableAbsentGuests.length} anggota tamu</strong> yang tidak hadir / tidak ikut patungan dari pengisian RSVP. Bersihkan agar daftar peserta tetap rapi.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-outline btn-error min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5 shrink-0"
+              onclick={requestCleanupAbsentGuests}
+            >
+              <Icon name="trash" size={14} />
+              <span>Hapus {removableAbsentGuests.length} Tamu Tidak Hadir</span>
+            </button>
+          </div>
+        {/if}
+
         {#if displayedParticipants.length === 0}
           <div class="pt-inset-group border-dashed p-6 text-center text-sm text-base-content/75">
             Belum ada peserta di sesi ini. Tambahkan tamu cepat di atas atau tambah anggota di beranda grup.
@@ -3417,6 +3515,9 @@
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="font-semibold text-sm text-base-content">{p.display_name}</span>
+                      {#if p.role === 'guest'}
+                        <span class="badge badge-neutral badge-soft badge-xs">Tamu</span>
+                      {/if}
                       {#if p.rsvp === 'yes'}
                         <span class="badge badge-success badge-soft badge-sm gap-1">
                           <Icon name="check" size={11} />
@@ -3441,47 +3542,60 @@
                   </div>
                 </label>
 
-                {#if isEditable && p.is_billed}
-                  <div class="flex items-center gap-2 shrink-0">
-                    <select
-                      aria-label={`Porsi patungan untuk ${p.display_name}`}
-                      class="select min-h-11 rounded-xl text-xs"
-                      value={p.weight_centi}
-                      disabled={p.custom_amount !== null || updatingMemberId === p.member_id}
-                      onchange={(e) =>
-                        updateParticipant(p, {
-                          weight_centi: Number((e.currentTarget as HTMLSelectElement).value),
-                        })}
-                    >
-                      <option value={50}>0,5×</option>
-                      <option value={100}>1×</option>
-                      <option value={120}>1,2×</option>
-                      <option value={200}>2×</option>
-                    </select>
-                    <input
-                      type="text"
-                      inputmode="numeric"
-                      autocomplete="off"
-                      aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
-                      class="input num min-h-11 w-32 rounded-xl text-xs"
-                      placeholder="Kustom Rp"
-                      disabled={updatingMemberId === p.member_id}
-                      value={p.custom_amount !== null ? formatRupiahInput(p.custom_amount) : ''}
-                      oninput={(e) => {
-                        applyRupiahInput(e.currentTarget);
-                      }}
-                      onchange={(e) => {
-                        const raw = (e.currentTarget as HTMLInputElement).value.trim();
-                        if (raw === '') {
-                          void updateParticipant(p, { custom_amount: null });
-                        } else {
-                          const parsed = parseRupiahInput(raw);
-                          if (parsed !== null && parsed >= 0) {
-                            void updateParticipant(p, { custom_amount: parsed });
+                {#if (isEditable && p.is_billed) || canDeleteGuestParticipant(p)}
+                  <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    {#if isEditable && p.is_billed}
+                      <select
+                        aria-label={`Porsi patungan untuk ${p.display_name}`}
+                        class="select min-h-11 rounded-xl text-xs"
+                        value={p.weight_centi}
+                        disabled={p.custom_amount !== null || updatingMemberId === p.member_id}
+                        onchange={(e) =>
+                          updateParticipant(p, {
+                            weight_centi: Number((e.currentTarget as HTMLSelectElement).value),
+                          })}
+                      >
+                        <option value={50}>0,5×</option>
+                        <option value={100}>1×</option>
+                        <option value={120}>1,2×</option>
+                        <option value={200}>2×</option>
+                      </select>
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="off"
+                        aria-label={`Biaya kustom dalam Rupiah untuk ${p.display_name}`}
+                        class="input num min-h-11 w-32 rounded-xl text-xs"
+                        placeholder="Kustom Rp"
+                        disabled={updatingMemberId === p.member_id}
+                        value={p.custom_amount !== null ? formatRupiahInput(p.custom_amount) : ''}
+                        oninput={(e) => {
+                          applyRupiahInput(e.currentTarget);
+                        }}
+                        onchange={(e) => {
+                          const raw = (e.currentTarget as HTMLInputElement).value.trim();
+                          if (raw === '') {
+                            void updateParticipant(p, { custom_amount: null });
+                          } else {
+                            const parsed = parseRupiahInput(raw);
+                            if (parsed !== null && parsed >= 0) {
+                              void updateParticipant(p, { custom_amount: parsed });
+                            }
                           }
-                        }
-                      }}
-                    />
+                        }}
+                      />
+                    {/if}
+                    {#if canDeleteGuestParticipant(p)}
+                      <button
+                        type="button"
+                        aria-label={`Hapus tamu ${p.display_name}`}
+                        class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error gap-1.5"
+                        onclick={() => requestDeleteGuestParticipant(p)}
+                      >
+                        <Icon name="trash" size={14} />
+                        <span>Hapus</span>
+                      </button>
+                    {/if}
                   </div>
                 {/if}
               </div>

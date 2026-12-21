@@ -96,8 +96,13 @@ fn build_router(env: Arc<Env>) -> Router {
             post(routes::sessions::apply_custom_to_billed_participants),
         )
         .route(
+            "/api/sessions/{sid}/participants/cleanup-absent-guests",
+            post(routes::sessions::cleanup_absent_guests),
+        )
+        .route(
             "/api/sessions/{sid}/participants/{mid}",
-            put(routes::sessions::upsert_participant),
+            put(routes::sessions::upsert_participant)
+                .delete(routes::sessions::delete_session_participant),
         )
         .route(
             "/api/sessions/{sid}/preview",

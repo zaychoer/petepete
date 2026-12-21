@@ -1310,6 +1310,259 @@ pub async fn apply_custom_to_billed_participants(
     })))
 }
 
+async fn cleanup_orphan_guest_member(
+    db: &D1Database,
+    group_id: &str,
+    member_id: &str,
+) -> Result<bool, ApiError> {
+    #[derive(Deserialize)]
+    struct RefsRow {
+        refs: i64,
+    }
+    let account = format!("member:{member_id}");
+    let refs: i64 = db
+        .prepare(
+            "SELECT
+                (SELECT COUNT(*) FROM session_participants WHERE member_id = ?1)
+              + (SELECT COUNT(*) FROM cost_items WHERE paid_by_member_id = ?1)
+              + (SELECT COUNT(*) FROM cost_item_members WHERE member_id = ?1)
+              + (SELECT COUNT(*) FROM bills WHERE member_id = ?1)
+              + (SELECT COUNT(*) FROM payments WHERE member_id = ?1)
+              + (SELECT COUNT(*) FROM session_revision_member_deltas WHERE member_id = ?1)
+              + (SELECT COUNT(*) FROM ledger_entries WHERE group_id = ?2 AND account = ?3)
+              AS refs",
+        )
+        .bind(&[member_id.into(), group_id.into(), account.into()])?
+        .first::<RefsRow>(None)
+        .await?
+        .map(|r| r.refs)
+        .unwrap_or(1);
+
+    if refs == 0 {
+        db.prepare("DELETE FROM group_members WHERE id = ?1 AND group_id = ?2 AND role = 'guest'")
+            .bind(&[member_id.into(), group_id.into()])?
+            .run()
+            .await?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// `DELETE /api/sessions/:sid/participants/:mid` - hapus anggota tamu dari sesi
+/// (dan bersihkan baris `group_members` otomatis jika tamu belum memiliki riwayat keuangan lain).
+#[worker::send]
+pub async fn delete_session_participant(
+    State(env): State<Arc<Env>>,
+    headers: HeaderMap,
+    Path((sid, mid)): Path<(String, String)>,
+) -> Result<Json<ApiEnvelope<serde_json::Value>>, ApiError> {
+    require_csrf_origin(&env, &headers)?;
+    let user = require_auth_user(&env, &headers).await?;
+    let db = env.d1("DB")?;
+    let hdr = load_session_header(&db, &sid).await?;
+    let _ = require_group_host(&db, &user.user_id, &hdr.group_id).await?;
+
+    #[derive(Deserialize)]
+    struct TargetParticipantRow {
+        display_name: String,
+        role: String,
+        is_billed: i64,
+    }
+    let target: Option<TargetParticipantRow> = db
+        .prepare(
+            "SELECT gm.display_name, gm.role, sp.is_billed
+             FROM session_participants sp
+             JOIN group_members gm ON gm.id = sp.member_id
+             WHERE sp.session_id = ?1 AND sp.member_id = ?2 AND gm.group_id = ?3
+             LIMIT 1",
+        )
+        .bind(&[sid.clone().into(), mid.clone().into(), hdr.group_id.clone().into()])?
+        .first(None)
+        .await?;
+
+    let Some(target) = target else {
+        return Err(ApiError::not_found("Peserta tidak ditemukan pada sesi ini."));
+    };
+
+    if target.role != "guest" {
+        return Err(ApiError::bad_request(
+            "ONLY_GUEST_CAN_BE_REMOVED",
+            "Hanya anggota tamu yang dapat dihapus dari sesi. Untuk anggota tetap, cukup hapus centang keikutsertaannya.",
+        ));
+    }
+
+    #[derive(Deserialize)]
+    struct SessionUsageRow {
+        cost_payer_cnt: i64,
+        bill_cnt: i64,
+        rev_delta_cnt: i64,
+    }
+    let usage = db
+        .prepare(
+            "SELECT
+                (SELECT COUNT(*) FROM cost_items WHERE session_id = ?1 AND paid_by_member_id = ?2) AS cost_payer_cnt,
+                (SELECT COUNT(*) FROM bills WHERE session_id = ?1 AND member_id = ?2) AS bill_cnt,
+                (SELECT COUNT(*) FROM session_revision_member_deltas d
+                 JOIN session_revisions r ON r.id = d.revision_id
+                 WHERE r.session_id = ?1 AND d.member_id = ?2) AS rev_delta_cnt",
+        )
+        .bind(&[sid.clone().into(), mid.clone().into()])?
+        .first::<SessionUsageRow>(None)
+        .await?
+        .unwrap_or(SessionUsageRow {
+            cost_payer_cnt: 0,
+            bill_cnt: 0,
+            rev_delta_cnt: 0,
+        });
+
+    if usage.cost_payer_cnt > 0 {
+        return Err(ApiError::conflict(
+            "GUEST_IS_COST_PAYER",
+            "Tamu ini tercatat sebagai penalang pada salah satu pos biaya sesi ini. Ubah atau hapus pos biaya tersebut terlebih dahulu.",
+            None,
+        ));
+    }
+
+    if hdr.status != "draft"
+        && (target.is_billed != 0 || usage.bill_cnt > 0 || usage.rev_delta_cnt > 0)
+    {
+        return Err(ApiError::conflict(
+            "GUEST_HAS_FINANCIAL_RECORD",
+            "Tamu ini sudah tercatat pada tagihan sesi yang terbit. Gunakan Revisi Tagihan untuk mengeluarkan peserta.",
+            None,
+        ));
+    }
+
+    db.batch(vec![
+        db.prepare(
+            "DELETE FROM cost_item_members
+             WHERE member_id = ?1 AND cost_item_id IN (SELECT id FROM cost_items WHERE session_id = ?2)",
+        )
+        .bind(&[mid.clone().into(), sid.clone().into()])?,
+        db.prepare("DELETE FROM session_participants WHERE session_id = ?1 AND member_id = ?2")
+            .bind(&[sid.clone().into(), mid.clone().into()])?,
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE id = ?1")
+            .bind(&[sid.into()])?,
+    ])
+    .await?;
+
+    let deleted_member = cleanup_orphan_guest_member(&db, &hdr.group_id, &mid).await?;
+
+    Ok(ok_json(json!({
+        "removed_from_session": true,
+        "deleted_member": deleted_member,
+        "display_name": target.display_name
+    })))
+}
+
+/// `POST /api/sessions/:sid/participants/cleanup-absent-guests` - hapus sekaligus semua anggota tamu
+/// yang tidak hadir (`rsvp = 'no'` atau `is_billed = 0`) dan aman dihapus dari sesi ini.
+#[worker::send]
+pub async fn cleanup_absent_guests(
+    State(env): State<Arc<Env>>,
+    headers: HeaderMap,
+    Path(sid): Path<String>,
+) -> Result<Json<ApiEnvelope<serde_json::Value>>, ApiError> {
+    require_csrf_origin(&env, &headers)?;
+    let user = require_auth_user(&env, &headers).await?;
+    let db = env.d1("DB")?;
+    let hdr = load_session_header(&db, &sid).await?;
+    let _ = require_group_host(&db, &user.user_id, &hdr.group_id).await?;
+
+    #[derive(Deserialize)]
+    struct AbsentGuestRow {
+        member_id: String,
+        display_name: String,
+    }
+
+    let query = if hdr.status == "draft" {
+        "SELECT sp.member_id, gm.display_name
+         FROM session_participants sp
+         JOIN group_members gm ON gm.id = sp.member_id
+         WHERE sp.session_id = ?1
+           AND gm.group_id = ?2
+           AND gm.role = 'guest'
+           AND (sp.rsvp = 'no' OR sp.is_billed = 0)
+           AND NOT EXISTS (
+             SELECT 1 FROM cost_items ci
+             WHERE ci.session_id = ?1 AND ci.paid_by_member_id = sp.member_id
+           )
+         ORDER BY gm.display_name ASC"
+    } else {
+        "SELECT sp.member_id, gm.display_name
+         FROM session_participants sp
+         JOIN group_members gm ON gm.id = sp.member_id
+         WHERE sp.session_id = ?1
+           AND gm.group_id = ?2
+           AND gm.role = 'guest'
+           AND sp.is_billed = 0
+           AND NOT EXISTS (
+             SELECT 1 FROM cost_items ci
+             WHERE ci.session_id = ?1 AND ci.paid_by_member_id = sp.member_id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM bills b
+             WHERE b.session_id = ?1 AND b.member_id = sp.member_id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM session_revision_member_deltas d
+             JOIN session_revisions r ON r.id = d.revision_id
+             WHERE r.session_id = ?1 AND d.member_id = sp.member_id
+           )
+         ORDER BY gm.display_name ASC"
+    };
+
+    let candidates: Vec<AbsentGuestRow> = db
+        .prepare(query)
+        .bind(&[sid.clone().into(), hdr.group_id.clone().into()])?
+        .all()
+        .await?
+        .results()?;
+
+    if candidates.is_empty() {
+        return Ok(ok_json(json!({
+            "removed_count": 0,
+            "deleted_members_count": 0,
+            "removed_names": []
+        })));
+    }
+
+    let mut stmts = Vec::with_capacity(candidates.len() * 2 + 1);
+    for c in &candidates {
+        stmts.push(
+            db.prepare(
+                "DELETE FROM cost_item_members
+                 WHERE member_id = ?1 AND cost_item_id IN (SELECT id FROM cost_items WHERE session_id = ?2)",
+            )
+            .bind(&[c.member_id.clone().into(), sid.clone().into()])?,
+        );
+        stmts.push(
+            db.prepare("DELETE FROM session_participants WHERE session_id = ?1 AND member_id = ?2")
+                .bind(&[sid.clone().into(), c.member_id.clone().into()])?,
+        );
+    }
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE id = ?1")
+            .bind(&[sid.into()])?,
+    );
+    db.batch(stmts).await?;
+
+    let mut deleted_members_count = 0usize;
+    let mut removed_names = Vec::with_capacity(candidates.len());
+    for c in candidates {
+        if cleanup_orphan_guest_member(&db, &hdr.group_id, &c.member_id).await? {
+            deleted_members_count += 1;
+        }
+        removed_names.push(c.display_name);
+    }
+
+    Ok(ok_json(json!({
+        "removed_count": removed_names.len(),
+        "deleted_members_count": deleted_members_count,
+        "removed_names": removed_names
+    })))
+}
+
 #[derive(Serialize)]
 pub struct PreviewEndpointResponse {
     pub valid: bool,
