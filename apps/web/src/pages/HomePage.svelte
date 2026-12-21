@@ -31,6 +31,7 @@
     groupsError?: string | null;
     onRefresh: () => Promise<void>;
     onNavigate: (path: string) => void;
+    onOpenReminders?: () => void;
   }
 
   let {
@@ -41,6 +42,7 @@
     groupsError = null,
     onRefresh,
     onNavigate,
+    onOpenReminders,
   }: Props = $props();
 
   const RECURRING_TEMPLATES = [
@@ -85,7 +87,19 @@
   // =========================================================================
   let activeVideoModal = $state<'promo' | 'explainer' | null>(null);
   let videoModalError = $state(false);
+  let hideVideoGuide = $state(
+    typeof window !== 'undefined' && window.localStorage.getItem('petepete_hide_dash_video') === '1',
+  );
   let showPikoModal = $state(false);
+
+  function setVideoGuideHidden(next: boolean) {
+    hideVideoGuide = next;
+    try {
+      window.localStorage.setItem('petepete_hide_dash_video', next ? '1' : '0');
+    } catch {
+      // Abaikan jika storage dibatasi
+    }
+  }
   let showCreateSheet = $state(false);
   let retryingGroups = $state(false);
   let groupSearch = $state('');
@@ -517,7 +531,7 @@
   {@const acctCount = g.payment_instructions?.accounts?.length ?? 0}
   <button
     type="button"
-    class="pt-row-interactive flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3.5 text-left sm:px-5"
+    class="pt-row-interactive flex min-h-18 w-full items-center justify-between gap-3 px-4 py-3.5 text-left sm:px-5"
     onclick={() => onNavigate(`/g/${g.id}`)}
   >
     <div class="flex min-w-0 items-center gap-3">
@@ -537,26 +551,33 @@
               Pro
             </span>
           {/if}
+        </div>
+        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/70">
+          <span class="whitespace-nowrap">
+            {formatTemplateLabel(g.template)}{#if g.member_count > 0} · <span class="num">{g.member_count} anggota</span>{/if}
+          </span>
           {#if g.open_bills_count > 0}
-            <span class="badge badge-warning badge-soft badge-xs">
+            <span class="badge badge-warning badge-soft badge-xs font-semibold">
               {g.open_bills_count} tagihan terbuka
             </span>
           {:else if g.status === 'active' && acctCount === 0}
-            <span class="badge badge-warning badge-soft badge-xs">
+            <span class="badge badge-warning badge-soft badge-xs font-semibold">
               Atur rekening
             </span>
           {/if}
         </div>
-        <p class="mt-0.5 truncate text-xs text-base-content/70">
-          {formatTemplateLabel(g.template)}
-          {#if g.member_count > 0}
-            · {g.member_count} anggota
-          {/if}
-          · Kas <span class="num font-semibold {g.kas_balance < 0 ? 'text-error' : 'text-success'}">{privacyStore.format(g.kas_balance)}</span>
-        </p>
       </div>
     </div>
-    <Icon name="arrow-right" size={16} class="shrink-0 text-primary" />
+
+    <div class="flex shrink-0 items-center gap-2.5">
+      <div class="text-right">
+        <span class="block text-[10px] font-semibold uppercase tracking-wide text-base-content/65">Kas</span>
+        <strong class="num block whitespace-nowrap text-xs font-bold sm:text-sm {g.kas_balance < 0 ? 'text-error' : 'text-success'}">
+          {privacyStore.format(g.kas_balance)}
+        </strong>
+      </div>
+      <Icon name="arrow-right" size={15} class="shrink-0 text-base-content/45" />
+    </div>
   </button>
 {/snippet}
 
@@ -675,7 +696,7 @@
   </section>
 {:else}
   <!-- TAB BERANDA HOST (/) -->
-  <section class="mx-auto flex w-full max-w-5xl flex-col gap-6">
+  <section class="flex w-full flex-col gap-5 sm:gap-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <h1 class="text-2xl font-bold text-base-content">Halo, {me.display_name}!</h1>
@@ -688,11 +709,13 @@
       {#if richGroups.length > 0}
         <button
           type="button"
-          class="btn btn-primary min-h-11 rounded-xl px-4 text-sm font-semibold gap-1.5"
+          class="btn btn-primary min-h-11 rounded-xl px-4 text-sm font-semibold gap-2"
+          title="Buat grup atau acara baru (pintasan keyboard: N)"
           onclick={openCreateSheet}
         >
           <Icon name="plus" size={16} />
           <span>Buat Grup</span>
+          <kbd class="hidden sm:inline-flex items-center rounded bg-primary-content/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-content">N</kbd>
         </button>
       {/if}
     </div>
@@ -714,22 +737,58 @@
       </div>
     {/if}
 
-    <!-- Hero Saldo Lintas Grup Aktif + Piko -->
+    <!-- Hero Saldo Lintas Grup Aktif + Piko (Flush 3-Metric Ledger Bar) -->
     <HeroSaldoCard
       title="Total Saldo Kas Grup"
       subtitle={`${dashboard?.totals.active_groups_count ?? activeGroups.length} grup aktif${
-        (dashboard?.totals.open_bills_count ?? 0) > 0
-          ? ` · ${dashboard?.totals.open_bills_count} tagihan terbuka`
+        (dashboard?.totals.archived_groups_count ?? 0) > 0
+          ? ` · ${dashboard?.totals.archived_groups_count} diarsipkan`
           : ''
       }`}
       kasBalance={dashboard?.totals.kas_balance ?? 0}
       treasuryBalance={dashboard?.totals.treasury_balance ?? 0}
       totalToReimburse={dashboard?.totals.total_to_reimburse ?? 0}
+      totalOpenBills={dashboard?.totals.total_open_bills ?? 0}
+      openBillsCount={dashboard?.totals.open_bills_count ?? 0}
       onAskPiko={() => (showPikoModal = true)}
       onClickKas={() => onNavigate('/kas')}
       onClickTreasury={() => onNavigate('/kas')}
       onClickReimburse={() => onNavigate('/kas')}
+      onClickOpenBills={() => {
+        if ((dashboard?.totals.overdue_reminders_count ?? 0) > 0 && onOpenReminders) {
+          onOpenReminders();
+        } else {
+          onNavigate('/groups');
+        }
+      }}
     />
+
+    <!-- Actionable H+1 Overdue Reminder Strip (muncul otomatis saat ada tagihan > 24 jam) -->
+    {#if (dashboard?.totals.overdue_reminders_count ?? 0) > 0 && onOpenReminders}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/35 bg-warning/10 px-4 py-3 sm:px-5">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
+            <Icon name="bell" size={18} />
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-bold text-base-content">
+              {dashboard?.totals.overdue_reminders_count} tagihan menunggu lebih dari 24 jam
+            </p>
+            <p class="text-xs text-base-content/75">
+              Kirim pengingat WhatsApp personal beserta tautan tagihan tanpa login.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm min-h-11 rounded-xl border-warning/50 bg-base-100 px-4 text-xs font-bold text-base-content hover:bg-base-200 gap-1.5"
+          onclick={onOpenReminders}
+        >
+          <Icon name="message" size={14} class="text-success" />
+          <span>Ingatkan via WA</span>
+        </button>
+      </div>
+    {/if}
 
     {#if richGroups.length === 0 && !groupsError}
       <div class="pt-inset-group flex flex-col items-center gap-2 p-6 text-center">
@@ -746,14 +805,14 @@
       <!-- Grid 2 Kolom: Grup Saya + Aktivitas Terbaru -->
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <!-- Kolom Kiri: Grup Saya -->
-        <div class="flex flex-col gap-3 lg:col-span-7">
+        <div class="flex flex-col gap-2.5 lg:col-span-7">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-bold text-base-content">
               Grup Saya ({activeGroups.length})
             </h2>
             <button
               type="button"
-              class="btn btn-ghost btn-sm min-h-9 rounded-lg px-2.5 text-xs font-semibold text-primary gap-1"
+              class="btn btn-ghost btn-sm min-h-11 rounded-xl px-3 text-xs font-semibold text-primary gap-1"
               onclick={() => onNavigate('/groups')}
             >
               <span>Lihat semua</span>
@@ -775,12 +834,12 @@
         </div>
 
         <!-- Kolom Kanan: Aktivitas Terbaru -->
-        <div class="flex flex-col gap-3 lg:col-span-5">
+        <div class="flex flex-col gap-2.5 lg:col-span-5">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-bold text-base-content">Aktivitas Terbaru</h2>
             <button
               type="button"
-              class="btn btn-ghost btn-sm min-h-9 rounded-lg px-2.5 text-xs font-semibold text-primary gap-1"
+              class="btn btn-ghost btn-sm min-h-11 rounded-xl px-3 text-xs font-semibold text-primary gap-1"
               onclick={() => onNavigate('/activity')}
             >
               <span>Lihat semua</span>
@@ -797,7 +856,7 @@
               {#each recentActivity as item (item.id)}
                 <button
                   type="button"
-                  class="pt-row-interactive flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                  class="pt-row-interactive flex min-h-15 w-full items-center justify-between gap-3 px-4 py-3 text-left"
                   onclick={() => onNavigate(`/g/${item.group_id}?tab=ledger`)}
                 >
                   <div class="flex min-w-0 items-center gap-2.5">
@@ -827,7 +886,7 @@
                     </div>
                   </div>
                   <span
-                    class="num shrink-0 text-xs font-bold {item.direction === 'in'
+                    class="num shrink-0 whitespace-nowrap text-xs font-bold {item.direction === 'in'
                       ? 'text-success'
                       : item.direction === 'out'
                         ? 'text-primary'
@@ -841,81 +900,100 @@
           {/if}
         </div>
       </div>
-
-      <p class="hidden text-xs text-base-content/70 sm:block">
-        Pintasan keyboard: tekan <kbd class="kbd kbd-xs">N</kbd> kapan saja untuk membuat grup atau acara baru.
-      </p>
     {/if}
 
-    <!-- Kartu Panduan Video v2 di Dashboard Beranda -->
-    <div class="pt-inset-group overflow-hidden p-4 sm:p-5">
-      <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+    <!-- Panduan Video v2 Ringkas & Dapat Dilipat (Operate Mode: Restrained, Zero Eyebrow, Zero Nested Cards) -->
+    {#if hideVideoGuide}
+      <div class="flex items-center justify-end">
         <button
           type="button"
-          class="group relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-base-300 bg-black sm:w-60"
-          aria-label="Putar Video Tutorial Mini Soccer v2"
-          onclick={() => {
-            videoModalError = false;
-            activeVideoModal = 'explainer';
-          }}
+          class="btn btn-ghost btn-sm min-h-11 rounded-xl px-3 text-xs font-medium text-base-content/70 hover:text-base-content gap-1.5"
+          onclick={() => setVideoGuideHidden(false)}
         >
-          <img
-            src="/media/explainer-minisoccer-v2-poster.webp"
-            alt="Video Tutorial Mini Soccer petepete v2"
-            width="480"
-            height="270"
-            loading="lazy"
-            decoding="async"
-            class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-          <span class="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
-            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-content shadow-md transition-transform group-hover:scale-105">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
-              </svg>
-            </span>
-          </span>
+          <Icon name="eye" size={14} />
+          <span>Tampilkan panduan video v2</span>
         </button>
-
-        <div class="flex min-w-0 flex-1 flex-col gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="pt-gold-badge inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px]">
-              Video v2
+      </div>
+    {:else}
+      <div class="pt-inset-group overflow-hidden">
+        <div class="flex flex-col sm:flex-row sm:items-stretch">
+          <button
+            type="button"
+            class="group relative aspect-video w-full shrink-0 overflow-hidden bg-base-200 sm:aspect-video sm:w-64 sm:border-r sm:border-base-300/70"
+            aria-label="Putar Video Tutorial Mini Soccer v2"
+            onclick={() => {
+              videoModalError = false;
+              activeVideoModal = 'explainer';
+            }}
+          >
+            <img
+              src="/media/explainer-minisoccer-v2-poster.webp"
+              alt="Video Tutorial Mini Soccer petepete v2"
+              width="480"
+              height="270"
+              decoding="async"
+              class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+            <span class="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/30">
+              <span class="flex h-12 w-12 items-center justify-center rounded-full bg-secondary text-secondary-content shadow-md transition-transform group-hover:scale-105">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
+                </svg>
+              </span>
             </span>
-            <span class="text-xs font-medium text-base-content/65">Tutorial &amp; Promo</span>
-          </div>
-          <h2 class="font-display text-base font-bold text-base-content">
-            Panduan Cepat Patungan Mini Soccer &amp; Buku Kas
-          </h2>
-          <p class="text-xs leading-relaxed text-base-content/75">
-            Tonton alur lengkap RSVP, hapus tamu batal, tarif tetap, geser lunas, sampai impor Google Sheet dalam 1 menit.
-          </p>
-          <div class="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              class="btn btn-primary btn-sm min-h-10 rounded-full px-4 text-xs font-bold gap-1.5"
-              onclick={() => {
-                videoModalError = false;
-                activeVideoModal = 'explainer';
-              }}
-            >
-              <Icon name="eye" size={14} />
-              <span>Tutorial Mini Soccer (1 Menit)</span>
-            </button>
-            <button
-              type="button"
-              class="btn btn-secondary btn-outline btn-sm min-h-10 rounded-full px-4 text-xs font-semibold gap-1.5"
-              onclick={() => {
-                videoModalError = false;
-                activeVideoModal = 'promo';
-              }}
-            >
-              <span>Video Promo (33 Detik)</span>
-            </button>
+          </button>
+
+          <div class="flex min-w-0 flex-1 flex-col justify-between gap-3 p-4 sm:px-5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="font-display text-sm font-bold text-base-content sm:text-base">
+                    Panduan Video: Patungan Mini Soccer &amp; Buku Kas
+                  </h2>
+                  <span class="badge badge-secondary badge-soft badge-xs font-semibold">1 Menit</span>
+                </div>
+                <p class="mt-1 text-xs leading-relaxed text-base-content/70">
+                  Alur lengkap RSVP, hapus tamu batal, tarif tetap, geser lunas, sampai impor Google Sheet.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm h-11 min-h-11 w-11 min-w-11 shrink-0 rounded-xl p-0 text-base-content/60 hover:text-base-content"
+                aria-label="Sembunyikan panduan video"
+                title="Sembunyikan panduan video"
+                onclick={() => setVideoGuideHidden(true)}
+              >
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-secondary btn-outline btn-sm min-h-11 rounded-xl px-4 text-xs font-semibold gap-1.5"
+                onclick={() => {
+                  videoModalError = false;
+                  activeVideoModal = 'explainer';
+                }}
+              >
+                <Icon name="eye" size={14} />
+                <span>Tutorial Mini Soccer (1 Menit)</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm min-h-11 rounded-xl border border-base-300 px-4 text-xs font-semibold text-base-content/85 hover:bg-base-200"
+                onclick={() => {
+                  videoModalError = false;
+                  activeVideoModal = 'promo';
+                }}
+              >
+                Video Promo (33 Detik)
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    {/if}
 
     <!-- Modal Pemutar Video v2 di Dashboard -->
     <Modal open={Boolean(activeVideoModal)} label="Video panduan petepete v2" onClose={() => (activeVideoModal = null)}>

@@ -232,15 +232,11 @@
 
   <!-- Translucent Floating Top Chrome -->
   <header class="pt-chrome sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-    <div
-      class={isLandingSurface
-        ? 'mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 py-2 sm:px-6'
-        : 'mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-4'}
-    >
+    <div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-1.5 px-3 py-2 sm:gap-2 sm:px-6">
       <!-- Brand Wordmark -->
       <button
         type="button"
-        class="inline-flex min-h-11 min-w-0 shrink-0 items-center gap-2 rounded-field px-1 py-1 text-left transition-opacity hover:opacity-85 sm:gap-2.5 sm:px-1.5"
+        class="inline-flex min-h-11 min-w-0 shrink-0 items-center gap-1.5 rounded-field px-0.5 py-1 text-left transition-opacity hover:opacity-85 sm:gap-2.5 sm:px-1.5"
         onclick={() => navigate('/')}
       >
         <img
@@ -248,26 +244,26 @@
           alt=""
           width="36"
           height="36"
-          class="h-[36px] w-[36px] shrink-0 object-contain drop-shadow-xs"
+          class="h-8 w-8 shrink-0 object-contain drop-shadow-xs sm:h-[36px] sm:w-[36px]"
           decoding="async"
         />
-        <span class="font-display text-xl font-extrabold tracking-tight text-secondary">petepete</span>
+        <span class="font-display text-lg font-extrabold tracking-tight text-secondary sm:text-xl">petepete</span>
       </button>
 
-      <!-- Desktop 4-Tab Nav (>= 920px) dengan ikon SVG + pill aktif coral -->
+      <!-- Desktop 4-Tab Nav (>= 920px) single-line berikon SVG + pill aktif coral -->
       {#if showHostNav}
-        <nav aria-label="Navigasi utama" class="hidden min-[920px]:flex items-center gap-1">
+        <nav aria-label="Navigasi utama" class="hidden min-[920px]:flex shrink-0 items-center gap-1">
           {#each HOST_TABS as t (t.id)}
             {@const active = isTabActive(t.path)}
             <button
               type="button"
               class={active
-                ? 'pt-nav-pill-active inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition-colors'
-                : 'inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 text-xs font-semibold text-base-content/75 transition-colors hover:bg-base-300/50 hover:text-base-content'}
+                ? 'pt-nav-pill-active inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-3.5 text-xs font-bold transition-colors'
+                : 'inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-3.5 text-xs font-semibold text-base-content/75 transition-colors hover:bg-base-300/50 hover:text-base-content'}
               aria-current={active ? 'page' : undefined}
               onclick={() => navigate(t.path)}
             >
-              <Icon name={t.icon} size={16} />
+              <Icon name={t.icon} size={16} class="shrink-0" />
               <span>{t.label}</span>
             </button>
           {/each}
@@ -281,12 +277,15 @@
           class="btn btn-sm min-h-11 min-w-11 rounded-full border-0 bg-base-300/60 px-2.5 text-base-content hover:bg-base-300 gap-1.5"
           aria-pressed={themeStore.mode === 'dark'}
           aria-label={themeStore.mode === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema malam'}
+          title={themeStore.mode === 'dark' ? 'Tema Terang' : 'Tema Malam'}
           onclick={() => themeStore.toggle()}
         >
           <Icon name={themeStore.mode === 'dark' ? 'sun' : 'moon'} size={15} />
-          <span class="hidden xl:inline text-xs font-semibold">
-            {themeStore.mode === 'dark' ? 'Terang' : 'Malam'}
-          </span>
+          {#if !showHostNav}
+            <span class="hidden sm:inline text-xs font-semibold">
+              {themeStore.mode === 'dark' ? 'Terang' : 'Malam'}
+            </span>
+          {/if}
         </button>
 
         {#if me}
@@ -297,6 +296,7 @@
             aria-label={overdueCount > 0
               ? `Pengingat tagihan terlambat (${overdueCount} orang)`
               : 'Pengingat tagihan H+1'}
+            title={overdueCount > 0 ? `${overdueCount} tagihan lewat 24 jam` : 'Pengingat H+1'}
             onclick={() => (showRemindersModal = true)}
           >
             <Icon name="bell" size={16} />
@@ -312,14 +312,14 @@
             <button
               type="button"
               class={pathname === '/admin'
-                ? 'btn btn-sm min-h-11 rounded-full border border-primary/45 bg-base-100 px-2.5 font-semibold text-primary hover:bg-base-300/50 gap-1.5 sm:px-3'
-                : 'btn btn-sm min-h-11 rounded-full border-0 bg-base-100 px-2.5 text-base-content hover:bg-base-300/60 gap-1.5 sm:px-3'}
+                ? 'btn btn-sm min-h-11 min-w-11 rounded-full border border-primary/45 bg-base-100 px-2.5 font-semibold text-primary hover:bg-base-300/50 gap-1.5 sm:px-3'
+                : 'btn btn-sm min-h-11 min-w-11 rounded-full border-0 bg-base-100 px-2.5 text-base-content hover:bg-base-300/60 gap-1.5 sm:px-3'}
               aria-current={pathname === '/admin' ? 'page' : undefined}
               aria-label="Pengaturan Admin"
               onclick={() => navigate('/admin')}
             >
               <Icon name="sliders" size={14} />
-              <span class="hidden sm:inline text-xs font-semibold">Admin</span>
+              <span class="hidden xl:inline text-xs font-semibold">Admin</span>
             </button>
           {/if}
 
@@ -327,8 +327,8 @@
           <button
             type="button"
             class={pathname === '/account'
-              ? 'btn btn-sm min-h-11 rounded-full border border-primary/45 bg-base-100 px-2 font-semibold text-primary hover:bg-base-300/50 gap-1.5 sm:pr-3'
-              : 'btn btn-sm min-h-11 rounded-full border-0 bg-base-100 px-2 text-base-content hover:bg-base-300/60 gap-1.5 sm:pr-3'}
+              ? 'btn btn-sm h-11 min-h-11 w-11 rounded-full border border-primary/45 bg-base-100 p-0 font-semibold text-primary hover:bg-base-300/50 gap-1.5 sm:w-auto sm:px-2 sm:pr-3'
+              : 'btn btn-sm h-11 min-h-11 w-11 rounded-full border-0 bg-base-100 p-0 text-base-content hover:bg-base-300/60 gap-1.5 sm:w-auto sm:px-2 sm:pr-3'}
             aria-current={pathname === '/account' ? 'page' : undefined}
             aria-label={`Pengaturan akun ${me.display_name}`}
             onclick={() => navigate('/account')}
@@ -373,7 +373,7 @@
     tabindex="-1"
     class={isLandingSurface
       ? 'flex w-full min-w-0 flex-1 flex-col overflow-x-clip focus:outline-none'
-      : `mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col overflow-x-clip px-4 py-6 focus:outline-none ${
+      : `mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col overflow-x-clip px-4 py-6 sm:px-6 focus:outline-none ${
           showBottomDock ? 'pb-24 min-[920px]:pb-6' : ''
         }`}
   >
@@ -460,6 +460,7 @@
         {groupsError}
         onRefresh={refreshSession}
         onNavigate={navigate}
+        onOpenReminders={() => (showRemindersModal = true)}
       />
     {/if}
   </main>
@@ -469,11 +470,7 @@
       ? 'pb-24 min-[920px]:pb-[max(1rem,env(safe-area-inset-bottom))]'
       : 'pb-[max(1rem,env(safe-area-inset-bottom))]'}"
   >
-    <div
-      class={isLandingSurface
-        ? 'mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6'
-        : 'mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4'}
-    >
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
       <p>petepete · Patungan bareng, urusan uang nggak perlu ribet. · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
         <button type="button" class="link link-hover inline-flex min-h-11 items-center" onclick={() => navigate('/privacy')}>
@@ -554,14 +551,14 @@
                   href={reminderWaHref(item)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="btn btn-success btn-sm min-h-10 rounded-xl px-3 text-xs font-semibold gap-1"
+                  class="btn btn-success btn-sm min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1"
                 >
                   <Icon name="message" size={13} />
                   <span>WA</span>
                 </a>
                 <button
                   type="button"
-                  class="btn btn-outline btn-sm min-h-10 rounded-xl px-3 text-xs"
+                  class="btn btn-outline btn-sm min-h-11 rounded-xl px-3.5 text-xs"
                   onclick={() => {
                     showRemindersModal = false;
                     navigate(`/g/${item.group_id}/s/${item.session_id}`);

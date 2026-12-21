@@ -317,6 +317,16 @@
   background: var(--pt-hero-grad);
   border: 1px solid var(--pt-hero-border);
   border-radius: var(--radius-box);
+  overflow: hidden;
+}
+
+.pt-hero-strip {
+  background-color: rgba(255, 255, 255, 0.56);
+  border-top: 0.5px solid var(--pt-hero-border);
+}
+
+html[data-theme="petepete-dark"] .pt-hero-strip {
+  background-color: rgba(14, 23, 23, 0.48);
 }
 
 .pt-hero-sub {
