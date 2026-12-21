@@ -1,48 +1,43 @@
 1
-00:00:00,100 --> 00:00:05,280
+00:00:00,060 --> 00:00:05,000
 Begini cara paling santai atur patungan Mini Soccer bareng Petepete!
 
 2
-00:00:05,230 --> 00:00:09,232
+00:00:05,330 --> 00:00:09,010
 Pertama, kirim link absen ke grup WhatsApp.
 
 3
-00:00:09,232 --> 00:00:13,211
+00:00:09,290 --> 00:00:12,810
 Empat belas pemain langsung klik ikut tanpa login.
 
 4
-00:00:13,211 --> 00:00:16,011
-Ada dua tamu mendadak batal?
+00:00:13,190 --> 00:00:17,240
+Ada dua tamu mendadak batal? Tinggal hapus sekali klik!
 
 5
-00:00:16,011 --> 00:00:18,511
-Tinggal hapus sekali klik!
-
-6
-00:00:18,511 --> 00:00:27,610
+00:00:17,570 --> 00:00:27,230
 Kedua, catat biaya lapangan enam ratus lima puluh ribu yang ditalangi Raka, lalu pasang tarif tetap lima puluh ribu per orang.
 
-7
-00:00:27,610 --> 00:00:31,444
+6
+00:00:27,640 --> 00:00:30,940
 Ketiga, cek pratinjau lalu terbitkan.
 
-8
-00:00:31,444 --> 00:00:36,023
+7
+00:00:31,430 --> 00:00:35,100
 Selisih lima puluh ribu otomatis masuk saldo Kas Grup!
 
-9
-00:00:36,023 --> 00:00:39,569
+8
+00:00:35,650 --> 00:00:38,850
 Keempat, kirim link tagihan ke WhatsApp.
 
-10
-00:00:39,569 --> 00:00:45,877
+9
+00:00:39,330 --> 00:00:45,150
 Peserta langsung lihat rekening tujuan, dan Host tinggal geser untuk tandai lunas.
 
-11
-00:00:45,877 --> 00:00:52,489
+10
+00:00:45,660 --> 00:00:52,620
 Semua tercatat rapi di Buku Kas tiga akun, bahkan bisa impor riwayat dari Google Sheet!
 
-12
-00:00:52,489 --> 00:00:57,537
+11
+00:00:53,220 --> 00:01:00,060
 Yuk rapikan kas grupmu sekarang di petepete dot zaycho dot id!
-

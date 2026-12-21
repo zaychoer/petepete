@@ -1,28 +1,27 @@
 1
-00:00:00,100 --> 00:00:04,847
+00:00:00,050 --> 00:00:03,950
 Abis main bareng, grup WhatsApp malah ribet nagih patungan?
 
 2
-00:00:04,797 --> 00:00:07,333
+00:00:04,390 --> 00:00:06,270
 Kenalan sama Petepete!
 
 3
-00:00:07,333 --> 00:00:12,477
+00:00:07,220 --> 00:00:11,420
 Kirim link absen, teman tinggal pilih nama tanpa perlu login.
 
 4
-00:00:12,477 --> 00:00:17,201
+00:00:11,810 --> 00:00:16,160
 Catat biaya lapangan lima ratus ribu dan siapa yang nalangin.
 
 5
-00:00:17,201 --> 00:00:24,833
+00:00:16,670 --> 00:00:23,170
 Piko langsung hitung otomatis, lima puluh ribu per orang, lengkap dengan sisa yang perlu diganti.
 
 6
-00:00:24,833 --> 00:00:29,064
+00:00:23,560 --> 00:00:26,970
 Bagikan ke WhatsApp, pantau yang sudah lunas.
 
 7
-00:00:29,064 --> 00:00:33,307
+00:00:27,300 --> 00:00:32,250
 Coba gratis sekarang di petepete dot zaycho dot id!
-
