@@ -255,10 +255,11 @@
   }
 }
 
-/* App depth stage: subtly pushes back when a Fluid Bottom Sheet opens */
+/* App depth stage: subtly pushes back when a Fluid Bottom Sheet opens.
+   Do NOT set permanent will-change: transform here, as that turns #app-stage
+   into a containing block and breaks position: fixed descendants. */
 #app-stage {
   transform-origin: center top;
-  will-change: transform, border-radius;
 }
 
 /* Translucent Floating Chrome (Top Header & Mobile Bottom Dock) */

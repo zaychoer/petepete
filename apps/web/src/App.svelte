@@ -482,129 +482,129 @@
       </div>
     </div>
   </footer>
+</div>
 
-  <!-- Mobile Bottom Navigation Bar (< 920px, disembunyikan di halaman publik & Ruang Kerja Sesi) -->
-  {#if showBottomDock}
-    <nav
-      aria-label="Navigasi bawah"
-      class="pt-bottom-dock fixed inset-x-0 bottom-0 z-30 border-t border-base-300/80 bg-base-100/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] min-[920px]:hidden"
-    >
-      <div class="mx-auto grid max-w-md grid-cols-4 px-2 py-1">
-        {#each HOST_TABS as t (t.id)}
-          {@const active = isTabActive(t.path)}
-          <button
-            type="button"
-            class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] transition-colors {active
-              ? 'font-bold text-primary'
-              : 'font-medium text-base-content/65 hover:text-base-content'}"
-            aria-current={active ? 'page' : undefined}
-            onclick={() => navigate(t.path)}
-          >
-            <Icon name={t.icon} size={20} />
-            <span class="truncate">{t.label}</span>
-          </button>
+<!-- Mobile Bottom Navigation Bar (< 920px, tetap menempel di bawah layar tanpa perlu scroll) -->
+{#if showBottomDock}
+  <nav
+    aria-label="Navigasi bawah"
+    class="pt-bottom-dock fixed inset-x-0 bottom-0 z-30 border-t border-base-300/80 bg-base-100/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] min-[920px]:hidden"
+  >
+    <div class="mx-auto grid max-w-md grid-cols-4 px-2 py-1">
+      {#each HOST_TABS as t (t.id)}
+        {@const active = isTabActive(t.path)}
+        <button
+          type="button"
+          class="flex min-h-13 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] transition-colors {active
+            ? 'font-bold text-primary'
+            : 'font-medium text-base-content/65 hover:text-base-content'}"
+          aria-current={active ? 'page' : undefined}
+          onclick={() => navigate(t.path)}
+        >
+          <Icon name={t.icon} size={20} />
+          <span class="truncate">{t.label}</span>
+        </button>
+      {/each}
+    </div>
+  </nav>
+{/if}
+
+<!-- Modal Pengingat Tagihan H+1 Lintas Grup -->
+<Modal open={showRemindersModal} label="Pengingat tagihan H+1" onClose={() => (showRemindersModal = false)}>
+  <div class="flex flex-col gap-4">
+    <div class="flex items-center gap-3">
+      <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
+        <Icon name="bell" size={18} />
+      </span>
+      <div>
+        <h2 class="font-display text-base font-bold text-base-content">
+          Pengingat Tagihan H+1 ({overdueCount})
+        </h2>
+        <p class="text-xs text-base-content/70">
+          Tagihan yang masih terbuka lebih dari 24 jam di seluruh grup aktif.
+        </p>
+      </div>
+    </div>
+
+    {#if overdueReminders.length === 0}
+      <div class="flex flex-col items-center gap-2.5 rounded-2xl border border-base-300/70 bg-base-200/50 p-6 text-center">
+        <img src="/brand/sukses.webp" alt="Piko" width="60" height="60" class="h-15 w-15 object-contain" />
+        <p class="text-sm font-semibold text-base-content">Semua tagihan aman terkendali!</p>
+        <p class="text-xs text-base-content/70">
+          Tidak ada tagihan yang lewat 24 jam saat ini.
+        </p>
+      </div>
+    {:else}
+      <div class="pt-scroll-list divide-y divide-base-300/70 rounded-xl border border-base-300/80">
+        {#each overdueReminders as item (item.bill_id)}
+          <div class="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3">
+            <div class="min-w-0">
+              <p class="truncate text-sm font-semibold text-base-content">{item.display_name}</p>
+              <p class="truncate text-xs text-base-content/70">
+                {item.group_name} · {item.session_title}
+              </p>
+              <p class="mt-0.5 text-[11px] font-medium text-warning">
+                Sisa <span class="num font-bold">{formatRupiah(item.remaining_due)}</span> · Lewat {item.hours_overdue} jam
+              </p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <a
+                href={reminderWaHref(item)}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-success btn-sm min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1"
+              >
+                <Icon name="message" size={13} />
+                <span>WA</span>
+              </a>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm min-h-11 rounded-xl px-3.5 text-xs"
+                onclick={() => {
+                  showRemindersModal = false;
+                  navigate(`/g/${item.group_id}/s/${item.session_id}`);
+                }}
+              >
+                Sesi
+              </button>
+            </div>
+          </div>
         {/each}
       </div>
-    </nav>
-  {/if}
+    {/if}
 
-  <!-- Modal Pengingat Tagihan H+1 Lintas Grup -->
-  <Modal open={showRemindersModal} label="Pengingat tagihan H+1" onClose={() => (showRemindersModal = false)}>
-    <div class="flex flex-col gap-4">
-      <div class="flex items-center gap-3">
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/20 text-warning">
-          <Icon name="bell" size={18} />
-        </span>
-        <div>
-          <h2 class="font-display text-base font-bold text-base-content">
-            Pengingat Tagihan H+1 ({overdueCount})
-          </h2>
-          <p class="text-xs text-base-content/70">
-            Tagihan yang masih terbuka lebih dari 24 jam di seluruh grup aktif.
-          </p>
-        </div>
-      </div>
-
-      {#if overdueReminders.length === 0}
-        <div class="flex flex-col items-center gap-2.5 rounded-2xl border border-base-300/70 bg-base-200/50 p-6 text-center">
-          <img src="/brand/sukses.webp" alt="Piko" width="60" height="60" class="h-15 w-15 object-contain" />
-          <p class="text-sm font-semibold text-base-content">Semua tagihan aman terkendali!</p>
-          <p class="text-xs text-base-content/70">
-            Tidak ada tagihan yang lewat 24 jam saat ini.
-          </p>
-        </div>
-      {:else}
-        <div class="pt-scroll-list divide-y divide-base-300/70 rounded-xl border border-base-300/80">
-          {#each overdueReminders as item (item.bill_id)}
-            <div class="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3">
-              <div class="min-w-0">
-                <p class="truncate text-sm font-semibold text-base-content">{item.display_name}</p>
-                <p class="truncate text-xs text-base-content/70">
-                  {item.group_name} · {item.session_title}
-                </p>
-                <p class="mt-0.5 text-[11px] font-medium text-warning">
-                  Sisa <span class="num font-bold">{formatRupiah(item.remaining_due)}</span> · Lewat {item.hours_overdue} jam
-                </p>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <a
-                  href={reminderWaHref(item)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="btn btn-success btn-sm min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1"
-                >
-                  <Icon name="message" size={13} />
-                  <span>WA</span>
-                </a>
-                <button
-                  type="button"
-                  class="btn btn-outline btn-sm min-h-11 rounded-xl px-3.5 text-xs"
-                  onclick={() => {
-                    showRemindersModal = false;
-                    navigate(`/g/${item.group_id}/s/${item.session_id}`);
-                  }}
-                >
-                  Sesi
-                </button>
-              </div>
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      <div class="modal-action mt-1">
-        <button type="button" class="btn btn-ghost min-h-11 rounded-xl" onclick={() => (showRemindersModal = false)}>
-          Tutup
-        </button>
-      </div>
-    </div>
-  </Modal>
-
-  <!-- Konfirmasi Keluar Akun -->
-  <Modal open={showLogoutConfirm} label="Konfirmasi keluar akun" onClose={() => (showLogoutConfirm = false)}>
-    <h2 class="font-display text-lg font-bold text-base-content">Keluar dari akun Host?</h2>
-    <p class="mt-1.5 text-sm text-base-content/75">
-      Anda perlu masuk kembali lewat Google atau Kode Email untuk mengelola grup dan mencatat pembayaran.
-    </p>
-    <div class="modal-action">
-      <button
-        type="button"
-        class="btn btn-ghost min-h-11 rounded-xl"
-        disabled={loggingOut}
-        onclick={() => (showLogoutConfirm = false)}
-      >
-        Batal
-      </button>
-      <button
-        type="button"
-        class="btn btn-error min-h-11 rounded-xl"
-        disabled={loggingOut}
-        onclick={handleLogout}
-      >
-        {loggingOut ? 'Keluar…' : 'Ya, Keluar'}
+    <div class="modal-action mt-1">
+      <button type="button" class="btn btn-ghost min-h-11 rounded-xl" onclick={() => (showRemindersModal = false)}>
+        Tutup
       </button>
     </div>
-  </Modal>
+  </div>
+</Modal>
 
-  <Toast message={appToast} />
-</div>
+<!-- Konfirmasi Keluar Akun -->
+<Modal open={showLogoutConfirm} label="Konfirmasi keluar akun" onClose={() => (showLogoutConfirm = false)}>
+  <h2 class="font-display text-lg font-bold text-base-content">Keluar dari akun Host?</h2>
+  <p class="mt-1.5 text-sm text-base-content/75">
+    Anda perlu masuk kembali lewat Google atau Kode Email untuk mengelola grup dan mencatat pembayaran.
+  </p>
+  <div class="modal-action">
+    <button
+      type="button"
+      class="btn btn-ghost min-h-11 rounded-xl"
+      disabled={loggingOut}
+      onclick={() => (showLogoutConfirm = false)}
+    >
+      Batal
+    </button>
+    <button
+      type="button"
+      class="btn btn-error min-h-11 rounded-xl"
+      disabled={loggingOut}
+      onclick={handleLogout}
+    >
+      {loggingOut ? 'Keluar…' : 'Ya, Keluar'}
+    </button>
+  </div>
+</Modal>
+
+<Toast message={appToast} />
