@@ -181,8 +181,19 @@
   let newMemberRole = $state<'member' | 'guest'>('member');
   let newMemberWeight = $state(100);
   let addingMember = $state(false);
+  let reactivatingMemberId = $state<string | null>(null);
   let memberNotice = $state<string | null>(null);
   let memberError = $state<string | null>(null);
+
+  // Modal edit anggota/tamu (PATCH /api/groups/:gid/members/:mid)
+  let editMemberTarget = $state<MemberItem | null>(null);
+  let editMemberName = $state('');
+  let editMemberPhone = $state('');
+  let editMemberRole = $state<'member' | 'guest'>('member');
+  let editMemberWeight = $state(100);
+  let editMemberActive = $state(true);
+  let savingEditMember = $state(false);
+  let editMemberErr = $state<string | null>(null);
 
   // Form jadwal rutin (PP-GRP-04)
   let scName = $state('');
@@ -669,6 +680,77 @@
         await loadAll(true);
       },
     };
+  }
+
+  async function reactivateMember(m: MemberItem) {
+    if (reactivatingMemberId) return;
+    reactivatingMemberId = m.id;
+    memberNotice = null;
+    memberError = null;
+    try {
+      await apiRequest(`/api/groups/${groupId}/members/${m.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: true }),
+      });
+      memberNotice = `${m.display_name} berhasil diaktifkan kembali dan akan muncul di sesi baru serta tautan RSVP.`;
+      showToast(`${m.display_name} diaktifkan kembali.`);
+      await loadAll(true);
+    } catch (err) {
+      memberError = err instanceof ApiClientError ? err.message : 'Gagal mengaktifkan anggota.';
+    } finally {
+      reactivatingMemberId = null;
+    }
+  }
+
+  function openEditMemberModal(m: MemberItem) {
+    editMemberTarget = m;
+    editMemberName = m.display_name;
+    editMemberPhone = m.phone ?? '';
+    editMemberRole = m.role === 'guest' ? 'guest' : 'member';
+    editMemberWeight = m.default_weight_centi;
+    editMemberActive = m.is_active === 1;
+    editMemberErr = null;
+  }
+
+  async function submitEditMember(e: SubmitEvent) {
+    e.preventDefault();
+    if (!editMemberTarget || savingEditMember) return;
+    editMemberErr = null;
+    const trimmedName = editMemberName.trim();
+    if (!trimmedName || trimmedName.length > 60) {
+      editMemberErr = 'Nama tampilan wajib diisi (maksimal 60 karakter).';
+      return;
+    }
+
+    savingEditMember = true;
+    try {
+      const payload: Record<string, unknown> = {
+        display_name: trimmedName,
+        phone: editMemberPhone.trim(),
+        default_weight_centi: editMemberWeight,
+      };
+      if (editMemberTarget.role !== 'host') {
+        payload.role = editMemberRole;
+        payload.is_active = editMemberActive;
+      }
+      await apiRequest(`/api/groups/${groupId}/members/${editMemberTarget.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      const reactivated = editMemberTarget.is_active === 0 && editMemberActive;
+      editMemberTarget = null;
+      memberError = null;
+      memberNotice = reactivated
+        ? `${trimmedName} berhasil diperbarui dan diaktifkan kembali.`
+        : `Data anggota ${trimmedName} berhasil diperbarui.`;
+      showToast(reactivated ? `${trimmedName} diaktifkan kembali.` : `Data ${trimmedName} disimpan.`);
+      await loadAll(true);
+    } catch (err) {
+      editMemberErr =
+        err instanceof ApiClientError ? err.message : 'Gagal memperbarui data anggota.';
+    } finally {
+      savingEditMember = false;
+    }
   }
 
   function addTemplateCost() {
@@ -1915,6 +1997,13 @@
           </div>
         {/if}
 
+        {#if memberError && !showAddMemberSheet && members.length > 0}
+          <div role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{memberError}</span>
+          </div>
+        {/if}
+
         {#if members.length === 0}
           <div class="pt-inset-group">
             {@render addMemberForm(false)}
@@ -1923,7 +2012,7 @@
           <div class="pt-inset-group overflow-hidden divide-y divide-base-300/70">
             {#each members as m (m.id)}
               <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-                <div class="min-w-0">
+                <div class={`min-w-0 flex-1 ${m.is_active === 0 ? 'opacity-70' : ''}`}>
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="font-semibold text-sm text-base-content">{m.display_name}</span>
                     {#if m.role === 'host'}
@@ -1951,16 +2040,38 @@
                     {m.phone ? ` · WA: ${m.phone} (privat)` : ' · Tanpa nomor WA'}
                   </p>
                 </div>
-                {#if m.role !== 'host' && m.is_active === 1}
+                <div class="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    aria-label={`Nonaktifkan anggota ${m.display_name}`}
-                    class="btn btn-ghost min-h-11 rounded-xl px-3.5 text-xs font-semibold text-error"
-                    onclick={() => requestRemoveMember(m)}
+                    aria-label={`Edit anggota ${m.display_name}`}
+                    class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-primary"
+                    disabled={reactivatingMemberId === m.id}
+                    onclick={() => openEditMemberModal(m)}
                   >
-                    Hapus
+                    Edit
                   </button>
-                {/if}
+                  {#if m.role !== 'host' && m.is_active === 0}
+                    <button
+                      type="button"
+                      aria-label={`Aktifkan kembali anggota ${m.display_name}`}
+                      class="btn btn-outline btn-success min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+                      disabled={reactivatingMemberId !== null}
+                      onclick={() => reactivateMember(m)}
+                    >
+                      <Icon name="check" size={14} />
+                      <span>{reactivatingMemberId === m.id ? 'Mengaktifkan…' : 'Aktifkan'}</span>
+                    </button>
+                  {:else if m.role !== 'host' && m.is_active === 1}
+                    <button
+                      type="button"
+                      aria-label={`Nonaktifkan anggota ${m.display_name}`}
+                      class="btn btn-ghost min-h-11 rounded-xl px-3 text-xs font-semibold text-error"
+                      onclick={() => requestRemoveMember(m)}
+                    >
+                      Hapus
+                    </button>
+                  {/if}
+                </div>
               </div>
             {/each}
           </div>
@@ -2601,6 +2712,125 @@
             disabled={reversing}
           >
             {reversing ? 'Memproses…' : 'Buat Koreksi'}
+          </button>
+        </div>
+      </form>
+    {/if}
+  </Modal>
+
+  <!-- Fluid Sheet: Edit Anggota / Tamu -->
+  <Modal
+    open={Boolean(editMemberTarget)}
+    label={editMemberTarget ? `Edit anggota ${editMemberTarget.display_name}` : 'Edit anggota'}
+    onClose={() => (editMemberTarget = null)}
+  >
+    {#if editMemberTarget}
+      <h2 class="font-display text-lg font-bold text-base-content">Edit Anggota</h2>
+      <p class="mt-1 text-xs text-base-content/75">
+        Perbarui nama tampilan, nomor WhatsApp privat, bobot porsi bawaan, atau status keaktifan anggota di grup ini.
+      </p>
+      <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitEditMember} novalidate>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="flex flex-col gap-1.5 text-xs">
+            <span class="font-semibold text-base-content/85">Nama Tampilan (wajib)</span>
+            <input
+              type="text"
+              name="edit_member_name"
+              data-autofocus
+              autocomplete="name"
+              class={editMemberErr && !editMemberName.trim()
+                ? 'input input-error min-h-11 w-full rounded-xl'
+                : 'input min-h-11 w-full rounded-xl'}
+              placeholder="Mis. Budi Santoso"
+              bind:value={editMemberName}
+              oninput={() => (editMemberErr = null)}
+              maxlength="60"
+              required
+            />
+          </label>
+          <label class="flex flex-col gap-1.5 text-xs">
+            <span class="font-semibold text-base-content/85">Nomor WhatsApp (opsional, privat)</span>
+            <input
+              type="tel"
+              name="edit_member_phone"
+              inputmode="tel"
+              autocomplete="tel"
+              spellcheck="false"
+              class="input min-h-11 w-full rounded-xl"
+              placeholder="Kosongkan untuk menghapus nomor"
+              bind:value={editMemberPhone}
+              oninput={() => (editMemberErr = null)}
+            />
+          </label>
+          {#if editMemberTarget.role !== 'host'}
+            <label class="flex flex-col gap-1.5 text-xs">
+              <span class="font-semibold text-base-content/85">Peran</span>
+              <select
+                name="edit_member_role"
+                class="select min-h-11 w-full rounded-xl"
+                bind:value={editMemberRole}
+              >
+                <option value="member">Anggota tetap</option>
+                <option value="guest">Tamu (cukup nama)</option>
+              </select>
+            </label>
+          {/if}
+          <label class="flex flex-col gap-1.5 text-xs">
+            <span class="font-semibold text-base-content/85">Bobot Porsi Bawaan</span>
+            <select
+              name="edit_member_weight"
+              class="select min-h-11 w-full rounded-xl"
+              bind:value={editMemberWeight}
+            >
+              {#if ![50, 100, 120, 200].includes(editMemberWeight)}
+                <option value={editMemberWeight}>{formatWeight(editMemberWeight)} (saat ini)</option>
+              {/if}
+              <option value={50}>0,5× (anak / separuh porsi)</option>
+              <option value={100}>1× (porsi standar)</option>
+              <option value={120}>1,2× (tarif tamu)</option>
+              <option value={200}>2× (keluarga / 2 orang)</option>
+            </select>
+          </label>
+        </div>
+
+        {#if editMemberTarget.role !== 'host'}
+          <label class="flex items-start gap-3 rounded-xl border border-base-300/80 bg-base-200/40 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              class="checkbox checkbox-primary mt-0.5"
+              bind:checked={editMemberActive}
+            />
+            <span class="flex flex-col gap-0.5 text-xs">
+              <span class="font-semibold text-base-content">Anggota aktif di grup</span>
+              <span class="text-base-content/70">
+                Aktifkan agar nama ini otomatis muncul di sesi baru dan tautan RSVP publik.
+              </span>
+            </span>
+          </label>
+        {/if}
+
+        {#if editMemberErr}
+          <div role="alert" class="alert alert-error alert-soft text-sm">
+            <Icon name="alert" size={16} class="shrink-0" />
+            <span>{editMemberErr}</span>
+          </div>
+        {/if}
+
+        <div class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+            disabled={savingEditMember}
+            onclick={() => (editMemberTarget = null)}
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+            disabled={savingEditMember}
+          >
+            {savingEditMember ? 'Menyimpan…' : 'Simpan Perubahan'}
           </button>
         </div>
       </form>
