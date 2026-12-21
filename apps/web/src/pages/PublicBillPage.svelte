@@ -353,11 +353,21 @@
             </div>
           </div>
         {:else if data.bill.status === 'paid'}
-          <div role="status" class="rounded-xl bg-success/12 px-4 py-3.5 text-xs text-base-content flex items-start gap-2.5">
-            <Icon name="check-circle" size={18} class="text-success mt-0.5 shrink-0" />
+          <div role="status" class="pt-piko-banner px-4 py-3.5 text-xs text-base-content flex items-center gap-3.5">
+            <img
+              src="/brand/sukses.webp"
+              alt="Tagihan Lunas"
+              width="60"
+              height="60"
+              class="h-15 w-15 shrink-0 object-contain"
+              decoding="async"
+            />
             <div class="min-w-0">
-              <p class="font-semibold text-sm text-success">Tagihan Lunas Tercatat</p>
-              <p class="mt-0.5 text-base-content/75">
+              <p class="font-display font-bold text-sm text-success flex items-center gap-1.5">
+                <Icon name="check-circle" size={16} class="shrink-0" />
+                <span>Tagihan Lunas Tercatat!</span>
+              </p>
+              <p class="mt-0.5 text-base-content/80 leading-relaxed">
                 {#if isCoveredByTalangan}
                   Bagian patunganmu tertutup penuh oleh talangan atau kredit kamu di grup ini.
                 {:else if latestPayment}

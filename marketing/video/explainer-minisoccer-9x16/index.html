@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Petepete v2 - Explainer Mini Soccer (9x16)</title>
+  <script src="assets/gsap.min.js"></script>
+  <style>
+    
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('assets/fonts/bricolage-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('assets/fonts/bricolage-800.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Figtree';
+  src: url('assets/fonts/figtree-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Figtree';
+  src: url('assets/fonts/figtree-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Figtree';
+  src: url('assets/fonts/figtree-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+}
+
+    
+:root {
+  --bg-ivory: #FAF9F7;
+  --surface: #FFFFFF;
+  --border: #E6E2DA;
+  --ink: #242321;
+  --muted: #5C5954;
+  --coral: #C23F0A;
+  --coral-soft: #FFF0E6;
+  --teal: #003F40;
+  --mint: #E6F9F5;
+  --gold: #FFB800;
+  --success: #0E6B47;
+  --success-bg: #E7F6EF;
+  --warning: #855D00;
+  --warning-bg: #FFF6DC;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.font-display { font-family: 'Bricolage Grotesque', sans-serif; }
+.num { font-variant-numeric: tabular-nums; }
+.clip { position: absolute; inset: 0; pointer-events: none; }
+.scene-inner { position: absolute; inset: 0; }
+
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: var(--bg-ivory);
+      font-family: 'Figtree', sans-serif;
+      color: var(--ink);
+    }
+    #root {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+    }
+    .bg-canvas {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 18% 12%, #FFF2DB 0%, #FAF9F7 50%, #E6F9F5 100%);
+    }
+    .brand-mark {
+      display: flex; align-items: center; gap: 14px;
+      background: rgba(255,255,255,0.94); border: 2px solid var(--border);
+      border-radius: 999px; padding: 10px 24px 10px 14px;
+      box-shadow: 0 8px 24px rgba(0,63,64,0.08);
+    }
+    .brand-mark img { width: 42px; height: 42px; object-fit: contain; }
+    .brand-mark span { font-family: 'Bricolage Grotesque', sans-serif; font-size: 32px; font-weight: 800; color: var(--teal); }
+    .step-badge {
+      background: var(--coral-soft); color: var(--coral); font-weight: 700;
+      font-size: 23px; padding: 11px 22px; border-radius: 999px; border: 2px solid rgba(194,63,10,0.22);
+    }
+    .headline {
+      font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800;
+      line-height: 1.08; letter-spacing: -0.03em; color: var(--ink);
+    }
+    .headline .accent { color: var(--coral); }
+    .headline .teal { color: var(--teal); }
+    .lead-copy { font-size: 27px; line-height: 1.4; color: var(--muted); font-weight: 600; margin-top: 14px; }
+    .card {
+      background: var(--surface); border: 2px solid var(--border);
+      border-radius: 32px; padding: 30px; box-shadow: 0 20px 50px rgba(36,35,33,0.08);
+    }
+    .piko-row {
+      display: flex; align-items: center; gap: 20px;
+      background: var(--mint); border: 2px solid rgba(0,63,64,0.16);
+      border-radius: 26px; padding: 18px 24px; margin-top: 20px;
+    }
+    .piko-row img { width: 110px; height: 110px; object-fit: contain; flex-shrink: 0; }
+    .p-title { font-family: 'Bricolage Grotesque', sans-serif; font-size: 25px; font-weight: 800; color: var(--teal); }
+    .p-body { font-size: 22px; line-height: 1.35; color: var(--ink); font-weight: 600; margin-top: 4px; }
+    .row-list { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+    .row-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px; background: #FAF9F7; border: 2px solid var(--border);
+      border-radius: 18px; font-size: 24px; font-weight: 700;
+    }
+    .row-item.removed { background: #FDECEC; border-color: rgba(185,28,28,0.28); color: #B91C1C; text-decoration: line-through; }
+    .pill-ok { background: var(--success-bg); color: var(--success); font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 999px; }
+    .pill-err { background: #FDECEC; color: #B91C1C; font-size: 20px; font-weight: 700; padding: 6px 14px; border-radius: 999px; }
+    .pill-gold { background: var(--gold); color: var(--ink); font-size: 21px; font-weight: 800; padding: 7px 16px; border-radius: 999px; }
+    .hero-panel {
+      background: linear-gradient(135deg, #FFF2DB 0%, #FFE1BD 52%, #FFD2A3 100%);
+      border: 2px solid rgba(194,63,10,0.24); border-radius: 34px; padding: 34px;
+      box-shadow: 0 22px 54px rgba(194,63,10,0.12);
+    }
+    .m-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+    .m-cell { background: rgba(255,255,255,0.88); border: 1.5px solid var(--border); border-radius: 20px; padding: 18px; }
+    .m-lbl { font-size: 19px; color: var(--muted); font-weight: 600; }
+    .m-val { font-family: 'Bricolage Grotesque', sans-serif; font-size: 30px; font-weight: 800; margin-top: 6px; }
+    .sheet-tbl { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 21px; }
+    .sheet-tbl th { text-align: left; padding: 10px 12px; background: #F2EFE9; color: var(--muted); font-weight: 700; }
+    .sheet-tbl td { padding: 11px 12px; border-top: 1.5px solid var(--border); font-weight: 600; }
+    .cta-url {
+      display: inline-block; background: var(--teal); color: #FFFFFF;
+      font-family: 'Bricolage Grotesque', sans-serif; font-size: 32px; font-weight: 800;
+      padding: 20px 38px; border-radius: 999px; margin-top: 16px;
+      box-shadow: 0 14px 32px rgba(0,63,64,0.25);
+    }
+    .cap-pill {
+      background: rgba(14, 23, 23, 0.92); color: #FFFFFF; font-weight: 700;
+      line-height: 1.3; text-align: center; border-radius: 22px;
+      border: 2px solid rgba(255, 184, 0, 0.45); box-shadow: 0 14px 34px rgba(0,0,0,0.24);
+    }
+    
+    .brand-bar {
+      position: absolute;
+      top: 235px; left: 72px; right: 170px;
+      display: flex; align-items: center; justify-content: space-between; z-index: 30;
+    }
+    .stage {
+      position: absolute;
+      top: 345px; left: 72px; width: 838px; height: 960px;
+      display: flex; flex-direction: column; justify-content: center; gap: 26px;
+    }
+    .split { display: flex; flex-direction: column; gap: 24px; }
+    .headline { font-size: 58px; }
+    .cap-wrap {
+      position: absolute; top: 1345px; left: 72px; width: 838px;
+      display: flex; justify-content: center; z-index: 45;
+    }
+    .cap-pill { font-size: 31px; padding: 18px 28px; }
+    
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="58.0" data-width="1080" data-height="1920">
+    <div class="bg-canvas" data-layout-ignore></div>
+
+    <div class="brand-bar">
+      <div class="brand-mark">
+        <img src="assets/brand/logo.png" alt="petepete" />
+        <span>petepete</span>
+      </div>
+      <div class="step-badge">Tutorial Mini Soccer · 4 Langkah</div>
+    </div>
+
+    <!-- BEAT 1: INTRO (0.0 - 5.22s) -->
+    <div id="e1" class="clip" data-start="0" data-duration="5.25" data-track-index="1">
+      <div class="scene-inner" id="e1-inner">
+        <div class="stage">
+          <div class="hero-panel" id="e1-card" style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px;">
+            <div style="display:flex;align-items:center;gap:24px;">
+              <img src="assets/brand/logo.png" alt="Logo" style="width:130px;height:130px;object-fit:contain;" />
+              <img src="assets/brand/piko.png" alt="Piko" style="width:185px;height:185px;object-fit:contain;" />
+            </div>
+            <h1 class="headline">Patungan <span class="accent">Mini Soccer</span> Tanpa Ribet</h1>
+            <div class="pill-gold">14 Pemain · Tarif Tetap Rp 50.000 · Kas Grup Rapi</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 2: RSVP 14 PEMAIN (5.22 - 13.22s) -->
+    <div id="e2" class="clip" data-start="5.22" data-duration="8.02" data-track-index="2">
+      <div class="scene-inner" id="e2-inner">
+        <div class="stage">
+          <div class="split">
+            <div id="e2-left">
+              <span class="pill-gold">Langkah 1</span>
+              <h2 class="headline" style="margin-top:16px;">Absen WA <span class="teal">Tanpa Login</span></h2>
+              <p class="lead-copy">Kirim satu link RSVP ke grup. 14 pemain cukup klik nama dan pilih Ikut.</p>
+            </div>
+            <div class="card" id="e2-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="font-display" style="font-size:32px;font-weight:800;">Mini Soccer Sabtu Pagi</div>
+                <span class="pill-ok num">14 Ikut</span>
+              </div>
+              <div class="row-list">
+                <div class="row-item"><span>Raka (Host)</span><span class="pill-ok">Ikut</span></div>
+                <div class="row-item"><span>Andi · Anggota Tetap</span><span class="pill-ok">Ikut</span></div>
+                <div class="row-item"><span>Budi · Anggota Tetap</span><span class="pill-ok">Ikut</span></div>
+                <div class="row-item"><span>+11 Pemain Lain</span><span class="pill-ok">Ikut</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 3: HAPUS 2 TAMU BATAL (13.20 - 18.52s) -->
+    <div id="e3" class="clip" data-start="13.20" data-duration="5.35" data-track-index="3">
+      <div class="scene-inner" id="e3-inner">
+        <div class="stage">
+          <div class="split">
+            <div id="e3-left">
+              <span class="pill-gold">Anti Ribet</span>
+              <h2 class="headline" style="margin-top:16px;">Tamu Batal? <span class="accent">Hapus 1-Klik</span></h2>
+              <p class="lead-copy">Bersihkan tamu yang tidak hadir supaya daftar tagihan tetap akurat.</p>
+            </div>
+            <div class="card" id="e3-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="font-display" style="font-size:30px;font-weight:800;">Daftar Kehadiran</div>
+                <span class="pill-ok num">14 Peserta Sah</span>
+              </div>
+              <div class="row-list">
+                <div class="row-item removed"><span>Tamu A (Tidak Hadir)</span><span class="pill-err">Dihapus</span></div>
+                <div class="row-item removed"><span>Tamu B (Tidak Hadir)</span><span class="pill-err">Dihapus</span></div>
+                <div class="row-item"><span>14 Pemain Aktif Siap Ditagih</span><span class="pill-ok">Valid</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 4: CATAT BIAYA & TARIF TETAP (18.50 - 27.62s) -->
+    <div id="e4" class="clip" data-start="18.50" data-duration="9.14" data-track-index="4">
+      <div class="scene-inner" id="e4-inner">
+        <div class="stage">
+          <div class="split">
+            <div id="e4-left">
+              <span class="pill-gold">Langkah 2</span>
+              <h2 class="headline" style="margin-top:16px;">Biaya &amp; <span class="teal">Tarif Tetap</span></h2>
+              <div class="piko-row">
+                <img src="assets/brand/hitung.png" alt="Piko hitung" />
+                <div>
+                  <div class="p-title">Piko siapkan hitungannya!</div>
+                  <div class="p-body">Biaya Rp 650rb ditalangi Raka, tarif Rp 50rb per orang.</div>
+                </div>
+              </div>
+            </div>
+            <div class="card" id="e4-card">
+              <div style="font-size:22px;font-weight:700;color:var(--muted);">Pos Biaya Sesi</div>
+              <div class="row-list">
+                <div class="row-item">
+                  <div>
+                    <div>Lapangan Mini Soccer + Air</div>
+                    <div style="font-size:20px;color:var(--teal);margin-top:4px;">Penalang: Raka</div>
+                  </div>
+                  <span class="font-display num" style="color:var(--coral);font-size:32px;">Rp 650.000</span>
+                </div>
+                <div class="row-item" style="background:var(--mint);border-color:rgba(0,63,64,0.2);">
+                  <span>Mode Patungan</span>
+                  <span class="font-display num" style="color:var(--teal);font-size:28px;">Tarif Tetap Rp 50.000</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 5: PRATINJAU & SELISIH KAS (27.60 - 36.04s) -->
+    <div id="e5" class="clip" data-start="27.60" data-duration="8.46" data-track-index="5">
+      <div class="scene-inner" id="e5-inner">
+        <div class="stage">
+          <div class="split">
+            <div id="e5-left">
+              <span class="pill-gold">Langkah 3</span>
+              <h2 class="headline" style="margin-top:16px;">Pratinjau &amp; <span class="accent">Terbitkan</span></h2>
+              <p class="lead-copy">14 x Rp 50.000 = Rp 700.000. Selisih +Rp 50.000 otomatis masuk Kas Grup!</p>
+            </div>
+            <div class="hero-panel" id="e5-card">
+              <div class="font-display" style="font-size:30px;font-weight:800;color:var(--teal);">Ringkasan Penerbitan</div>
+              <div class="m-grid">
+                <div class="m-cell">
+                  <div class="m-lbl">Terkumpul</div>
+                  <div class="m-val num" style="color:var(--ink);">Rp 700rb</div>
+                </div>
+                <div class="m-cell">
+                  <div class="m-lbl">Ganti Raka</div>
+                  <div class="m-val num" style="color:var(--coral);">Rp 600rb</div>
+                </div>
+                <div class="m-cell">
+                  <div class="m-lbl">Masuk Kas</div>
+                  <div class="m-val num" style="color:var(--success);">+Rp 50rb</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 6: SHARE WA & SWIPE TO PAY (36.02 - 45.88s) -->
+    <div id="e6" class="clip" data-start="36.02" data-duration="9.88" data-track-index="6">
+      <div class="scene-inner" id="e6-inner">
+        <div class="stage">
+          <div class="split">
+            <div id="e6-left">
+              <span class="pill-gold">Langkah 4</span>
+              <h2 class="headline" style="margin-top:16px;">Share WA &amp; <span class="teal">Geser Lunas</span></h2>
+              <div class="piko-row">
+                <img src="assets/brand/sukses.png" alt="Piko sukses" />
+                <div>
+                  <div class="p-title">Peserta cek tanpa login!</div>
+                  <div class="p-body">Langsung lihat rekening tujuan, Host tinggal geser kanan untuk lunas.</div>
+                </div>
+              </div>
+            </div>
+            <div class="card" id="e6-card">
+              <div style="font-size:22px;font-weight:700;color:var(--muted);">Tagihan Patungan (Lunas 14/14)</div>
+              <div class="row-list">
+                <div class="row-item"><span>Andi · BCA Transfer</span><span class="pill-ok">Lunas Rp 50rb</span></div>
+                <div class="row-item"><span>Budi · QRIS</span><span class="pill-ok">Lunas Rp 50rb</span></div>
+                <div class="row-item"><span>Citra · Tunai</span><span class="pill-ok">Lunas Rp 50rb</span></div>
+                <div class="row-item"><span>Raka · Potong Talangan</span><span class="pill-ok">Ganti +Rp 600rb</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 7: BUKU KAS 3-AKUN & TABEL KAS GOOGLE SHEET (45.86 - 52.50s) -->
+    <div id="e7" class="clip" data-start="45.86" data-duration="6.66" data-track-index="7">
+      <div class="scene-inner" id="e7-inner">
+        <div class="stage">
+          <div class="split">
+            <div id="e7-left">
+              <span class="pill-gold">Buku Kas 3-Akun</span>
+              <h2 class="headline" style="margin-top:16px;">Transparan &amp; <span class="accent">Impor Sheet</span></h2>
+              <p class="lead-copy">Saldo Kas Grup, Dana Bendahara, dan Tabel Kas bergaya Google Sheet siap dipakai.</p>
+            </div>
+            <div class="card" id="e7-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="font-display" style="font-size:28px;font-weight:800;color:var(--teal);">Laporan Tabel Kas</div>
+                <span class="pill-ok num">Saldo Rp 481.822</span>
+              </div>
+              <table class="sheet-tbl num">
+                <thead>
+                  <tr><th>Keterangan</th><th>Debit</th><th>Kredit</th><th>Saldo</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Saldo Awal Sheet</td><td style="color:var(--success);">431.822</td><td>-</td><td>431.822</td></tr>
+                  <tr><td>Patungan Mini Soccer</td><td style="color:var(--success);">700.000</td><td>-</td><td>1.131.822</td></tr>
+                  <tr><td>Bayar Lapangan</td><td>-</td><td style="color:var(--coral);">650.000</td><td>481.822</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 8: CTA CLOSING (52.48 - 58.0s) -->
+    <div id="e8" class="clip" data-start="52.48" data-duration="5.52" data-track-index="8">
+      <div class="scene-inner" id="e8-inner">
+        <div class="stage">
+          <div class="hero-panel" id="e8-card" style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px;">
+            <div style="display:flex;align-items:center;gap:26px;">
+              <img src="assets/brand/logo.png" alt="Logo" style="width:124px;height:124px;object-fit:contain;" />
+              <img src="assets/brand/sukses.png" alt="Piko" style="width:176px;height:176px;object-fit:contain;" />
+            </div>
+            <h2 class="headline">Yuk Rapikan Kas Grupmu <span class="accent">Sekarang!</span></h2>
+            <div style="font-size:27px;font-weight:600;color:var(--muted);">Patungan bareng, urusan uang nggak perlu ribet.</div>
+            <div class="cta-url">petepete.zaycho.id</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Captions -->
+    
+      <div id="cap-1" class="clip" data-start="0.1" data-duration="5.1" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-1-inner">
+          <div class="cap-pill">Cara paling santai atur patungan Mini Soccer bareng petepete!</div>
+        </div>
+      </div>
+
+      <div id="cap-2" class="clip" data-start="5.23" data-duration="3.97" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-2-inner">
+          <div class="cap-pill">1. Kirim link absen ke grup WhatsApp.</div>
+        </div>
+      </div>
+
+      <div id="cap-3" class="clip" data-start="9.23" data-duration="3.95" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-3-inner">
+          <div class="cap-pill">14 pemain langsung klik Ikut tanpa perlu login.</div>
+        </div>
+      </div>
+
+      <div id="cap-4" class="clip" data-start="13.21" data-duration="5.27" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-4-inner">
+          <div class="cap-pill">Ada 2 tamu batal? Tinggal hapus sekali klik!</div>
+        </div>
+      </div>
+
+      <div id="cap-5" class="clip" data-start="18.52" data-duration="9.06" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-5-inner">
+          <div class="cap-pill">2. Catat biaya Rp 650rb (talangan Raka) + tarif tetap Rp 50rb.</div>
+        </div>
+      </div>
+
+      <div id="cap-6" class="clip" data-start="27.62" data-duration="3.8" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-6-inner">
+          <div class="cap-pill">3. Cek pratinjau lalu terbitkan tagihan.</div>
+        </div>
+      </div>
+
+      <div id="cap-7" class="clip" data-start="31.45" data-duration="4.55" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-7-inner">
+          <div class="cap-pill">Selisih +Rp 50rb otomatis masuk saldo Kas Grup!</div>
+        </div>
+      </div>
+
+      <div id="cap-8" class="clip" data-start="36.03" data-duration="3.52" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-8-inner">
+          <div class="cap-pill">4. Kirim link tagihan ke grup WhatsApp.</div>
+        </div>
+      </div>
+
+      <div id="cap-9" class="clip" data-start="39.58" data-duration="6.27" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-9-inner">
+          <div class="cap-pill">Peserta cek rekening, Host tinggal geser untuk tandai Lunas.</div>
+        </div>
+      </div>
+
+      <div id="cap-10" class="clip" data-start="45.88" data-duration="6.57" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-10-inner">
+          <div class="cap-pill">Tercatat rapi di Buku Kas 3-Akun & bisa impor Google Sheet!</div>
+        </div>
+      </div>
+
+      <div id="cap-11" class="clip" data-start="52.5" data-duration="5.1" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-11-inner">
+          <div class="cap-pill">Rapikan kas grupmu sekarang di petepete.zaycho.id!</div>
+        </div>
+      </div>
+
+    <!-- Audio Mix -->
+    <audio id="vo-exp" class="clip" src="assets/audio/explainer-vo.mp3" data-start="0" data-duration="57.6" data-volume="1.0" data-track-index="50"></audio>
+    <audio id="bgm-exp" class="clip" src="assets/audio/bgm-warm-upbeat.mp3" data-start="0" data-duration="58.0" data-volume="0.15" data-fade-in="0.5" data-fade-out="1.6" data-track-index="51"></audio>
+    <audio id="esfx-1" class="clip" src="assets/audio/whoosh-short.mp3" data-start="5.2" data-duration="0.8" data-volume="0.32" data-track-index="52"></audio>
+    <audio id="esfx-2" class="clip" src="assets/audio/click-soft.mp3" data-start="13.3" data-duration="0.5" data-volume="0.32" data-track-index="53"></audio>
+    <audio id="esfx-3" class="clip" src="assets/audio/pop.mp3" data-start="18.6" data-duration="0.6" data-volume="0.32" data-track-index="54"></audio>
+    <audio id="esfx-4" class="clip" src="assets/audio/ping.mp3" data-start="27.8" data-duration="0.9" data-volume="0.32" data-track-index="55"></audio>
+    <audio id="esfx-5" class="clip" src="assets/audio/chime.mp3" data-start="36.2" data-duration="1.0" data-volume="0.32" data-track-index="56"></audio>
+    <audio id="esfx-6" class="clip" src="assets/audio/pop.mp3" data-start="46.0" data-duration="0.6" data-volume="0.32" data-track-index="57"></audio>
+    <audio id="esfx-7" class="clip" src="assets/audio/sparkle.mp3" data-start="52.6" data-duration="1.4" data-volume="0.35" data-track-index="58"></audio>
+  </div>
+
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+
+      // Beat 1
+      tl.fromTo("#e1-card", { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.4)" }, 0.1);
+      tl.to("#e1-inner", { opacity: 0, duration: 0.25 }, 4.95);
+
+      // Beat 2
+      tl.fromTo("#e2-left", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, 5.26);
+      tl.fromTo("#e2-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 5.55);
+      tl.to("#e2-inner", { opacity: 0, duration: 0.22 }, 12.95);
+
+      // Beat 3
+      tl.fromTo("#e3-left", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.42, ease: "power2.out" }, 13.24);
+      tl.fromTo("#e3-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 13.52);
+      tl.to("#e3-inner", { opacity: 0, duration: 0.22 }, 18.25);
+
+      // Beat 4
+      tl.fromTo("#e4-left", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, 18.55);
+      tl.fromTo("#e4-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 18.85);
+      tl.to("#e4-inner", { opacity: 0, duration: 0.22 }, 27.35);
+
+      // Beat 5
+      tl.fromTo("#e5-left", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, 27.65);
+      tl.fromTo("#e5-card", { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.3)" }, 27.95);
+      tl.to("#e5-inner", { opacity: 0, duration: 0.22 }, 35.78);
+
+      // Beat 6
+      tl.fromTo("#e6-left", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, 36.06);
+      tl.fromTo("#e6-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 36.36);
+      tl.to("#e6-inner", { opacity: 0, duration: 0.22 }, 45.62);
+
+      // Beat 7
+      tl.fromTo("#e7-left", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, 45.9);
+      tl.fromTo("#e7-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 46.2);
+      tl.to("#e7-inner", { opacity: 0, duration: 0.22 }, 52.25);
+
+      // Beat 8
+      tl.fromTo("#e8-card", { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.4)" }, 52.54);
+
+      // Captions
+      tl.fromTo("#cap-1-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.1);
+tl.to("#cap-1-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 5.02);
+      tl.fromTo("#cap-2-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 5.23);
+tl.to("#cap-2-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 9.02);
+      tl.fromTo("#cap-3-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 9.23);
+tl.to("#cap-3-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 13.0);
+      tl.fromTo("#cap-4-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 13.21);
+tl.to("#cap-4-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 18.3);
+      tl.fromTo("#cap-5-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 18.52);
+tl.to("#cap-5-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 27.4);
+      tl.fromTo("#cap-6-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 27.62);
+tl.to("#cap-6-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 31.24);
+      tl.fromTo("#cap-7-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 31.45);
+tl.to("#cap-7-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 35.82);
+      tl.fromTo("#cap-8-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 36.03);
+tl.to("#cap-8-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 39.37);
+      tl.fromTo("#cap-9-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 39.58);
+tl.to("#cap-9-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 45.67);
+      tl.fromTo("#cap-10-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 45.88);
+tl.to("#cap-10-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 52.27);
+      tl.fromTo("#cap-11-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 52.5);
+tl.to("#cap-11-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 57.42);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+    })();
+  </script>
+</body>
+</html>

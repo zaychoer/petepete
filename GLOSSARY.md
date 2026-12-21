@@ -127,3 +127,9 @@ _Avoid_: Pay Link, Payment Page
 **Archived Group (Grup Diarsipkan)**:
 Status Grup yang telah ditutup aktivitasnya sehingga jadwal rutin berhenti dan seluruh tautan publik dinonaktifkan, sementara riwayat buku kas tetap terjaga.
 _Avoid_: Deleted Group, Inactive Group
+
+### Panduan & Identitas
+
+**Piko**:
+Maskot resmi Petepete sekaligus pemandu interaktif deterministik yang menjelaskan hubungan antara Dana di Bendahara, Penggantian Talangan, dan Kas Grup, menyediakan simulasi hitung patungan cepat tanpa mengubah buku kas, menyambut pengguna baru, dan merayakan pelunasan.
+_Avoid_: Bot, AI Assistant, Chatbot

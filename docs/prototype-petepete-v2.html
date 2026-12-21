@@ -1,0 +1,1312 @@
+<!doctype html>
+<html lang="id" data-theme="petepete">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Prototipe Visual Terpadu Petepete v2 (Light/Dark, 4-Tab, &amp; Demo Piko)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-sans: "Figtree", -apple-system, BlinkMacSystemFont, sans-serif;
+
+      /* Light Theme: Petepete v2 (WCAG AA Calibrated per WF-20) */
+      --bg-canvas: #FAF9F7;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F3F0EA;
+      --hairline: rgba(36, 35, 33, 0.11);
+      --border-ctrl: #8A867E;
+      --ink: #242321;
+      --muted: #66635E;
+      --cta: #C23F0A;
+      --cta-hover: #A63407;
+      --cta-ink: #FFFFFF;
+      --brand: #003F40;
+      --brand-hover: #004646;
+      --brand-ink: #FFFFFF;
+      --brand-soft-bg: #E6F9F5;
+      --brand-soft-ink: #003F40;
+      --coral-deco: #EF5516;
+      --coral-soft-bg: #FFF0E6;
+      --coral-soft-ink: #A63407;
+      --gold-bg: #FFB800;
+      --gold-ink: #242321;
+      --warning-ink: #855D00;
+      --warning-soft-bg: #FEF6E0;
+      --success-ink: #0E6B47;
+      --success-soft-bg: #E5F6EE;
+      --info-ink: #0B5E75;
+      --info-soft-bg: #E5F3F8;
+      --error-ink: #B91C1C;
+      --hero-grad: linear-gradient(108deg, #FFF2DB 4%, #FFE1BD 66%, #FFD2A3 100%);
+      --hero-border: rgba(194, 63, 10, 0.22);
+      --hero-sub: #5E3D26;
+      --chrome-bg: rgba(250, 249, 247, 0.84);
+      --tile-green: #DAF4DB;
+      --tile-blue: #DAEFFF;
+      --tile-purple: #EBE5FF;
+      --tile-peach: #FFE5D8;
+      --tile-amber: #FFF1CC;
+      --tile-teal: #DDF5F2;
+    }
+
+    html[data-theme="petepete-dark"] {
+      --bg-canvas: #0E1717;
+      --bg-surface: #142121;
+      --bg-subtle: #1B2C2C;
+      --hairline: rgba(242, 247, 246, 0.12);
+      --border-ctrl: #627A77;
+      --ink: #F2F7F6;
+      --muted: #9EB0AE;
+      --cta: #FF7A45;
+      --cta-hover: #FF8E61;
+      --cta-ink: #1A0B04;
+      --brand: #2DD4BF;
+      --brand-hover: #5EEAD4;
+      --brand-ink: #062121;
+      --brand-soft-bg: #163333;
+      --brand-soft-ink: #5EEAD4;
+      --coral-deco: #FF7A45;
+      --coral-soft-bg: #331B12;
+      --coral-soft-ink: #FFA07A;
+      --gold-bg: #FFB800;
+      --gold-ink: #1A1300;
+      --warning-ink: #FFD166;
+      --warning-soft-bg: #2E240B;
+      --success-ink: #4ADE9B;
+      --success-soft-bg: #122E22;
+      --info-ink: #5AC8FA;
+      --info-soft-bg: #112A36;
+      --error-ink: #FF736B;
+      --hero-grad: linear-gradient(112deg, #162C2C 0%, #1F2A26 58%, #2B1F18 100%);
+      --hero-border: rgba(45, 212, 191, 0.24);
+      --hero-sub: #B7CCC9;
+      --chrome-bg: rgba(14, 23, 23, 0.84);
+      --tile-green: #163326;
+      --tile-blue: #142B3A;
+      --tile-purple: #261E3D;
+      --tile-peach: #382018;
+      --tile-amber: #332912;
+      --tile-teal: #143230;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--ink);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+    h1, h2, h3, .font-display {
+      font-family: var(--font-display);
+      letter-spacing: -0.025em;
+      margin: 0;
+      line-height: 1.15;
+    }
+    p { margin: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+    button, input, select { font: inherit; color: inherit; }
+    button {
+      cursor: pointer;
+      border: 0;
+      background: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-weight: 600;
+      transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+    }
+    button:active { transform: scale(0.98); }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2.5px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    /* Prototype Control Strip */
+    .proto-bar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      background: #131E1E;
+      color: #F2F7F6;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .proto-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .proto-chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.09);
+      color: #D7E5E3;
+      font-size: 12px;
+      min-height: 34px;
+    }
+    .proto-chip.active { background: #FFB800; color: #1A1300; font-weight: 700; }
+    .proto-tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(45, 212, 191, 0.16);
+      color: #5EEAD4;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+
+    /* Viewport Frame Wrapper (Desktop vs Mobile 390px preview) */
+    .viewport-outer { padding: 0; min-height: calc(100vh - 52px); }
+    .viewport-outer.mobile-frame {
+      padding: 24px 12px 40px;
+      display: flex;
+      justify-content: center;
+      background: color-mix(in srgb, var(--bg-subtle) 65%, var(--bg-canvas));
+    }
+    .app-frame {
+      width: 100%;
+      min-height: calc(100vh - 52px);
+      background: var(--bg-canvas);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .viewport-outer.mobile-frame .app-frame {
+      width: 396px;
+      max-width: 100%;
+      min-height: 812px;
+      max-height: 844px;
+      border-radius: 36px;
+      border: 8px solid #242321;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.25);
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    /* App Chrome Header */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--chrome-bg);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      backdrop-filter: blur(20px) saturate(160%);
+      border-bottom: 0.5px solid var(--hairline);
+    }
+    .wrap { width: min(1060px, 100%); margin: 0 auto; padding-inline: 18px; }
+    .header-inner {
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .wordmark {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      color: var(--brand);
+      min-height: 44px;
+      padding: 0 4px;
+    }
+    html[data-theme="petepete-dark"] .wordmark { color: var(--ink); }
+    .wordmark img { width: 38px; height: 38px; object-fit: contain; }
+
+    .desktop-nav { display: flex; align-items: center; gap: 4px; }
+    .desktop-nav button {
+      min-height: 42px;
+      padding: 0 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .desktop-nav button.active {
+      background: var(--coral-soft-bg);
+      color: var(--cta);
+    }
+    .header-tools { display: flex; align-items: center; gap: 6px; }
+    .icon-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      color: var(--ink);
+      font-size: 12px;
+      position: relative;
+    }
+    .bell-dot {
+      position: absolute;
+      top: 9px;
+      right: 10px;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--coral-deco);
+      border: 1.5px solid var(--bg-surface);
+    }
+    .avatar-pill {
+      min-height: 44px;
+      padding: 4px 12px 4px 6px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 0.5px solid var(--hairline);
+      font-size: 13px;
+    }
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: var(--coral-soft-bg);
+      color: var(--coral-soft-ink);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    /* Main Content */
+    .main-pad { padding: 24px 0 48px; flex: 1; }
+    .btn-primary {
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 13px;
+      background: var(--cta);
+      color: var(--cta-ink);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .btn-primary:hover { background: var(--cta-hover); }
+    .btn-outline {
+      min-height: 44px;
+      padding: 0 16px;
+      border-radius: 13px;
+      border: 1px solid var(--border-ctrl);
+      background: var(--bg-surface);
+      color: var(--ink);
+      font-size: 13px;
+    }
+    .btn-brand {
+      min-height: 44px;
+      padding: 0 16px;
+      border-radius: 13px;
+      background: var(--brand);
+      color: var(--brand-ink);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    /* Inset Paper Surface (Zero Nested Cards) */
+    .inset-card {
+      background: var(--bg-surface);
+      border: 0.5px solid var(--hairline);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 16px 20px;
+      border-bottom: 0.5px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .divide-list > * + * { border-top: 0.5px solid var(--hairline); }
+
+    /* Hero Saldo Lintas Grup + Piko */
+    .hero-saldo {
+      position: relative;
+      overflow: hidden;
+      background: var(--hero-grad);
+      border: 1px solid var(--hero-border);
+      border-radius: 20px;
+      padding: 24px 28px;
+      margin: 20px 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .hero-metrics {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr 1fr;
+      gap: 18px;
+      flex: 1;
+      min-width: 0;
+      align-items: center;
+    }
+    .metric-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--hero-sub);
+    }
+    .metric-val-lg {
+      font-family: var(--font-display);
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 800;
+      margin-top: 4px;
+      color: var(--ink);
+    }
+    .metric-val {
+      font-family: var(--font-display);
+      font-size: clamp(18px, 2vw, 22px);
+      font-weight: 700;
+      margin-top: 4px;
+      color: var(--ink);
+    }
+    .metric-sep {
+      border-left: 1px solid var(--hero-border);
+      padding-left: 18px;
+    }
+    .piko-cta {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      flex-shrink: 0;
+      width: 148px;
+      padding: 2px;
+    }
+    .piko-cta img {
+      width: 132px;
+      height: 132px;
+      object-fit: contain;
+      filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.14));
+      transition: transform 220ms ease;
+    }
+    .piko-cta:hover img { transform: translateY(-3px) scale(1.03); }
+    .piko-pill {
+      margin-top: -12px;
+      position: relative;
+      z-index: 2;
+      background: var(--brand);
+      color: var(--brand-ink);
+      border: 2px solid var(--bg-surface);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+    }
+
+    /* Dashboard Grid & Rows */
+    .dash-grid { display: grid; grid-template-columns: 1.38fr 1fr; gap: 20px; align-items: start; }
+    .list-row {
+      width: 100%;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+    }
+    .list-row:hover { background: color-mix(in srgb, var(--bg-subtle) 45%, transparent); }
+    .tile {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-size: 20px;
+    }
+    .row-main { flex: 1; min-width: 0; }
+    .row-title { font-weight: 700; font-size: 14px; color: var(--ink); }
+    .row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .badge-gold { background: var(--gold-bg); color: var(--gold-ink); }
+    .badge-success { background: var(--success-soft-bg); color: var(--success-ink); }
+    .badge-warning { background: var(--warning-soft-bg); color: var(--warning-ink); }
+    .badge-info { background: var(--info-soft-bg); color: var(--info-ink); }
+    .badge-brand { background: var(--brand-soft-bg); color: var(--brand-soft-ink); }
+
+    /* Segmented Tabs */
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      padding: 4px;
+      border-radius: 12px;
+      gap: 4px;
+    }
+    .segmented button {
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 9px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .segmented button.active {
+      background: var(--bg-surface);
+      color: var(--ink);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    }
+
+    /* Tabel Kas */
+    .kas-table-wrap { overflow-x: auto; max-height: 360px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 10px 12px; border-bottom: 0.5px solid var(--hairline); }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--bg-subtle);
+      color: var(--muted);
+      font-weight: 700;
+      text-align: left;
+    }
+    tfoot td {
+      position: sticky;
+      bottom: 0;
+      background: var(--bg-subtle);
+      font-weight: 800;
+      border-top: 1.5px solid var(--hairline);
+    }
+    .text-right { text-align: right; }
+    .text-success { color: var(--success-ink); }
+    .text-warning { color: var(--warning-ink); }
+    .text-info { color: var(--info-ink); }
+
+    /* Landing Demo Interaktif Bareng Piko */
+    .landing-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; align-items: start; }
+    .piko-banner {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 18px;
+      background: var(--brand-soft-bg);
+      border-bottom: 0.5px solid var(--hairline);
+    }
+    .piko-banner img { width: 68px; height: 68px; object-fit: contain; flex-shrink: 0; }
+    .piko-banner p { font-size: 13px; color: var(--brand-soft-ink); font-weight: 500; }
+    .strip-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 0.5px solid var(--hairline);
+      border-bottom: 0.5px solid var(--hairline);
+    }
+    .strip-3 > div { padding: 12px 14px; }
+    .strip-3 > div + div { border-left: 0.5px solid var(--hairline); }
+    .wa-box {
+      margin: 14px 18px 18px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--bg-subtle);
+      font-size: 12px;
+      white-space: pre-line;
+      border: 0.5px solid var(--hairline);
+    }
+
+    /* Mobile Bottom Dock */
+    .bottom-dock {
+      display: none;
+      position: sticky;
+      bottom: 0;
+      z-index: 35;
+      background: var(--chrome-bg);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      backdrop-filter: blur(20px) saturate(160%);
+      border-top: 0.5px solid var(--hairline);
+      padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+      justify-content: space-around;
+    }
+    .bottom-dock button {
+      flex: 1;
+      flex-direction: column;
+      gap: 3px;
+      min-height: 48px;
+      font-size: 11px;
+      color: var(--muted);
+      border-radius: 12px;
+    }
+    .bottom-dock button.active { color: var(--cta); font-weight: 700; }
+
+    /* Responsive + Mobile Frame Simulation */
+    .mobile-frame .desktop-nav,
+    .mobile-frame .hide-mobile { display: none !important; }
+    .mobile-frame .bottom-dock.show-for-host { display: flex !important; }
+    .mobile-frame .dash-grid,
+    .mobile-frame .landing-grid { grid-template-columns: 1fr; }
+    .mobile-frame .hero-saldo { flex-direction: column; align-items: stretch; padding: 18px; }
+    .mobile-frame .hero-metrics { grid-template-columns: 1fr 1fr; gap: 12px; }
+    .mobile-frame .hero-metrics > div:first-child { grid-column: 1 / -1; }
+    .mobile-frame .metric-sep { border-left: 0; border-top: 1px solid var(--hero-border); padding-left: 0; padding-top: 12px; }
+    .mobile-frame .piko-cta { flex-direction: row; width: 100%; justify-content: space-between; background: color-mix(in srgb, var(--bg-surface) 65%, transparent); border-radius: 16px; padding: 8px 12px; }
+    .mobile-frame .piko-cta img { width: 64px; height: 64px; }
+    .mobile-frame .piko-pill { margin-top: 0; }
+
+    @media (max-width: 920px) {
+      .desktop-nav, .hide-mobile { display: none; }
+      .bottom-dock.show-for-host { display: flex; }
+      .dash-grid, .landing-grid { grid-template-columns: 1fr; }
+      .hero-saldo { flex-direction: column; align-items: stretch; padding: 20px; }
+      .hero-metrics { grid-template-columns: 1fr 1fr; gap: 14px; }
+      .hero-metrics > div:first-child { grid-column: 1 / -1; }
+      .metric-sep { border-left: 0; border-top: 1px solid var(--hero-border); padding-left: 0; padding-top: 12px; }
+      .piko-cta { flex-direction: row; width: 100%; justify-content: space-between; background: color-mix(in srgb, var(--bg-surface) 65%, transparent); border-radius: 16px; padding: 8px 14px; }
+      .piko-cta img { width: 68px; height: 68px; }
+      .piko-pill { margin-top: 0; }
+    }
+
+    /* Dialog Sheet */
+    dialog {
+      border: 0.5px solid var(--hairline);
+      border-radius: 22px;
+      padding: 0;
+      width: min(480px, 94vw);
+      background: var(--bg-surface);
+      color: var(--ink);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+    }
+    dialog::backdrop { background: rgba(10, 18, 18, 0.52); backdrop-filter: blur(4px); }
+    .sheet-body { padding: 18px 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+    .field-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border-ctrl);
+      background: var(--bg-surface);
+      color: var(--ink);
+      margin-top: 4px;
+    }
+
+    /* Brand Swatch Specimen (Public / Brand Check) */
+    .brand-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+    .swatch-box {
+      padding: 14px;
+      border-radius: 16px;
+      border: 0.5px solid var(--hairline);
+      background: var(--bg-surface);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .favicon-chip {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #FFB800;
+      color: #003F40;
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 20px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Prototype Review Bar -->
+  <div class="proto-bar" role="region" aria-label="Kontrol pratinjau prototipe">
+    <div class="proto-group">
+      <span class="proto-tag">WF-24 PROTOTIPE V2</span>
+      <button class="proto-chip active" id="btn-surf-host" onclick="setSurface('host')">Host App (4-Tab)</button>
+      <button class="proto-chip" id="btn-surf-landing" onclick="setSurface('landing')">Landing (Demo Piko)</button>
+      <button class="proto-chip" id="btn-surf-public" onclick="setSurface('public')">Publik (Lunas &amp; RSVP) + Aset</button>
+    </div>
+    <div class="proto-group">
+      <button class="proto-chip" id="btn-vp" onclick="toggleViewport()">Mode: Desktop</button>
+      <button class="proto-chip" id="btn-theme" onclick="toggleTheme()">Tema: Terang (AA)</button>
+    </div>
+  </div>
+
+  <div class="viewport-outer" id="vp-outer">
+    <div class="app-frame" id="app-frame">
+      <!-- App Header -->
+      <header class="app-header">
+        <div class="wrap header-inner" id="header-slot"></div>
+      </header>
+
+      <!-- App Main -->
+      <main class="main-pad">
+        <div class="wrap" id="main-slot"></div>
+      </main>
+
+      <!-- Mobile Bottom Navigation (Host Only) -->
+      <nav class="bottom-dock" id="bottom-dock" aria-label="Navigasi bawah Host"></nav>
+    </div>
+  </div>
+
+  <!-- Fluid Sheet Modal -->
+  <dialog id="sheet"></dialog>
+
+  <script>
+    const ASSETS = {
+      logo: './assets/petepete-v2/logo.webp',
+      maskable: './assets/petepete-v2/logo-maskable-preview.png',
+      piko: './assets/petepete-v2/piko.webp',
+      hitung: './assets/petepete-v2/hitung.webp',
+      sukses: './assets/petepete-v2/sukses.webp',
+    };
+
+    const state = {
+      surface: 'host', // 'host' | 'landing' | 'public'
+      hostTab: 'home', // 'home' | 'groups' | 'kas' | 'activity'
+      groupFilter: 'all',
+      activityFilter: 'all',
+      hideAmounts: false,
+      mobileFrame: false,
+      theme: 'petepete',
+      demoKey: 'minisoccer',
+      demoPlayers: 14,
+      demoMode: 'flat', // 'flat' | 'equal'
+      demoStage: 'piko', // 'piko' | 'hitung' | 'sukses'
+      showWaPreview: false,
+    };
+
+    const GROUPS = [
+      { id: 'g1', name: 'Fortuned FC Mini Soccer', cat: 'soccer', type: 'Rutin', status: 'active', members: 20, kas: 1250000, treasury: 1400000, reimburse: 150000, openBills: 2 },
+      { id: 'g2', name: 'Outing Vila Puncak', cat: 'vila', type: 'Sekali jalan', status: 'active', members: 10, kas: 420000, treasury: 620000, reimburse: 200000, openBills: 1 },
+      { id: 'g3', name: 'Badminton Kamis Malam', cat: 'badminton', type: 'Rutin', status: 'active', members: 12, kas: 450000, treasury: 450000, reimburse: 0, openBills: 0 },
+      { id: 'g4', name: 'Lari Minggu Senayan', cat: 'run', type: 'Rutin', status: 'active', members: 15, kas: 185000, treasury: 185000, reimburse: 0, openBills: 0 },
+      { id: 'g5', name: 'Bukber Alumni 2026', cat: 'food', type: 'Sekali jalan', status: 'active', members: 18, kas: 95000, treasury: 95000, reimburse: 0, openBills: 0 },
+      { id: 'g6', name: 'Kado Nikah Dimas', cat: 'gift', type: 'Sekali jalan', status: 'archived', members: 8, kas: 0, treasury: 0, reimburse: 0, openBills: 0 },
+    ];
+
+    const KAS_ROWS = [
+      { no: 1, date: '-', desc: 'Perpindahan dari tahun sebelumnya (Debit Rp 41.428.027 · Kredit Rp 41.007.510)', debit: 420517, credit: 0, balance: 420517 },
+      { no: 2, date: '31-01-2026', desc: 'Bunga bluAccount', debit: 266, credit: 0, balance: 420783 },
+      { no: 3, date: '16-07-2026', desc: 'buDay Reward', debit: 500, credit: 0, balance: 421283 },
+      { no: 4, date: '26-09-2026', desc: 'Patungan Mini Soccer (14 pemain x Rp 50.000)', debit: 1350000, credit: 0, balance: 1771283 },
+      { no: 5, date: '26-09-2026', desc: 'Bayar Lapangan Mini Soccer', debit: 0, credit: 1340000, balance: 431283 },
+    ];
+
+    const ACTIVITIES = [
+      { title: 'Dimas bayar iuran lunas', group: 'Fortuned FC Mini Soccer', delta: 50000, time: '10 menit lalu' },
+      { title: 'Sewa lapangan Mini Soccer', group: 'Fortuned FC Mini Soccer', delta: -650000, time: '1 jam lalu' },
+      { title: 'Nadia bayar cicilan tahap 1', group: 'Outing Vila Puncak', delta: 200000, time: '3 jam lalu' },
+      { title: 'Penggantian talangan ke Raka', group: 'Badminton Kamis Malam', delta: -150000, time: 'Kemarin' },
+      { title: 'Input saldo kas pindahan Sheet', group: 'Fortuned FC Mini Soccer', delta: 420517, time: '2 hari lalu' },
+    ];
+
+    const NAV_ICONS = {
+      home: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10L12 2l9 8v10a2 2 0 0 1-2 2h-5v-8h-4v8H5a2 2 0 0 1-2-2Z"/></svg>',
+      groups: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a3.5 3.5 0 0 1 0 6.75"/></svg>',
+      kas: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5"/><path d="M17 14h.01"/></svg>',
+      activity: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>',
+      coin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M14.5 8.5h-3.2a1.8 1.8 0 0 0 0 3.6h1.6a1.8 1.8 0 0 1 0 3.6H9.5M12 6.8v1.7m0 7.2v1.6"/></svg>',
+      eye: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+      hide: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-4 4.8"/><path d="M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 4-.8"/></svg>',
+      arrowIn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="M6 8v10h10"/></svg>',
+      arrowOut: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6"/><path d="M8 6h10v10"/></svg>',
+      chevron: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    };
+
+    const CAT_ICONS = {
+      soccer: { bg: 'var(--tile-green)', svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0E6B47" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10l4-3z"/></svg>' },
+      vila: { bg: 'var(--tile-blue)', svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0B5E75" stroke-width="1.9"><path d="M3 19L10 7l7 12H3z"/><path d="M13 19l4-7 4 7h-8z"/><circle cx="18" cy="6" r="2"/></svg>' },
+      badminton: { bg: 'var(--tile-purple)', svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#6D47B8" stroke-width="1.9"><path d="M7 17l10-10"/><ellipse cx="15" cy="9" rx="4.5" ry="6" transform="rotate(45 15 9)"/></svg>' },
+      run: { bg: 'var(--tile-teal)', svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#006666" stroke-width="1.9"><circle cx="14" cy="5" r="2"/><path d="M6 17l4-4 3 2 3-5"/><path d="M10 13l-2-4 5-1"/></svg>' },
+      food: { bg: 'var(--tile-amber)', svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#855D00" stroke-width="1.9"><path d="M4 12h16a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M7 12V8m5 4V7m5 5V9"/></svg>' },
+      gift: { bg: 'var(--tile-peach)', svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#C23F0A" stroke-width="1.9"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M2 7h20v3H2zM12 7v13"/><path d="M12 7c-2-3-5-2-4 0h4zm0 0c2-3 5-2 4 0h-4z"/></svg>' },
+    };
+
+    const DEMO_SCENARIOS = {
+      minisoccer: { label: 'Mini Soccer', title: 'Fortuned FC · Jumat Malam', totalCost: 650000, flatFee: 50000, payer: 'Raka', rounding: 1000 },
+      futsal: { label: 'Futsal Rutin', title: 'Futsal Kamis · Lapangan A', totalCost: 500000, flatFee: 65000, payer: 'Dimas', rounding: 1000 },
+      vila: { label: 'Acara Vila', title: 'Outing Vila Puncak (2 Hari)', totalCost: 4200000, flatFee: 450000, payer: 'Budi', rounding: 5000 },
+    };
+
+    function rp(n) {
+      if (state.hideAmounts && state.surface === 'host') return 'Rp ••••••';
+      const abs = Math.abs(Math.round(n)).toLocaleString('id-ID');
+      return (n < 0 ? '-Rp ' : 'Rp ') + abs;
+    }
+
+    function activeGroups() { return GROUPS.filter(g => g.status === 'active'); }
+    function hostTotals() {
+      const ag = activeGroups();
+      return {
+        kas: ag.reduce((s, g) => s + g.kas, 0),
+        treasury: ag.reduce((s, g) => s + g.treasury, 0),
+        reimburse: ag.reduce((s, g) => s + g.reimburse, 0),
+        openBills: ag.reduce((s, g) => s + g.openBills, 0),
+      };
+    }
+
+    function setSurface(s) {
+      state.surface = s;
+      document.querySelectorAll('[id^="btn-surf-"]').forEach(b => b.classList.remove('active'));
+      document.getElementById('btn-surf-' + s).classList.add('active');
+      render();
+    }
+
+    function setHostTab(t) { state.hostTab = t; render(); }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'petepete' ? 'petepete-dark' : 'petepete';
+      document.documentElement.setAttribute('data-theme', state.theme);
+      document.getElementById('btn-theme').textContent = state.theme === 'petepete' ? 'Tema: Terang (AA)' : 'Tema: Malam (AA)';
+      render();
+    }
+
+    function toggleViewport() {
+      state.mobileFrame = !state.mobileFrame;
+      document.getElementById('vp-outer').classList.toggle('mobile-frame', state.mobileFrame);
+      document.getElementById('btn-vp').textContent = state.mobileFrame ? 'Mode: Mobile (390px)' : 'Mode: Desktop';
+      render();
+    }
+
+    function toggleHide() { state.hideAmounts = !state.hideAmounts; render(); }
+
+    function renderHeader() {
+      const slot = document.getElementById('header-slot');
+      const dock = document.getElementById('bottom-dock');
+      const wordmark = `<button class="wordmark" onclick="setSurface(state.surface==='host'?'host':'landing')"><img src="${ASSETS.logo}" alt="Logo Petepete" /><span>petepete</span></button>`;
+
+      if (state.surface === 'host') {
+        const tabs = [
+          ['home', 'Beranda'],
+          ['groups', 'Grup Saya'],
+          ['kas', 'Buku Kas'],
+          ['activity', 'Aktivitas'],
+        ];
+        slot.innerHTML = `
+          ${wordmark}
+          <nav class="desktop-nav" aria-label="Navigasi utama Host">
+            ${tabs.map(([id, label]) => `<button class="${state.hostTab === id ? 'active' : ''}" onclick="setHostTab('${id}')">${NAV_ICONS[id]}<span>${label}</span></button>`).join('')}
+          </nav>
+          <div class="header-tools">
+            <button class="icon-btn" aria-label="Ganti tema" onclick="toggleTheme()">${state.theme === 'petepete' ? 'Malam' : 'Terang'}</button>
+            <button class="icon-btn" aria-label="Pengingat H+1 (3 tagihan)" onclick="openReminders()">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span class="bell-dot"></span>
+            </button>
+            <button class="avatar-pill" aria-label="Profil Host"><span class="avatar">RK</span><span class="hide-mobile">Raka</span><span class="hide-mobile" style="display:inline-flex;color:var(--muted);">${NAV_ICONS.chevron}</span></button>
+          </div>
+        `;
+        dock.className = 'bottom-dock show-for-host';
+        dock.innerHTML = tabs.map(([id, label]) => `<button class="${state.hostTab === id ? 'active' : ''}" onclick="setHostTab('${id}')">${NAV_ICONS[id]}<span>${label}</span></button>`).join('');
+      } else {
+        dock.className = 'bottom-dock';
+        dock.innerHTML = '';
+        slot.innerHTML = `
+          ${wordmark}
+          <div class="header-tools">
+            <button class="icon-btn" onclick="toggleTheme()">${state.theme === 'petepete' ? 'Malam' : 'Terang'}</button>
+            ${state.surface === 'landing'
+              ? '<button class="btn-primary" style="min-height:40px;padding:0 16px;border-radius:999px;" onclick="setSurface(\'host\')">Masuk</button>'
+              : '<span class="badge badge-brand">Tanpa Login</span>'}
+          </div>
+        `;
+      }
+    }
+
+    function renderHeroCard() {
+      const t = hostTotals();
+      return `
+        <section class="hero-saldo" aria-label="Ringkasan saldo lintas grup aktif">
+          <div class="hero-metrics">
+            <div>
+              <div class="metric-label">
+                <span>Total Saldo Kas Grup</span>
+                <button style="padding:3px 6px;border-radius:8px;color:var(--hero-sub);" aria-label="${state.hideAmounts ? 'Tampilkan nominal' : 'Sembunyikan nominal'}" onclick="toggleHide()">${state.hideAmounts ? NAV_ICONS.hide : NAV_ICONS.eye}</button>
+              </div>
+              <div class="metric-val-lg num">${rp(t.kas)}</div>
+            </div>
+            <div class="metric-sep">
+              <div class="metric-label">${NAV_ICONS.kas.replace('width="19" height="19"', 'width="15" height="15"')}<span>Dana di Bendahara</span></div>
+              <div class="metric-val num">${rp(t.treasury)}</div>
+            </div>
+            <div class="metric-sep">
+              <div class="metric-label">${NAV_ICONS.coin}<span>Perlu Diganti</span></div>
+              <div class="metric-val num">${rp(t.reimburse)}</div>
+            </div>
+          </div>
+          <button class="piko-cta" onclick="openPikoSheet('menu')" aria-label="Tanya Piko tentang saldo dan kalkulator patungan">
+            <img src="${ASSETS.piko}" alt="Maskot Piko" />
+            <span class="piko-pill">Tanya Piko</span>
+          </button>
+        </section>
+      `;
+    }
+
+    function renderGroupRows(list) {
+      return list.map(g => {
+        const ic = CAT_ICONS[g.cat] || CAT_ICONS.soccer;
+        return `
+          <div class="list-row">
+            <span class="tile" style="background:${ic.bg}">${ic.svg}</span>
+            <div class="row-main">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="row-title">${g.name}</span>
+                ${g.status === 'archived' ? '<span class="badge badge-warning">Diarsipkan</span>' : ''}
+              </div>
+              <div class="row-sub">${g.members} anggota · ${g.type}${g.openBills > 0 ? ' · ' + g.openBills + ' belum lunas' : ''}</div>
+            </div>
+            <div class="text-right">
+              <div class="row-title num">${rp(g.kas)}</div>
+              <div class="row-sub">Kas Grup</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderHostSurface() {
+      const main = document.getElementById('main-slot');
+      if (state.hostTab === 'home') {
+        main.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <h1 style="font-size:28px;">Halo, Raka!</h1>
+              <p style="font-size:14px;color:var(--muted);margin-top:4px;">Ringkasan patungan &amp; Buku Kas 3-Akun seluruh grup aktifmu hari ini.</p>
+            </div>
+            <button class="btn-primary" onclick="openPikoSheet('calc')">+ Buat Grup / Hitung Cepat</button>
+          </div>
+          ${renderHeroCard()}
+          <div class="dash-grid">
+            <section class="inset-card">
+              <div class="card-head">
+                <h2 style="font-size:17px;">Grup Saya <span class="badge badge-brand num" style="margin-left:6px;">${activeGroups().length}</span></h2>
+                <button style="font-size:13px;color:var(--cta);" onclick="setHostTab('groups')">Lihat semua</button>
+              </div>
+              <div class="divide-list">${renderGroupRows(activeGroups().slice(0, 4))}</div>
+            </section>
+            <section class="inset-card">
+              <div class="card-head">
+                <h2 style="font-size:17px;">Aktivitas Terbaru</h2>
+                <button style="font-size:13px;color:var(--cta);" onclick="setHostTab('activity')">Lihat semua</button>
+              </div>
+              <div class="divide-list">
+                ${ACTIVITIES.slice(0, 4).map(a => `
+                  <div class="list-row">
+                    <span class="tile" style="width:38px;height:38px;border-radius:999px;background:${a.delta > 0 ? 'var(--success-soft-bg)' : 'var(--coral-soft-bg)'};color:${a.delta > 0 ? 'var(--success-ink)' : 'var(--cta)'};">${a.delta > 0 ? NAV_ICONS.arrowIn : NAV_ICONS.arrowOut}</span>
+                    <div class="row-main">
+                      <div class="row-title">${a.title}</div>
+                      <div class="row-sub">${a.group} · ${a.time}</div>
+                    </div>
+                    <div class="num" style="font-weight:700;font-size:13px;color:${a.delta > 0 ? 'var(--success-ink)' : 'var(--warning-ink)'};">
+                      ${a.delta > 0 ? '+' : '-'}${rp(Math.abs(a.delta)).replace('Rp ', 'Rp')}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+          </div>
+        `;
+      } else if (state.hostTab === 'groups') {
+        const filtered = GROUPS.filter(g => {
+          if (state.groupFilter === 'all') return g.status === 'active';
+          if (state.groupFilter === 'archived') return g.status === 'archived';
+          return g.status === 'active' && g.type === state.groupFilter;
+        });
+        main.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;">
+            <div>
+              <h1 style="font-size:26px;">Grup Saya</h1>
+              <p style="font-size:14px;color:var(--muted);margin-top:4px;">Kelola grup rutin, acara sekali jalan, maupun grup yang sudah diarsipkan.</p>
+            </div>
+            <div class="segmented">
+              ${[['all','Aktif'],['Rutin','Rutin'],['Sekali jalan','Sekali jalan'],['archived','Diarsipkan']].map(([k,l]) =>
+                `<button class="${state.groupFilter===k?'active':''}" onclick="state.groupFilter='${k}';render()">${l}</button>`
+              ).join('')}
+            </div>
+          </div>
+          <section class="inset-card">
+            <div class="divide-list">${renderGroupRows(filtered)}</div>
+          </section>
+        `;
+      } else if (state.hostTab === 'kas') {
+        const totalD = KAS_ROWS.reduce((s, r) => s + r.debit, 0);
+        const totalC = KAS_ROWS.reduce((s, r) => s + r.credit, 0);
+        main.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <h1 style="font-size:26px;">Buku Kas Lintas Grup</h1>
+              <p style="font-size:14px;color:var(--muted);margin-top:4px;">Pantau mutasi kas seluruh grup aktif &amp; format Laporan Tabel Kas ala Google Sheet.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-primary" onclick="openPikoSheet('balance')">+ Input Tabel Kas (Sheet)</button>
+              <button class="btn-outline" onclick="openPikoSheet('balance')">+ Catat Kas</button>
+            </div>
+          </div>
+          ${renderHeroCard()}
+          <section class="inset-card">
+            <div class="card-head">
+              <h2 style="font-size:16px;">Tabel Kas: Fortuned FC Mini Soccer</h2>
+              <span class="badge badge-gold">Format Google Sheet</span>
+            </div>
+            <div class="kas-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:42px;text-align:center;">NO</th>
+                    <th>TGL</th>
+                    <th>KETERANGAN</th>
+                    <th class="text-right">DEBIT (Rp)</th>
+                    <th class="text-right">KREDIT (Rp)</th>
+                    <th class="text-right">SALDO (Rp)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${KAS_ROWS.map(r => `
+                    <tr>
+                      <td class="num" style="text-align:center;color:var(--muted);">${r.no}</td>
+                      <td class="num" style="white-space:nowrap;">${r.date}</td>
+                      <td style="font-weight:500;">${r.desc}</td>
+                      <td class="num text-right text-success">${r.debit ? r.debit.toLocaleString('id-ID') : ''}</td>
+                      <td class="num text-right text-warning">${r.credit ? r.credit.toLocaleString('id-ID') : ''}</td>
+                      <td class="num text-right" style="font-weight:700;">${r.balance.toLocaleString('id-ID')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colspan="3" class="text-right">TOTAL KESELURUHAN</td>
+                    <td class="num text-right text-success">${totalD.toLocaleString('id-ID')}</td>
+                    <td class="num text-right text-warning">${totalC.toLocaleString('id-ID')}</td>
+                    <td class="num text-right">${rp(431283)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        `;
+      } else {
+        const filtered = ACTIVITIES.filter(a => state.activityFilter === 'all' || (state.activityFilter === 'in' ? a.delta > 0 : a.delta < 0));
+        main.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;">
+            <div>
+              <h1 style="font-size:26px;">Aktivitas Lintas Grup</h1>
+              <p style="font-size:14px;color:var(--muted);margin-top:4px;">Riwayat kronologis pembayaran, terbit tagihan, revisi, dan mutasi kas.</p>
+            </div>
+            <div class="segmented">
+              ${[['all','Semua'],['in','Masuk'],['out','Keluar']].map(([k,l]) =>
+                `<button class="${state.activityFilter===k?'active':''}" onclick="state.activityFilter='${k}';render()">${l}</button>`
+              ).join('')}
+            </div>
+          </div>
+          <section class="inset-card divide-list">
+            ${filtered.map(a => `
+              <div class="list-row">
+                <span class="tile" style="width:38px;height:38px;border-radius:999px;background:${a.delta > 0 ? 'var(--success-soft-bg)' : 'var(--coral-soft-bg)'};color:${a.delta > 0 ? 'var(--success-ink)' : 'var(--cta)'};">${a.delta > 0 ? NAV_ICONS.arrowIn : NAV_ICONS.arrowOut}</span>
+                <div class="row-main">
+                  <div class="row-title">${a.title}</div>
+                  <div class="row-sub">${a.group} · ${a.time}</div>
+                </div>
+                <div class="num" style="font-weight:700;font-size:14px;color:${a.delta > 0 ? 'var(--success-ink)' : 'var(--warning-ink)'};">
+                  ${a.delta > 0 ? '+' : '-'}${rp(Math.abs(a.delta))}
+                </div>
+              </div>
+            `).join('')}
+          </section>
+        `;
+      }
+    }
+
+    function renderLandingSurface() {
+      const sc = DEMO_SCENARIOS[state.demoKey];
+      const n = state.demoPlayers;
+      const perPerson = state.demoMode === 'flat'
+        ? sc.flatFee
+        : Math.ceil((sc.totalCost / n) / sc.rounding) * sc.rounding;
+      const collected = perPerson * n;
+      const kasDelta = collected - sc.totalCost;
+      const reimbursePayer = sc.totalCost - perPerson;
+
+      const poseSrc = state.demoStage === 'sukses' ? ASSETS.sukses : state.demoStage === 'hitung' ? ASSETS.hitung : ASSETS.piko;
+      const pikoSpeech = state.demoStage === 'sukses'
+        ? `Beres! Tinggal salin pesan ini ke grup WA. Teman-teman cek tagihan Rp ${perPerson.toLocaleString('id-ID')} tanpa login!`
+        : state.demoStage === 'hitung'
+          ? `Oke, aku hitungin buat ${n} pemain! Karena ${sc.payer} nombok Rp ${sc.totalCost.toLocaleString('id-ID')}, hak gantinya otomatis tercatat.`
+          : `Hai, aku Piko! Coba ganti skenario atau jumlah peserta di bawah buat lihat hitungan otomatisnya.`;
+
+      const waPreview = `Halo teman-teman *${sc.title}*!\nPatungan sudah terbit di Petepete:\n• Bagian per orang: *Rp ${perPerson.toLocaleString('id-ID')}*\n• ${sc.payer} (Penalang): *Lunas + Perlu Diganti Rp ${reimbursePayer.toLocaleString('id-ID')}*\n• Selisih masuk Kas Grup: *${kasDelta >= 0 ? '+' : '-'}Rp ${Math.abs(kasDelta).toLocaleString('id-ID')}*\nCek rincian & rekening tanpa login: https://petepete.zaycho.id/share/demo`;
+
+      document.getElementById('main-slot').innerHTML = `
+        <section class="landing-grid" style="padding-top:10px;">
+          <div style="display:flex;flex-direction:column;gap:16px;padding-top:8px;">
+            <span class="badge badge-gold" style="align-self:flex-start;">Petepete v2 · Demo Interaktif Bareng Piko</span>
+            <h1 style="font-size:clamp(30px, 4vw, 44px);font-weight:800;">Patungan bareng, urusan uang nggak perlu ribet.</h1>
+            <p style="font-size:15px;color:var(--muted);max-width:48ch;line-height:1.6;">
+              Ada yang nalangin vila, bayar lapangan mini soccer, atau nombok dulu buat acara? Catat semuanya di Petepete. Bagi tagihan per orang, pantau cicilan &amp; Kas Grup, lalu bagikan link ke WhatsApp tanpa peserta perlu login.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;padding-top:4px;">
+              <button class="btn-primary" onclick="setSurface('host')">Mulai Kelola Patungan</button>
+              <button class="btn-outline" onclick="openPikoSheet('video')">Tonton Video 28 Detik</button>
+            </div>
+            <p style="font-size:12px;color:var(--muted);">Gratis untuk grup rutin · Masuk cepat via Google atau Kode Email · Peserta bebas login.</p>
+          </div>
+
+          <div class="inset-card">
+            <div class="piko-banner">
+              <img src="${poseSrc}" alt="Piko pose ${state.demoStage}" />
+              <div>
+                <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:var(--brand-soft-ink);margin-bottom:2px;">Piko · Pemandu Patungan</div>
+                <p>${pikoSpeech}</p>
+              </div>
+            </div>
+
+            <div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+                <strong class="font-display" style="font-size:15px;">${sc.title}</strong>
+                <div class="segmented">
+                  ${Object.entries(DEMO_SCENARIOS).map(([k,v]) =>
+                    `<button class="${state.demoKey===k?'active':''}" onclick="state.demoKey='${k}';state.demoPlayers=${k==='minisoccer'?14:k==='futsal'?10:10};state.demoStage='hitung';state.showWaPreview=false;render()">${v.label}</button>`
+                  ).join('')}
+                </div>
+              </div>
+
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--bg-subtle);padding:10px 12px;border-radius:14px;">
+                <span style="font-size:13px;">Peserta: <strong class="num">${n} orang</strong></span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button class="btn-outline" style="min-height:38px;min-width:38px;padding:0;" onclick="state.demoPlayers=Math.max(4,state.demoPlayers-1);state.demoStage='hitung';render()">-</button>
+                  <button class="btn-outline" style="min-height:38px;min-width:38px;padding:0;" onclick="state.demoPlayers=Math.min(24,state.demoPlayers+1);state.demoStage='hitung';render()">+</button>
+                  <div class="segmented">
+                    <button class="${state.demoMode==='flat'?'active':''}" onclick="state.demoMode='flat';state.demoStage='hitung';render()">Tarif Tetap</button>
+                    <button class="${state.demoMode==='equal'?'active':''}" onclick="state.demoMode='equal';state.demoStage='hitung';render()">Bagi Rata</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="strip-3">
+              <div>
+                <div class="row-sub">Per Orang</div>
+                <div class="num" style="font-weight:800;font-size:15px;color:var(--cta);margin-top:2px;">Rp ${perPerson.toLocaleString('id-ID')}</div>
+              </div>
+              <div>
+                <div class="row-sub">Ganti ke ${sc.payer}</div>
+                <div class="num text-info" style="font-weight:800;font-size:15px;margin-top:2px;">+Rp ${reimbursePayer.toLocaleString('id-ID')}</div>
+              </div>
+              <div>
+                <div class="row-sub">Selisih Kas Grup</div>
+                <div class="num" style="font-weight:800;font-size:15px;color:${kasDelta>=0?'var(--success-ink)':'var(--warning-ink)'};margin-top:2px;">${kasDelta>=0?'+':'-'}Rp ${Math.abs(kasDelta).toLocaleString('id-ID')}</div>
+              </div>
+            </div>
+
+            <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+              <span style="font-size:12px;color:var(--muted);">Total biaya sesi: <strong class="num">Rp ${sc.totalCost.toLocaleString('id-ID')}</strong></span>
+              <button class="btn-brand" onclick="state.demoStage='sukses';state.showWaPreview=!state.showWaPreview;render()">
+                ${state.showWaPreview ? 'Tutup Preview WA' : 'Lihat Contoh Pesan WA'}
+              </button>
+            </div>
+
+            ${state.showWaPreview ? `<div class="wa-box">${waPreview}</div>` : ''}
+          </div>
+        </section>
+      `;
+    }
+
+    function renderPublicSurface() {
+      document.getElementById('main-slot').innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:20px;">
+          <div>
+            <h1 style="font-size:24px;">Penyelarasan Halaman Publik &amp; Paket Aset Merek</h1>
+            <p style="font-size:14px;color:var(--muted);margin-top:4px;">Sentuhan ringan Piko khusus momen konfirmasi &amp; Lunas (100% bebas PII), plus pratinjau PWA maskable &amp; favicon 16px.</p>
+          </div>
+
+          <div class="dash-grid">
+            <section class="inset-card">
+              <div class="card-head">
+                <h2 style="font-size:16px;">Tautan Tagihan Pribadi (/bill/:token · Lunas)</h2>
+                <span class="badge badge-success">Lunas</span>
+              </div>
+              <div style="padding:20px;display:flex;align-items:center;gap:16px;">
+                <img src="${ASSETS.sukses}" alt="Piko Lunas" style="width:76px;height:76px;object-fit:contain;flex-shrink:0;" />
+                <div>
+                  <h3 style="font-size:18px;">Mantap, tagihanmu sudah lunas!</h3>
+                  <p style="font-size:13px;color:var(--muted);margin-top:4px;">Andi · Fortuned FC Jumat Malam · Sisa tagihan <strong class="num">Rp 0</strong>. Terima kasih sudah patungan tepat waktu.</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="inset-card">
+              <div class="card-head">
+                <h2 style="font-size:16px;">Konfirmasi RSVP Publik (/rsvp/:token)</h2>
+                <span class="badge badge-brand">Terkirim</span>
+              </div>
+              <div style="padding:20px;display:flex;align-items:center;gap:16px;">
+                <img src="${ASSETS.sukses}" alt="Piko RSVP Terkirim" style="width:68px;height:68px;object-fit:contain;flex-shrink:0;" />
+                <div>
+                  <h3 style="font-size:17px;">Kehadiran tercatat: Ikut!</h3>
+                  <p style="font-size:13px;color:var(--muted);margin-top:4px;">Sampai ketemu di lapangan ya. Tautan tagihan akan dibagikan Host setelah sesi selesai.</p>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="brand-strip">
+            <div class="swatch-box">
+              <img src="${ASSETS.maskable}" alt="PWA Maskable 75%" style="width:56px;height:56px;border-radius:50%;border:2px dashed var(--border-ctrl);" />
+              <div>
+                <div class="row-title">PWA Maskable (75%)</div>
+                <div class="row-sub">Aman di lingkaran 80% Android/iOS</div>
+              </div>
+            </div>
+            <div class="swatch-box">
+              <div class="favicon-chip">p</div>
+              <div>
+                <div class="row-title">Favicon 16px / 32px</div>
+                <div class="row-sub">Koin emas #FFB800 + p #003F40</div>
+              </div>
+            </div>
+            <div class="swatch-box">
+              <img src="${ASSETS.hitung}" alt="Hitung Re-centered" style="width:52px;height:52px;object-fit:contain;background:var(--bg-subtle);border-radius:12px;" />
+              <div>
+                <div class="row-title">hitung.webp (Re-centered)</div>
+                <div class="row-sub">Asimetri kiri-kanan sudah dirapikan</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openReminders() {
+      const dlg = document.getElementById('sheet');
+      dlg.innerHTML = `
+        <div class="card-head">
+          <h2 style="font-size:17px;">Pengingat H+1 Lintas Grup</h2>
+          <button class="icon-btn" onclick="sheet.close()" aria-label="Tutup">✕</button>
+        </div>
+        <div class="sheet-body">
+          <p style="font-size:13px;color:var(--muted);">3 tagihan masih terbuka lebih dari 24 jam di 2 grup aktif:</p>
+          <div class="inset-card divide-list">
+            <div class="list-row"><div class="row-main"><div class="row-title">Fajar · Fortuned FC</div><div class="row-sub">Sesi Jumat Malam</div></div><strong class="num text-warning">Rp 50.000</strong></div>
+            <div class="list-row"><div class="row-main"><div class="row-title">Bayu · Fortuned FC</div><div class="row-sub">Sesi Jumat Malam</div></div><strong class="num text-warning">Rp 50.000</strong></div>
+            <div class="list-row"><div class="row-main"><div class="row-title">Nadia · Outing Vila</div><div class="row-sub">Cicilan sisa</div></div><strong class="num text-warning">Rp 250.000</strong></div>
+          </div>
+          <button class="btn-primary" onclick="sheet.close()">Buka &amp; Ingatkan via WA</button>
+        </div>
+      `;
+      dlg.showModal();
+    }
+
+    function openPikoSheet(view) {
+      const dlg = document.getElementById('sheet');
+      const t = hostTotals();
+      if (view === 'menu') {
+        dlg.innerHTML = `
+          <div class="card-head">
+            <h2 style="font-size:17px;">Hai, aku Piko!</h2>
+            <button class="icon-btn" onclick="sheet.close()" aria-label="Tutup">✕</button>
+          </div>
+          <div class="sheet-body">
+            <div class="piko-banner" style="border-radius:16px;border:0.5px solid var(--hairline);">
+              <img src="${ASSETS.piko}" alt="Piko" />
+              <p>Aku pemandu patunganmu. Mau cek beda saldo 3-akun atau simulasi bagi biaya cepat?</p>
+            </div>
+            <button class="btn-outline" style="justify-content:flex-start;" onclick="openPikoSheet('balance')">1. Kenapa Dana di Bendahara beda dengan Kas Grup?</button>
+            <button class="btn-outline" style="justify-content:flex-start;" onclick="openPikoSheet('calc')">2. Kalkulator patungan cepat (tanpa ubah kas)</button>
+            <button class="btn-outline" style="justify-content:flex-start;" onclick="openPikoSheet('video')">3. Tonton panduan Mini Soccer (lazy-load)</button>
+            <button class="btn-primary" onclick="sheet.close();setHostTab('kas')">Pintasan: Buka Buku Kas &amp; Tabel Sheet</button>
+          </div>
+        `;
+      } else if (view === 'balance') {
+        dlg.innerHTML = `
+          <div class="card-head">
+            <h2 style="font-size:17px;">Memahami Buku Kas 3-Akun</h2>
+            <button class="icon-btn" onclick="sheet.close()" aria-label="Tutup">✕</button>
+          </div>
+          <div class="sheet-body">
+            <div class="piko-banner" style="border-radius:16px;border:0.5px solid var(--hairline);">
+              <img src="${ASSETS.hitung}" alt="Piko menghitung" />
+              <p>Uang yang dipegang bendahara masih mencampur saldo kas bersama dan uang titipan yang harus dikembalikan ke penalang.</p>
+            </div>
+            <div class="inset-card divide-list">
+              <div class="list-row"><span class="row-sub">Dana di Bendahara</span><strong class="num">${rp(t.treasury)}</strong></div>
+              <div class="list-row"><span class="row-sub">Hak Perlu Diganti ke Penalang</span><strong class="num text-info">- ${rp(t.reimburse)}</strong></div>
+              <div class="list-row"><strong style="font-size:13px;">Total Saldo Kas Grup Bersih</strong><strong class="num text-success">${rp(t.kas)}</strong></div>
+            </div>
+            <button class="btn-outline" onclick="openPikoSheet('menu')">Kembali ke Tanya Piko</button>
+          </div>
+        `;
+      } else if (view === 'calc') {
+        dlg.innerHTML = `
+          <div class="card-head">
+            <h2 style="font-size:17px;">Kalkulator Patungan Cepat</h2>
+            <button class="icon-btn" onclick="sheet.close()" aria-label="Tutup">✕</button>
+          </div>
+          <div class="sheet-body">
+            <div class="piko-banner" style="border-radius:16px;border:0.5px solid var(--hairline);">
+              <img id="calc-piko" src="${ASSETS.hitung}" alt="Piko kalkulator" />
+              <p id="calc-msg">Coba hitung cepat tanpa mengubah Buku Kas. Pembulatan otomatis Rp 1.000 ke atas.</p>
+            </div>
+            <label style="font-size:13px;font-weight:600;">Total Biaya (Rp)<input id="calc-cost" class="field-input num" type="number" value="650000" oninput="runPikoCalc()" /></label>
+            <label style="font-size:13px;font-weight:600;">Jumlah Peserta<input id="calc-n" class="field-input num" type="number" value="14" min="1" oninput="runPikoCalc()" /></label>
+            <div id="calc-out" class="inset-card" style="padding:14px 16px;"></div>
+            <button class="btn-outline" onclick="openPikoSheet('menu')">Kembali ke Tanya Piko</button>
+          </div>
+        `;
+        setTimeout(runPikoCalc, 0);
+      } else if (view === 'video') {
+        dlg.innerHTML = `
+          <div class="card-head">
+            <h2 style="font-size:17px;">Video Panduan Bareng Piko</h2>
+            <button class="icon-btn" onclick="sheet.close()" aria-label="Tutup">✕</button>
+          </div>
+          <div class="sheet-body">
+            <div style="border-radius:16px;background:var(--brand);color:var(--brand-ink);padding:26px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;">
+              <img src="${ASSETS.piko}" alt="Piko Video" style="width:96px;height:96px;object-fit:contain;" />
+              <h3 style="font-size:18px;">Slot Pemutar Video HyperFrames (Lazy-Load)</h3>
+              <p style="font-size:13px;opacity:0.88;">Di produksi, tombol ini memuat video Promo 28 dtk / Explainer Mini Soccer 52 dtk (30 fps CFR, narasi id-ID, subtitle baked-in) hanya saat diklik.</p>
+            </div>
+            <button class="btn-primary" onclick="sheet.close()">Tutup</button>
+          </div>
+        `;
+      }
+      dlg.showModal();
+    }
+
+    function runPikoCalc() {
+      const cost = Math.max(0, Number(document.getElementById('calc-cost')?.value || 0));
+      const n = Math.max(1, Number(document.getElementById('calc-n')?.value || 1));
+      const per = Math.ceil((cost / n) / 1000) * 1000;
+      const surplus = per * n - cost;
+      const out = document.getElementById('calc-out');
+      if (!out) return;
+      out.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:13px;color:var(--muted);">Per orang (bulat Rp 1.000)</span>
+          <strong class="num" style="font-size:18px;color:var(--cta);">Rp ${per.toLocaleString('id-ID')}</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--muted);">
+          <span>Masuk Kas Grup</span>
+          <strong class="num text-success">+Rp ${surplus.toLocaleString('id-ID')}</strong>
+        </div>
+      `;
+      const img = document.getElementById('calc-piko');
+      if (img && cost > 0) img.src = ASSETS.sukses;
+    }
+
+    function render() {
+      renderHeader();
+      if (state.surface === 'host') renderHostSurface();
+      else if (state.surface === 'landing') renderLandingSurface();
+      else renderPublicSurface();
+    }
+
+    render();
+  </script>
+</body>
+</html>

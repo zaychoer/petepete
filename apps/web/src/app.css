@@ -3,7 +3,7 @@
   themes: false;
 }
 
-/* Light Theme: Kertas Lapangan (WCAG AA >= 4.5:1 verified) */
+/* Light Theme: Petepete v2 (Deep Teal & Coral Hangat, WCAG AA >= 4.5:1 verified per WF-20) */
 @plugin "daisyui/theme" {
   name: "petepete";
   default: true;
@@ -11,29 +11,29 @@
   color-scheme: light;
 
   --color-base-100: #ffffff;
-  --color-base-200: #f4f2ec;
-  --color-base-300: #ddd8cc;
-  --color-base-content: #131a17;
-  --color-primary: #0b6b53;
-  --color-primary-content: #f7fcfa;
-  --color-secondary: #1e352f;
-  --color-secondary-content: #f4f7f5;
-  --color-accent: #9f4b0c;
-  --color-accent-content: #fffaf5;
-  --color-neutral: #24302c;
-  --color-neutral-content: #f2f4f3;
+  --color-base-200: #faf9f7;
+  --color-base-300: #e6e2da;
+  --color-base-content: #242321;
+  --color-primary: #c23f0a;
+  --color-primary-content: #ffffff;
+  --color-secondary: #003f40;
+  --color-secondary-content: #ffffff;
+  --color-accent: #004646;
+  --color-accent-content: #ffffff;
+  --color-neutral: #242321;
+  --color-neutral-content: #faf9f7;
   --color-info: #0b5e75;
   --color-info-content: #f0f9ff;
-  --color-success: #146c34;
+  --color-success: #0e6b47;
   --color-success-content: #f0fdf4;
-  --color-warning: #9f4b0c;
+  --color-warning: #855d00;
   --color-warning-content: #fffbeb;
-  --color-error: #a61b1b;
+  --color-error: #b91c1c;
   --color-error-content: #fef2f2;
 
   --radius-selector: 9999px;
   --radius-field: 0.75rem;
-  --radius-box: 1rem;
+  --radius-box: 1.15rem;
 
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
@@ -43,37 +43,37 @@
   --noise: 0;
 }
 
-/* Dark Theme: Lapangan Malam (WCAG AA >= 4.5:1 verified) */
+/* Dark Theme: Lapangan Malam v2 (WCAG AA >= 4.5:1 verified per WF-20) */
 @plugin "daisyui/theme" {
   name: "petepete-dark";
   default: false;
   prefersdark: false;
   color-scheme: dark;
 
-  --color-base-100: #16201c;
-  --color-base-200: #0d1411;
-  --color-base-300: #283832;
-  --color-base-content: #f2f7f4;
-  --color-primary: #34c78f;
-  --color-primary-content: #072219;
-  --color-secondary: #24332d;
-  --color-secondary-content: #e6f2ec;
-  --color-accent: #f29c50;
-  --color-accent-content: #1d1005;
-  --color-neutral: #24332d;
-  --color-neutral-content: #e8f0ec;
+  --color-base-100: #142121;
+  --color-base-200: #0e1717;
+  --color-base-300: #243838;
+  --color-base-content: #f2f7f6;
+  --color-primary: #ff7a45;
+  --color-primary-content: #1a0b04;
+  --color-secondary: #2dd4bf;
+  --color-secondary-content: #062121;
+  --color-accent: #ffb800;
+  --color-accent-content: #1a1300;
+  --color-neutral: #1b2c2c;
+  --color-neutral-content: #f2f7f6;
   --color-info: #5ac8fa;
   --color-info-content: #071e29;
-  --color-success: #4cd98b;
+  --color-success: #4ade9b;
   --color-success-content: #062112;
-  --color-warning: #f29c50;
-  --color-warning-content: #1d1005;
-  --color-error: #ff6961;
+  --color-warning: #ffb800;
+  --color-warning-content: #1a1300;
+  --color-error: #ff736b;
   --color-error-content: #290907;
 
   --radius-selector: 9999px;
   --radius-field: 0.75rem;
-  --radius-box: 1rem;
+  --radius-box: 1.15rem;
 
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
@@ -91,29 +91,65 @@
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-    --pt-chrome-bg: rgba(244, 242, 236, 0.76);
-    --pt-chrome-edge: rgba(255, 255, 255, 0.72);
-    --pt-chrome-line: rgba(19, 26, 23, 0.09);
-    --pt-sep: rgba(19, 26, 23, 0.11);
-    --pt-grouped: #eae6dc;
-    --pt-scrim: rgba(19, 26, 23, 0.42);
-    --pt-sheet-shadow: 0 24px 60px rgba(19, 26, 23, 0.22), 0 2px 10px rgba(19, 26, 23, 0.08);
-    --pt-pill-shadow: 0 2px 8px rgba(19, 26, 23, 0.1), 0 0.5px 1px rgba(19, 26, 23, 0.08);
+    --pt-chrome-bg: rgba(250, 249, 247, 0.82);
+    --pt-chrome-edge: rgba(255, 255, 255, 0.78);
+    --pt-chrome-line: rgba(36, 35, 33, 0.09);
+    --pt-sep: rgba(36, 35, 33, 0.11);
+    --pt-grouped: #f1ede5;
+    --pt-scrim: rgba(36, 35, 33, 0.44);
+    --pt-sheet-shadow: 0 24px 60px rgba(36, 35, 33, 0.22), 0 2px 10px rgba(36, 35, 33, 0.08);
+    --pt-pill-shadow: 0 2px 8px rgba(36, 35, 33, 0.1), 0 0.5px 1px rgba(36, 35, 33, 0.08);
     --pt-elevated: #ffffff;
     --pt-sheet-bg: #ffffff;
+
+    /* Petepete v2 brand surfaces */
+    --pt-hero-grad: linear-gradient(108deg, #fff2db 4%, #ffe1bd 66%, #ffd2a3 100%);
+    --pt-hero-border: rgba(194, 63, 10, 0.22);
+    --pt-hero-sub: #5e3d26;
+    --pt-piko-bg: #e6f9f5;
+    --pt-piko-ink: #003f40;
+    --pt-nav-active-bg: #fff0e6;
+    --pt-nav-active-ink: #c23f0a;
+    --pt-gold-bg: #ffb800;
+    --pt-gold-ink: #242321;
+    --pt-coral-deco: #ef5516;
+    --pt-tile-green: #daf4db;
+    --pt-tile-blue: #daefff;
+    --pt-tile-purple: #ebe5ff;
+    --pt-tile-peach: #ffe5d8;
+    --pt-tile-amber: #fff1cc;
+    --pt-tile-teal: #ddf5f2;
   }
 
   html[data-theme="petepete-dark"] {
-    --pt-chrome-bg: rgba(13, 20, 17, 0.76);
+    --pt-chrome-bg: rgba(14, 23, 23, 0.82);
     --pt-chrome-edge: rgba(255, 255, 255, 0.11);
-    --pt-chrome-line: rgba(240, 247, 243, 0.1);
-    --pt-sep: rgba(240, 247, 243, 0.12);
-    --pt-grouped: #0f1714;
-    --pt-scrim: rgba(0, 0, 0, 0.62);
-    --pt-sheet-shadow: 0 28px 70px rgba(0, 0, 0, 0.56), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-    --pt-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(242, 247, 244, 0.14);
-    --pt-elevated: #24352f;
-    --pt-sheet-bg: #17221e;
+    --pt-chrome-line: rgba(242, 247, 246, 0.1);
+    --pt-sep: rgba(242, 247, 246, 0.12);
+    --pt-grouped: #182727;
+    --pt-scrim: rgba(0, 0, 0, 0.64);
+    --pt-sheet-shadow: 0 28px 70px rgba(0, 0, 0, 0.58), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+    --pt-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.44), inset 0 0.5px 0 rgba(242, 247, 246, 0.14);
+    --pt-elevated: #1e3232;
+    --pt-sheet-bg: #142121;
+
+    /* Petepete v2 dark brand surfaces */
+    --pt-hero-grad: linear-gradient(112deg, #162c2c 0%, #1f2a26 58%, #2b1f18 100%);
+    --pt-hero-border: rgba(45, 212, 191, 0.24);
+    --pt-hero-sub: #b7ccc9;
+    --pt-piko-bg: #163333;
+    --pt-piko-ink: #5eead4;
+    --pt-nav-active-bg: #331b12;
+    --pt-nav-active-ink: #ff7a45;
+    --pt-gold-bg: #ffb800;
+    --pt-gold-ink: #1a1300;
+    --pt-coral-deco: #ff7a45;
+    --pt-tile-green: #163326;
+    --pt-tile-blue: #142b3a;
+    --pt-tile-purple: #261e3d;
+    --pt-tile-peach: #382018;
+    --pt-tile-amber: #332912;
+    --pt-tile-teal: #143230;
   }
 
   html {
@@ -274,6 +310,47 @@
   max-height: min(62vh, 34rem);
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+/* Petepete v2 Hero Saldo & Piko Guide Surfaces */
+.pt-hero-saldo {
+  background: var(--pt-hero-grad);
+  border: 1px solid var(--pt-hero-border);
+  border-radius: var(--radius-box);
+}
+
+.pt-hero-sub {
+  color: var(--pt-hero-sub);
+}
+
+.pt-piko-banner {
+  background-color: var(--pt-piko-bg);
+  color: var(--pt-piko-ink);
+}
+
+.pt-nav-pill-active {
+  background-color: var(--pt-nav-active-bg);
+  color: var(--pt-nav-active-ink);
+}
+
+.pt-gold-badge {
+  background-color: var(--pt-gold-bg);
+  color: var(--pt-gold-ink);
+}
+
+@keyframes pt-piko-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.pt-piko-float {
+  animation: pt-piko-float 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-piko-float {
+    animation: none;
+  }
 }
 
 .pt-cash-strip {

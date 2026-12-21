@@ -38,10 +38,13 @@
     parseKasSheetPaste,
     type KasSheetDraftRow,
   } from '../lib/kasSheet';
+  import GroupCategoryIcon from '../components/GroupCategoryIcon.svelte';
+  import HeroSaldoCard from '../components/HeroSaldoCard.svelte';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import PaginationBar from '../components/PaginationBar.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
+  import TanyaPikoModal from '../components/TanyaPikoModal.svelte';
   import Toast from '../components/Toast.svelte';
   import { drawerReveal } from '../lib/motion';
   import { paginateItems } from '../lib/pagination';
@@ -117,6 +120,8 @@
   let metrics = $state<GroupMetricsPayload | null>(null);
   let showRemindersDrawer = $state(false);
   let showGroupStats = $state(false);
+  let showGroupPiko = $state(false);
+  let didAutoOpenSheet = false;
   let toastText = $state<string | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
   let copiedShareTimer: ReturnType<typeof setTimeout> | null = null;
@@ -375,6 +380,14 @@
       }
       if (g.suggested_categories.length > 0 && !g.suggested_categories.includes(tplCat)) {
         tplCat = g.suggested_categories[0];
+      }
+      if (!didAutoOpenSheet && typeof window !== 'undefined') {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.get('sheet') === '1') {
+          didAutoOpenSheet = true;
+          tab = 'ledger';
+          openKasSheetModal();
+        }
       }
     } catch (err) {
       if (reqGroupId !== groupId) return;
@@ -1717,13 +1730,14 @@
       </button>
     </div>
   {:else}
-    <!-- Header Grup + 4-Angka Buku Kas Interaktif (Apple Inset Surface) -->
-    <div class="pt-inset-group overflow-hidden">
-      <div class="px-5 py-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+    <!-- Header Grup + Hero Saldo 3-Akun + Piko -->
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+        <div class="flex min-w-0 items-center gap-3">
+          <GroupCategoryIcon template={group.template} />
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <h1 class="text-2xl font-bold text-base-content">{group.name}</h1>
+              <h1 class="text-2xl font-bold text-base-content truncate">{group.name}</h1>
               {#if group.status !== 'active'}
                 <span class="badge badge-neutral badge-soft badge-sm gap-1">
                   <Icon name="archive" size={11} />
@@ -1731,85 +1745,59 @@
                 </span>
               {/if}
               {#if group.plan === 'pro'}
-                <span class="badge badge-primary badge-soft badge-sm gap-1">
+                <span class="pt-gold-badge inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px]">
                   <Icon name="star" size={11} />
                   Host Pro
                 </span>
               {/if}
             </div>
-            <p class="mt-1 text-xs text-base-content/70">
+            <p class="mt-0.5 text-xs text-base-content/70">
               Pembulatan <span class="num font-medium text-base-content">{formatRupiah(group.rounding_unit)}</span>
               · <span class="num">{members.filter((m) => m.is_active === 1).length}</span> anggota aktif
               · <span class="num">{schedules.filter((s) => s.active).length}</span> jadwal rutin
+              {#if balances && balances.total_open_bills > 0}
+                · <button type="button" class="link text-warning font-semibold" onclick={() => switchTab('sessions')}>Tagihan terbuka {formatRupiah(balances.total_open_bills)}</button>
+              {/if}
             </p>
           </div>
         </div>
       </div>
 
-      <!-- Strip 4-Angka Buku Kas Interaktif (High-contrast >= 5.8:1 & Distinct Liability Polarity) -->
       {#if balances}
-        <div class="pt-cash-strip !border-b-0" aria-label="Ringkasan posisi kas grup">
-          <button
-            type="button"
-            class="pt-cash-cell pt-row-interactive text-left"
-            onclick={() => {
-              if (balances && balances.kas_balance > 0) openKasExpenseModal();
-              else openKasIncomeModal();
-            }}
-          >
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Kas Grup</span>
-            <strong class="num text-lg sm:text-xl font-bold {balances.kas_balance < 0 ? 'text-error' : 'text-success'}">
-              {formatRupiah(balances.kas_balance)}
-            </strong>
-            <span class="text-[11px] text-base-content/70">
-              {balances.kas_balance < 0
-                ? 'Defisit kas · Ketuk input kas'
-                : balances.kas_balance > 0
-                  ? 'Ketuk untuk pakai kas'
-                  : 'Ketuk untuk input saldo awal'}
-            </span>
-          </button>
-          <button
-            type="button"
-            class="pt-cash-cell pt-row-interactive text-left"
-            onclick={() => switchTab('ledger')}
-          >
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Dana di Bendahara</span>
-            <strong class="num text-lg sm:text-xl font-bold {balances.treasury_balance < 0 ? 'text-warning' : 'text-base-content'}">
-              {formatRupiah(balances.treasury_balance)}
-            </strong>
-            <span class="text-[11px] text-base-content/70">
-              {balances.treasury_balance < 0 ? 'Penggantian didahulukan' : 'Uang setoran yang dipegang'}
-            </span>
-          </button>
-          <button
-            type="button"
-            class="pt-cash-cell pt-row-interactive text-left"
-            onclick={() => {
-              if (reminders.length > 0) showRemindersDrawer = true;
-              switchTab('sessions');
-            }}
-          >
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Tagihan Terbuka</span>
-            <strong class="num text-lg sm:text-xl font-bold {balances.total_open_bills > 0 ? 'text-warning' : 'text-base-content'}">
-              {formatRupiah(balances.total_open_bills)}
-            </strong>
-            <span class="text-[11px] text-base-content/70">Belum dilunasi anggota</span>
-          </button>
-          <button
-            type="button"
-            class="pt-cash-cell pt-row-interactive text-left"
-            onclick={() => switchTab('ledger')}
-          >
-            <span class="text-[11px] font-semibold uppercase tracking-wide text-base-content/70">Perlu Diganti</span>
-            <strong class="num text-lg sm:text-xl font-bold {balances.total_to_reimburse > 0 ? 'text-info' : 'text-base-content/75'}">
-              {formatRupiah(balances.total_to_reimburse)}
-            </strong>
-            <span class="text-[11px] text-base-content/70">Hak kredit penalang</span>
-          </button>
-        </div>
+        <HeroSaldoCard
+          title="Kas Grup"
+          subtitle={balances.kas_balance < 0
+            ? 'Defisit kas · Ketuk nominal untuk catat pemasukan kas'
+            : balances.kas_balance > 0
+              ? 'Ketuk nominal untuk catat pengeluaran kas'
+              : 'Ketuk nominal untuk input saldo awal kas'}
+          kasBalance={balances.kas_balance}
+          treasuryBalance={balances.treasury_balance}
+          totalToReimburse={balances.total_to_reimburse}
+          onAskPiko={() => (showGroupPiko = true)}
+          onClickKas={() => {
+            if (balances && balances.kas_balance > 0) openKasExpenseModal();
+            else openKasIncomeModal();
+          }}
+          onClickTreasury={() => switchTab('ledger')}
+          onClickReimburse={() => switchTab('ledger')}
+        />
       {/if}
     </div>
+
+    <TanyaPikoModal
+      open={showGroupPiko}
+      onClose={() => (showGroupPiko = false)}
+      contextLabel={group.name}
+      kasBalance={balances?.kas_balance ?? 0}
+      treasuryBalance={balances?.treasury_balance ?? 0}
+      totalToReimburse={balances?.total_to_reimburse ?? 0}
+      totalOpenBills={balances?.total_open_bills ?? 0}
+      shortcuts={[
+        { label: 'Buat Sesi Baru', icon: 'calendar', onClick: () => { switchTab('sessions'); showCreateSessionSheet = true; } },
+        { label: 'Input Tabel Kas (Sheet)', icon: 'receipt', onClick: () => { switchTab('ledger'); openKasSheetModal(); } },
+      ]}
+    />
 
     <!-- Kartu "Ingatkan X orang" H+1 lintas sesi grup (PP-SHR-02) -->
     {#if reminders.length > 0}

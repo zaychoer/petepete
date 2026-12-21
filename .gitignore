@@ -4,6 +4,8 @@
 **/build
 **/.wrangler
 **/.svelte-kit
+**/.hyperframes
+marketing/video/out/
 node_modules
 *.wasm
 

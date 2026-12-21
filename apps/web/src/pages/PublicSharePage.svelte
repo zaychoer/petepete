@@ -547,6 +547,23 @@
                 </div>
               </div>
 
+              {#if activeSession.status !== 'draft' && activeOpenBillsCount === 0 && activeNonVoidBillsCount > 0}
+                <div class="pt-piko-banner flex items-center gap-3 px-3.5 py-2.5 text-xs text-base-content">
+                  <img
+                    src="/brand/sukses.webp"
+                    alt="Semua tagihan lunas"
+                    width="48"
+                    height="48"
+                    class="h-12 w-12 shrink-0 object-contain"
+                    decoding="async"
+                  />
+                  <div class="min-w-0">
+                    <p class="font-display font-bold text-success">Semua peserta sudah lunas!</p>
+                    <p class="text-base-content/75">Tidak ada tagihan tersisa di sesi ini. Terima kasih semuanya!</p>
+                  </div>
+                </div>
+              {/if}
+
               {#if activeSession.target_budget && activeSession.target_budget > 0}
                 <div class="rounded-xl bg-base-200/60 p-3.5 flex flex-col gap-1.5">
                   <div class="flex flex-wrap items-center justify-between gap-2 text-xs">

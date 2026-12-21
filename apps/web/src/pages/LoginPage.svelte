@@ -315,10 +315,30 @@
 
   <div class="pt-surface p-6 sm:p-7 flex flex-col gap-5">
     {#if step === 'email'}
+      <div class="pt-piko-banner flex items-center gap-3.5 p-3.5">
+        <img
+          src="/brand/piko.webp"
+          alt="Maskot Piko"
+          width="60"
+          height="60"
+          class="h-15 w-15 shrink-0 object-contain"
+          decoding="async"
+        />
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <img src="/brand/logo.webp" alt="" width="18" height="18" class="h-4.5 w-4.5 object-contain" />
+            <span class="font-display text-sm font-extrabold text-secondary">petepete</span>
+          </div>
+          <p class="mt-0.5 text-xs leading-relaxed text-base-content/85">
+            Halo! Masuk sebagai Host untuk buat grup, catat biaya, dan kelola Buku Kas.
+          </p>
+        </div>
+      </div>
+
       <div class="flex flex-col gap-1.5">
         <h1 class="font-display text-2xl font-bold text-base-content">Masuk sebagai Host</h1>
         <p class="text-sm leading-relaxed text-base-content/70">
-          Peserta cukup buka tautan yang Anda bagikan tanpa perlu login. Masuk hanya untuk pengelola grup.
+          Peserta cukup buka tautan yang kamu bagikan tanpa perlu login. Masuk hanya untuk pengelola grup.
         </p>
       </div>
 

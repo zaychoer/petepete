@@ -639,9 +639,22 @@
           </div>
 
           {#if successMsg}
-            <div role="status" aria-live="polite" class="alert alert-success alert-soft text-sm">
-              <Icon name="check-circle" size={16} class="shrink-0" />
-              <span>{successMsg}</span>
+            <div role="status" aria-live="polite" class="pt-piko-banner flex items-center gap-3 p-3.5 text-sm text-base-content">
+              <img
+                src="/brand/sukses.webp"
+                alt="Kehadiran tercatat"
+                width="52"
+                height="52"
+                class="h-13 w-13 shrink-0 object-contain"
+                decoding="async"
+              />
+              <div class="min-w-0">
+                <p class="font-display text-xs font-bold text-success flex items-center gap-1.5">
+                  <Icon name="check-circle" size={14} class="shrink-0" />
+                  <span>Konfirmasi Tersimpan</span>
+                </p>
+                <p class="mt-0.5 text-xs leading-relaxed text-base-content/85">{successMsg}</p>
+              </div>
             </div>
           {/if}
           {#if submitErr}

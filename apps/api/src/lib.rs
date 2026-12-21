@@ -158,6 +158,8 @@ fn build_router(env: Arc<Env>) -> Router {
             post(routes::ledger::reverse_ledger_txn),
         )
         // Pengingat H+1 & Metrik Validasi MVP (PP-SHR-02, PP-REL-02)
+        .route("/api/dashboard", get(routes::dashboard::get_dashboard))
+        .route("/api/activity", get(routes::dashboard::list_activity))
         .route(
             "/api/groups/{gid}/reminders",
             get(routes::insights::list_group_reminders),

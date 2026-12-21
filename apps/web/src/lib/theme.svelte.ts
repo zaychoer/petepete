@@ -20,7 +20,7 @@ function applyThemeToDom(mode: AppThemeMode) {
   document.documentElement.setAttribute('data-theme', mode === 'dark' ? 'petepete-dark' : 'petepete');
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) {
-    meta.content = mode === 'dark' ? '#0D1411' : '#F4F2EC';
+    meta.content = mode === 'dark' ? '#0E1717' : '#FAF9F7';
   }
 }
 

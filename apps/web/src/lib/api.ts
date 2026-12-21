@@ -100,6 +100,78 @@ export interface GroupSummary {
   created_at: string;
 }
 
+export interface DashboardTotals {
+  kas_balance: number;
+  treasury_balance: number;
+  total_to_reimburse: number;
+  total_open_bills: number;
+  open_bills_count: number;
+  active_groups_count: number;
+  archived_groups_count: number;
+  overdue_reminders_count: number;
+}
+
+export interface DashboardGroupSummary extends GroupSummary {
+  member_count: number;
+  active_schedules_count: number;
+  open_bills_count: number;
+  open_bills_remaining: number;
+  kas_balance: number;
+  treasury_balance: number;
+  total_to_reimburse: number;
+}
+
+export interface CrossGroupOverdueReminder {
+  bill_id: string;
+  group_id: string;
+  group_name: string;
+  session_id: string;
+  session_title: string;
+  member_id: string;
+  display_name: string;
+  phone: string | null;
+  remaining_due: number;
+  status: string;
+  bill_token: string;
+  issued_at: string;
+  hours_overdue: number;
+}
+
+export interface CrossGroupActivityItem {
+  id: string;
+  group_id: string;
+  group_name: string;
+  kind:
+    | 'session_issue'
+    | 'session_revision'
+    | 'bill_payment'
+    | 'reimbursement'
+    | 'kas_income'
+    | 'kas_expense'
+    | 'reversal';
+  ref_type: string | null;
+  ref_id: string | null;
+  is_reversed: boolean;
+  reason: string | null;
+  summary_text: string;
+  kas_delta: number;
+  amount_display: number;
+  direction: 'in' | 'out' | 'neutral';
+  created_at: string;
+}
+
+export interface DashboardPayload {
+  totals: DashboardTotals;
+  groups: DashboardGroupSummary[];
+  recent_activity: CrossGroupActivityItem[];
+  overdue_reminders: CrossGroupOverdueReminder[];
+}
+
+export interface ActivityPagePayload {
+  items: CrossGroupActivityItem[];
+  next_cursor: string | null;
+}
+
 export interface CreateGroupResponse {
   group: GroupSummary;
   initial_session_id: string | null;

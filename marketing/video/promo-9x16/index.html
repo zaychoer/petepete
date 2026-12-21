@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Petepete v2 - Promo 9x16</title>
+  <script src="assets/gsap.min.js"></script>
+  <style>
+    
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('assets/fonts/bricolage-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('assets/fonts/bricolage-800.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Figtree';
+  src: url('assets/fonts/figtree-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Figtree';
+  src: url('assets/fonts/figtree-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Figtree';
+  src: url('assets/fonts/figtree-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+}
+
+    
+:root {
+  --bg-ivory: #FAF9F7;
+  --surface: #FFFFFF;
+  --border: #E6E2DA;
+  --ink: #242321;
+  --muted: #5C5954;
+  --coral: #C23F0A;
+  --coral-soft: #FFF0E6;
+  --teal: #003F40;
+  --mint: #E6F9F5;
+  --gold: #FFB800;
+  --success: #0E6B47;
+  --success-bg: #E7F6EF;
+  --warning: #855D00;
+  --warning-bg: #FFF6DC;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+.font-display { font-family: 'Bricolage Grotesque', sans-serif; }
+.num { font-variant-numeric: tabular-nums; }
+.clip { position: absolute; inset: 0; pointer-events: none; }
+.scene-inner { position: absolute; inset: 0; }
+
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: var(--bg-ivory);
+      font-family: 'Figtree', sans-serif;
+      color: var(--ink);
+    }
+    #root {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+    }
+    .bg-canvas {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 20% 15%, #FFF2DB 0%, #FAF9F7 48%, #EAF6F3 100%);
+    }
+    .brand-bar {
+      position: absolute;
+      top: 235px;
+      left: 72px;
+      right: 170px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 30;
+    }
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: rgba(255,255,255,0.92);
+      border: 2px solid var(--border);
+      border-radius: 999px;
+      padding: 10px 24px 10px 14px;
+      box-shadow: 0 8px 24px rgba(0,63,64,0.08);
+    }
+    .brand-mark img { width: 44px; height: 44px; object-fit: contain; }
+    .brand-mark span { font-family: 'Bricolage Grotesque', sans-serif; font-size: 32px; font-weight: 800; color: var(--teal); letter-spacing: -0.02em; }
+    .step-badge {
+      background: var(--coral-soft);
+      color: var(--coral);
+      font-weight: 700;
+      font-size: 24px;
+      padding: 12px 22px;
+      border-radius: 999px;
+      border: 2px solid rgba(194,63,10,0.22);
+    }
+    /* Safe zone stage: left 72px, right 170px -> width 838px; top 345px to 1320px */
+    .stage {
+      position: absolute;
+      top: 345px;
+      left: 72px;
+      width: 838px;
+      height: 960px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 28px;
+    }
+    .headline {
+      font-family: 'Bricolage Grotesque', sans-serif;
+      font-size: 62px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+    .headline .accent { color: var(--coral); }
+    .headline .teal { color: var(--teal); }
+    .subcopy {
+      font-size: 30px;
+      line-height: 1.38;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .card {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 34px;
+      padding: 32px;
+      box-shadow: 0 22px 54px rgba(36,35,33,0.08);
+    }
+    .wa-bubble {
+      background: #FFFFFF;
+      border: 2px solid #E2DDD4;
+      border-radius: 26px;
+      padding: 22px 28px;
+      font-size: 30px;
+      font-weight: 600;
+      color: var(--ink);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.06);
+      max-width: 720px;
+    }
+    .wa-bubble.warn {
+      background: #FFF0E6;
+      border-color: rgba(194,63,10,0.3);
+      color: var(--coral);
+    }
+    .wa-sender {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--teal);
+      margin-bottom: 6px;
+    }
+    .piko-row {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      background: var(--mint);
+      border: 2px solid rgba(0,63,64,0.16);
+      border-radius: 30px;
+      padding: 22px 28px;
+    }
+    .piko-row img { width: 136px; height: 136px; object-fit: contain; flex-shrink: 0; }
+    .piko-row .p-title { font-family: 'Bricolage Grotesque', sans-serif; font-size: 28px; font-weight: 800; color: var(--teal); }
+    .piko-row .p-body { font-size: 26px; line-height: 1.35; color: var(--ink); font-weight: 600; margin-top: 6px; }
+    .chip-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-top: 20px;
+    }
+    .chip-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      background: #FAF9F7;
+      border: 2px solid var(--border);
+      border-radius: 20px;
+      font-size: 25px;
+      font-weight: 700;
+    }
+    .pill-ok {
+      background: var(--success-bg);
+      color: var(--success);
+      font-size: 20px;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+    .pill-gold {
+      background: var(--gold);
+      color: var(--ink);
+      font-size: 22px;
+      font-weight: 800;
+      padding: 8px 18px;
+      border-radius: 999px;
+    }
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      margin-top: 22px;
+    }
+    .metric-box {
+      background: #FAF9F7;
+      border: 2px solid var(--border);
+      border-radius: 24px;
+      padding: 22px 24px;
+    }
+    .metric-label { font-size: 22px; color: var(--muted); font-weight: 600; }
+    .metric-val { font-family: 'Bricolage Grotesque', sans-serif; font-size: 44px; font-weight: 800; margin-top: 6px; color: var(--coral); }
+    .metric-val.teal { color: var(--teal); }
+    .metric-val.green { color: var(--success); }
+    .hero-card {
+      background: linear-gradient(135deg, #FFF2DB 0%, #FFE1BD 52%, #FFD2A3 100%);
+      border: 2px solid rgba(194,63,10,0.22);
+      border-radius: 38px;
+      padding: 40px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      box-shadow: 0 26px 60px rgba(194,63,10,0.14);
+    }
+    .cta-url {
+      background: var(--teal);
+      color: #FFFFFF;
+      font-family: 'Bricolage Grotesque', sans-serif;
+      font-size: 30px;
+      font-weight: 800;
+      padding: 20px 34px;
+      border-radius: 999px;
+      box-shadow: 0 12px 30px rgba(0,63,64,0.28);
+    }
+    /* Safe-zone captions: top 1345px (clear of TikTok bottom 380px & right 160px) */
+    .cap-wrap {
+      position: absolute;
+      top: 1345px;
+      left: 72px;
+      width: 838px;
+      display: flex;
+      justify-content: center;
+      z-index: 45;
+    }
+    .cap-pill {
+      background: rgba(14, 23, 23, 0.92);
+      color: #FFFFFF;
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.32;
+      text-align: center;
+      padding: 18px 30px;
+      border-radius: 24px;
+      border: 2px solid rgba(255, 184, 0, 0.45);
+      box-shadow: 0 14px 36px rgba(0,0,0,0.25);
+    }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="34.5" data-width="1080" data-height="1920">
+    <div class="bg-canvas" data-layout-ignore></div>
+
+    <!-- Persistent Brand Bar -->
+    <div class="brand-bar">
+      <div class="brand-mark">
+        <img src="assets/brand/logo.png" alt="Logo petepete" />
+        <span>petepete</span>
+      </div>
+      <div class="step-badge">Gratis · Tanpa Login</div>
+    </div>
+
+    <!-- SCENE 1: HOOK WA RIBET (0.0 - 4.8s) -->
+    <div id="s1" class="clip" data-start="0" data-duration="4.85" data-track-index="1">
+      <div class="scene-inner" id="s1-inner">
+        <div class="stage">
+          <h1 class="headline" id="s1-h1">Abis main bareng, grup WA malah <span class="accent">ribet nagih?</span></h1>
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            <div class="wa-bubble" id="s1-b1">
+              <div class="wa-sender">Dimas · 21.14</div>
+              Tadi lapangan Rp 500rb udah gue talangin ya, jadi per orang berapa?
+            </div>
+            <div class="wa-bubble warn" id="s1-b2">
+              <div class="wa-sender" style="color:#C23F0A;">Budi · 21.18</div>
+              Eh siapa aja yang ikut tadi? Rekeningnya yang mana bro?
+            </div>
+          </div>
+          <div class="piko-row" id="s1-piko">
+            <img src="assets/brand/piko.png" alt="Piko" />
+            <div>
+              <div class="p-title">Piko siap bantu!</div>
+              <div class="p-body">Nggak perlu rekap manual lagi di chat.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENE 2: BRAND REVEAL (4.8 - 7.4s) -->
+    <div id="s2" class="clip" data-start="4.8" data-duration="2.65" data-track-index="2">
+      <div class="scene-inner" id="s2-inner">
+        <div class="stage">
+          <div class="hero-card" id="s2-card">
+            <img src="assets/brand/logo.png" alt="petepete" style="width:200px;height:200px;object-fit:contain;" />
+            <div class="font-display" style="font-size:84px;font-weight:800;color:var(--teal);letter-spacing:-0.03em;">petepete</div>
+            <div class="pill-gold">Patungan bareng, nggak perlu ribet</div>
+            <img src="assets/brand/piko.png" alt="Piko" style="width:210px;height:210px;object-fit:contain;margin-top:8px;" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENE 3: RSVP TANPA LOGIN (7.35 - 12.5s) -->
+    <div id="s3" class="clip" data-start="7.35" data-duration="5.2" data-track-index="3">
+      <div class="scene-inner" id="s3-inner">
+        <div class="stage">
+          <h2 class="headline" id="s3-h2">1. Kirim Link Absen, <span class="teal">Tanpa Login</span></h2>
+          <div class="card" id="s3-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="font-size:22px;font-weight:700;color:var(--coral);">Futsal Kamis Malam</div>
+                <div class="font-display" style="font-size:38px;font-weight:800;margin-top:4px;">Konfirmasi Kehadiran</div>
+              </div>
+              <span class="pill-ok num">10 Ikut</span>
+            </div>
+            <div class="chip-grid" id="s3-grid">
+              <div class="chip-item"><span>Dimas</span><span class="pill-ok">Ikut</span></div>
+              <div class="chip-item"><span>Andi</span><span class="pill-ok">Ikut</span></div>
+              <div class="chip-item"><span>Budi</span><span class="pill-ok">Ikut</span></div>
+              <div class="chip-item"><span>Citra</span><span class="pill-ok">Ikut</span></div>
+              <div class="chip-item"><span>Fajar</span><span class="pill-ok">Ikut</span></div>
+              <div class="chip-item"><span>+5 Teman</span><span class="pill-ok">Ikut</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENE 4: CATAT BIAYA & PENALANG (12.48 - 17.25s) -->
+    <div id="s4" class="clip" data-start="12.48" data-duration="4.8" data-track-index="4">
+      <div class="scene-inner" id="s4-inner">
+        <div class="stage">
+          <h2 class="headline" id="s4-h2">2. Catat Biaya &amp; <span class="accent">Siapa Penalang</span></h2>
+          <div class="card" id="s4-card">
+            <div style="font-size:24px;font-weight:700;color:var(--muted);">Pos Biaya Sesi</div>
+            <div style="margin-top:18px;padding:24px;background:#FAF9F7;border:2px solid var(--border);border-radius:24px;display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div class="font-display" style="font-size:34px;font-weight:800;">Sewa Lapangan + Air</div>
+                <div style="font-size:24px;color:var(--teal);font-weight:700;margin-top:6px;">Ditalangi oleh: Dimas</div>
+              </div>
+              <div class="font-display num" style="font-size:42px;font-weight:800;color:var(--coral);">Rp 500.000</div>
+            </div>
+            <div style="margin-top:20px;display:flex;justify-content:space-between;align-items:center;padding:18px 24px;background:var(--mint);border-radius:20px;">
+              <span style="font-size:24px;font-weight:700;color:var(--teal);">Peserta Ditagih</span>
+              <span class="font-display num" style="font-size:30px;font-weight:800;color:var(--teal);">10 Orang · Bagi Rata</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENE 5: PIKO HITUNG OTOMATIS (17.22 - 24.85s) -->
+    <div id="s5" class="clip" data-start="17.22" data-duration="7.65" data-track-index="5">
+      <div class="scene-inner" id="s5-inner">
+        <div class="stage">
+          <div class="piko-row" id="s5-piko">
+            <img src="assets/brand/hitung.png" alt="Piko menghitung" />
+            <div>
+              <div class="p-title">Piko Hitung Otomatis!</div>
+              <div class="p-body">Bagian penalang langsung dipotong dari total talangannya.</div>
+            </div>
+          </div>
+          <div class="card" id="s5-card">
+            <div style="font-size:24px;font-weight:700;color:var(--muted);">Pratinjau Tagihan Sesi</div>
+            <div class="metric-grid">
+              <div class="metric-box">
+                <div class="metric-label">Patungan Per Orang</div>
+                <div class="metric-val num">Rp 50.000</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-label">Perlu Diganti ke Dimas</div>
+                <div class="metric-val teal num">Rp 450.000</div>
+              </div>
+            </div>
+            <div style="margin-top:20px;padding:18px 24px;background:var(--success-bg);border-radius:20px;display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:24px;font-weight:700;color:var(--success);">Dimas (Penalang)</span>
+              <span class="font-display num" style="font-size:28px;font-weight:800;color:var(--success);">Tagihan Rp 0 · Terima +Rp 450rb</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENE 6: SHARE WA & LUNAS (24.85 - 29.1s) -->
+    <div id="s6" class="clip" data-start="24.85" data-duration="4.28" data-track-index="6">
+      <div class="scene-inner" id="s6-inner">
+        <div class="stage">
+          <h2 class="headline" id="s6-h2">3. Share WA &amp; <span class="teal">Pantau Lunas</span></h2>
+          <div class="card" id="s6-card">
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="chip-item"><span>Andi · Transfer Bank</span><span class="pill-ok">Lunas</span></div>
+              <div class="chip-item"><span>Budi · QRIS</span><span class="pill-ok">Lunas</span></div>
+              <div class="chip-item"><span>Citra · Tunai</span><span class="pill-ok">Lunas</span></div>
+            </div>
+            <div class="piko-row" style="margin-top:22px;">
+              <img src="assets/brand/sukses.png" alt="Piko sukses" style="width:110px;height:110px;" />
+              <div>
+                <div class="p-title">Semua Tercatat Rapi!</div>
+                <div class="p-body">Buku Kas 3-Akun selalu cocok sampai Rp 0.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENE 7: CTA CLOSING (29.08 - 34.5s) -->
+    <div id="s7" class="clip" data-start="29.08" data-duration="5.42" data-track-index="7">
+      <div class="scene-inner" id="s7-inner">
+        <div class="stage">
+          <div class="hero-card" id="s7-card">
+            <div style="display:flex;align-items:center;gap:24px;">
+              <img src="assets/brand/logo.png" alt="Logo" style="width:120px;height:120px;object-fit:contain;" />
+              <img src="assets/brand/sukses.png" alt="Piko" style="width:170px;height:170px;object-fit:contain;" />
+            </div>
+            <div class="font-display" style="font-size:66px;font-weight:800;color:var(--ink);line-height:1.08;">
+              Coba Simulasi <span style="color:var(--coral);">Bareng Piko</span>
+            </div>
+            <div style="font-size:28px;font-weight:600;color:var(--muted);">
+              Gratis untuk grup rutin &amp; acara bareng
+            </div>
+            <div class="cta-url">petepete.zaycho.id/?demo=minisoccer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Baked-in Safe-Zone Captions -->
+    
+      <div id="cap-1" class="clip" data-start="0.1" data-duration="4.68" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-1-inner">
+          <div class="cap-pill">Abis main bareng, grup WA malah ribet nagih patungan?</div>
+        </div>
+      </div>
+
+      <div id="cap-2" class="clip" data-start="4.8" data-duration="2.52" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-2-inner">
+          <div class="cap-pill">Kenalan sama petepete!</div>
+        </div>
+      </div>
+
+      <div id="cap-3" class="clip" data-start="7.35" data-duration="5.1" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-3-inner">
+          <div class="cap-pill">Kirim link absen, teman pilih nama tanpa perlu login.</div>
+        </div>
+      </div>
+
+      <div id="cap-4" class="clip" data-start="12.48" data-duration="4.7" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-4-inner">
+          <div class="cap-pill">Catat biaya lapangan Rp 500rb & siapa yang nalangin.</div>
+        </div>
+      </div>
+
+      <div id="cap-5" class="clip" data-start="17.22" data-duration="7.58" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-5-inner">
+          <div class="cap-pill">Piko hitung otomatis Rp 50rb/orang + sisa ganti penalang.</div>
+        </div>
+      </div>
+
+      <div id="cap-6" class="clip" data-start="24.85" data-duration="4.2" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-6-inner">
+          <div class="cap-pill">Bagikan ke WhatsApp, pantau siapa yang sudah lunas.</div>
+        </div>
+      </div>
+
+      <div id="cap-7" class="clip" data-start="29.08" data-duration="4.82" data-track-index="40" data-layout-allow-caption-zone>
+        <div class="cap-wrap" id="cap-7-inner">
+          <div class="cap-pill">Coba gratis sekarang di petepete.zaycho.id!</div>
+        </div>
+      </div>
+
+    <!-- Audio Mix: Voiceover + Ducked BGM + Timed Offline SFX -->
+    <audio id="vo-promo" class="clip" src="assets/audio/promo-vo.mp3" data-start="0" data-duration="33.4" data-volume="1.0" data-track-index="50"></audio>
+    <audio id="bgm-promo" class="clip" src="assets/audio/bgm-warm-upbeat.mp3" data-start="0" data-duration="34.5" data-volume="0.16" data-fade-in="0.5" data-fade-out="1.6" data-track-index="51"></audio>
+    <audio id="sfx-1" class="clip" src="assets/audio/notification.mp3" data-start="0.4" data-duration="1.2" data-volume="0.35" data-track-index="52"></audio>
+    <audio id="sfx-2" class="clip" src="assets/audio/whoosh-short.mp3" data-start="4.8" data-duration="0.8" data-volume="0.35" data-track-index="53"></audio>
+    <audio id="sfx-3" class="clip" src="assets/audio/pop.mp3" data-start="7.6" data-duration="0.6" data-volume="0.32" data-track-index="54"></audio>
+    <audio id="sfx-4" class="clip" src="assets/audio/click-soft.mp3" data-start="12.7" data-duration="0.5" data-volume="0.35" data-track-index="55"></audio>
+    <audio id="sfx-5" class="clip" src="assets/audio/ping.mp3" data-start="17.5" data-duration="0.9" data-volume="0.32" data-track-index="56"></audio>
+    <audio id="sfx-6" class="clip" src="assets/audio/chime.mp3" data-start="25.0" data-duration="1.0" data-volume="0.32" data-track-index="57"></audio>
+    <audio id="sfx-7" class="clip" src="assets/audio/sparkle.mp3" data-start="29.3" data-duration="1.4" data-volume="0.35" data-track-index="58"></audio>
+  </div>
+
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+
+      // Scene 1
+      tl.fromTo("#s1-h1", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 0.1);
+      tl.fromTo("#s1-b1", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out" }, 0.6);
+      tl.fromTo("#s1-b2", { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out" }, 1.7);
+      tl.fromTo("#s1-piko", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.4)" }, 2.8);
+      tl.to("#s1-inner", { opacity: 0, duration: 0.25 }, 4.55);
+
+      // Scene 2
+      tl.fromTo("#s2-card", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.4)" }, 4.85);
+      tl.to("#s2-inner", { opacity: 0, duration: 0.22 }, 7.15);
+
+      // Scene 3
+      tl.fromTo("#s3-h2", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 7.4);
+      tl.fromTo("#s3-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 7.7);
+      tl.to("#s3-inner", { opacity: 0, duration: 0.22 }, 12.25);
+
+      // Scene 4
+      tl.fromTo("#s4-h2", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 12.52);
+      tl.fromTo("#s4-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 12.82);
+      tl.to("#s4-inner", { opacity: 0, duration: 0.22 }, 17.0);
+
+      // Scene 5
+      tl.fromTo("#s5-piko", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.3)" }, 17.28);
+      tl.fromTo("#s5-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 17.85);
+      tl.to("#s5-inner", { opacity: 0, duration: 0.22 }, 24.6);
+
+      // Scene 6
+      tl.fromTo("#s6-h2", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 24.9);
+      tl.fromTo("#s6-card", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 25.2);
+      tl.to("#s6-inner", { opacity: 0, duration: 0.22 }, 28.88);
+
+      // Scene 7
+      tl.fromTo("#s7-card", { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.4)" }, 29.15);
+
+      // Captions
+      tl.fromTo("#cap-1-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.1);
+tl.to("#cap-1-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 4.6);
+      tl.fromTo("#cap-2-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 4.8);
+tl.to("#cap-2-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 7.14);
+      tl.fromTo("#cap-3-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 7.35);
+tl.to("#cap-3-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 12.27);
+      tl.fromTo("#cap-4-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 12.48);
+tl.to("#cap-4-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 17.0);
+      tl.fromTo("#cap-5-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 17.22);
+tl.to("#cap-5-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 24.62);
+      tl.fromTo("#cap-6-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 24.85);
+tl.to("#cap-6-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 28.87);
+      tl.fromTo("#cap-7-inner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, 29.08);
+tl.to("#cap-7-inner", { opacity: 0, y: -6, duration: 0.16, ease: "power2.in" }, 33.72);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+    })();
+  </script>
+</body>
+</html>

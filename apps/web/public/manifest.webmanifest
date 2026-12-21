@@ -1,36 +1,36 @@
 {
   "id": "/",
   "name": "Petepete: Patungan & Kas Grup",
-  "short_name": "Petepete",
-  "description": "Manajemen patungan biaya kelompok dan buku kas transparan untuk grup rutin maupun acara bersama.",
+  "short_name": "petepete",
+  "description": "Patungan bareng, urusan uang nggak perlu ribet. Bagi tagihan, pantau cicilan, dan Buku Kas 3-Akun transparan tanpa login.",
   "lang": "id",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F4F2EC",
-  "theme_color": "#0B6B53",
+  "background_color": "#FAF9F7",
+  "theme_color": "#003F40",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/icon-192.png?v=4",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/icon-512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-192.png",
+      "src": "/icons/icon-maskable-192.png?v=4",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/icons/icon-maskable-512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
