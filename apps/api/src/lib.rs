@@ -142,6 +142,10 @@ fn build_router(env: Arc<Env>) -> Router {
             post(routes::payments::record_kas_expense),
         )
         .route(
+            "/api/groups/{gid}/kas-batch",
+            post(routes::payments::record_kas_batch),
+        )
+        .route(
             "/api/groups/{gid}/balances",
             get(routes::ledger::get_group_balances),
         )

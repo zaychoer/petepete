@@ -32,6 +32,12 @@
     buildShareGroupMessage,
     buildWaUrl,
   } from '../lib/whatsapp';
+  import {
+    createBlankKasSheetRow,
+    formatIsoToDmy,
+    parseKasSheetPaste,
+    type KasSheetDraftRow,
+  } from '../lib/kasSheet';
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import SwapIcon from '../components/SwapIcon.svelte';
@@ -143,6 +149,7 @@
   let showKasModal = $state(false);
   let kasAmount = $state('');
   let kasReason = $state('');
+  let kasDate = $state('');
   let kasSaving = $state(false);
   let kasModalErr = $state<string | null>(null);
 
@@ -150,8 +157,20 @@
   let showKasIncomeModal = $state(false);
   let kasIncomeAmount = $state('');
   let kasIncomeReason = $state('');
+  let kasIncomeDate = $state('');
   let kasIncomeSaving = $state(false);
   let kasIncomeModalErr = $state<string | null>(null);
+
+  // Mode tampilan Buku Kas: 'table' (Laporan Kas ala Google Sheet) vs 'cards' (Riwayat 3-akun)
+  let ledgerViewMode = $state<'table' | 'cards'>('table');
+
+  // Modal Input Tabel Kas massal ala Google Sheet (POST /api/groups/:gid/kas-batch)
+  let showKasSheetModal = $state(false);
+  let kasSheetPaste = $state('');
+  let kasSheetRows = $state<KasSheetDraftRow[]>([]);
+  let kasSheetNotice = $state<string | null>(null);
+  let kasSheetErr = $state<string | null>(null);
+  let kasSheetSaving = $state(false);
 
   // Modal Catat Penggantian Penalang (PP-PAY-03)
   let reimbTarget = $state<MemberBalanceSummary | null>(null);
@@ -394,6 +413,7 @@
   function openKasExpenseModal() {
     kasAmount = '';
     kasReason = '';
+    kasDate = todayLocalIso();
     kasModalErr = null;
     showKasModal = true;
   }
@@ -421,11 +441,16 @@
       await apiRequest(`/api/groups/${groupId}/kas-expenses`, {
         method: 'POST',
         headers: { 'Idempotency-Key': newIdempotencyKey() },
-        body: JSON.stringify({ amount: amt, reason: kasReason.trim() }),
+        body: JSON.stringify({
+          amount: amt,
+          reason: kasReason.trim(),
+          entry_date: kasDate.trim() || null,
+        }),
       });
       showKasModal = false;
       kasAmount = '';
       kasReason = '';
+      kasDate = '';
       ledgerMsg = `Pengeluaran kas sebesar ${formatRupiah(amt)} tercatat di buku kas.`;
       showToast(`Pengeluaran kas ${formatRupiah(amt)} tercatat.`);
       await loadAll(true);
@@ -442,6 +467,7 @@
       balances && balances.kas_balance === 0 && ledgerItems.length === 0
         ? 'Saldo kas awal (pindahan dari Google Sheet)'
         : '';
+    kasIncomeDate = todayLocalIso();
     kasIncomeModalErr = null;
     showKasIncomeModal = true;
   }
@@ -466,11 +492,16 @@
       await apiRequest(`/api/groups/${groupId}/kas-incomes`, {
         method: 'POST',
         headers: { 'Idempotency-Key': newIdempotencyKey() },
-        body: JSON.stringify({ amount: amt, reason: kasIncomeReason.trim() }),
+        body: JSON.stringify({
+          amount: amt,
+          reason: kasIncomeReason.trim(),
+          entry_date: kasIncomeDate.trim() || null,
+        }),
       });
       showKasIncomeModal = false;
       kasIncomeAmount = '';
       kasIncomeReason = '';
+      kasIncomeDate = '';
       ledgerMsg = `Pemasukan kas sebesar ${formatRupiah(amt)} tercatat di Buku Kas Grup.`;
       showToast(`Saldo kas bertambah +${formatRupiah(amt)}.`);
       await loadAll(true);
@@ -481,6 +512,230 @@
       kasIncomeSaving = false;
     }
   }
+
+  function openKasSheetModal() {
+    kasSheetPaste = '';
+    kasSheetNotice = null;
+    kasSheetErr = null;
+    kasSheetRows = [
+      createBlankKasSheetRow(0),
+      createBlankKasSheetRow(1),
+      createBlankKasSheetRow(2),
+    ];
+    showKasSheetModal = true;
+  }
+
+  function addKasSheetRows(count = 1) {
+    const start = kasSheetRows.length;
+    const added = Array.from({ length: count }, (_, i) => createBlankKasSheetRow(start + i));
+    kasSheetRows = [...kasSheetRows, ...added];
+  }
+
+  function removeKasSheetRow(id: string) {
+    const next = kasSheetRows.filter((r) => r.id !== id);
+    kasSheetRows = next.length > 0 ? next : [createBlankKasSheetRow(0)];
+  }
+
+  function clearKasSheetRows() {
+    kasSheetPaste = '';
+    kasSheetNotice = null;
+    kasSheetErr = null;
+    kasSheetRows = [
+      createBlankKasSheetRow(0),
+      createBlankKasSheetRow(1),
+      createBlankKasSheetRow(2),
+    ];
+  }
+
+  function applyKasSheetPaste(rawOverride?: string) {
+    const text = (rawOverride ?? kasSheetPaste).trim();
+    kasSheetErr = null;
+    kasSheetNotice = null;
+    if (!text) {
+      kasSheetErr = 'Tempel dulu baris data dari Google Sheet atau Excel di kotak di atas.';
+      return;
+    }
+    const parsed = parseKasSheetPaste(text);
+    if (parsed.rows.length === 0) {
+      kasSheetErr =
+        'Tidak ada baris mutasi kas yang terbaca. Pastikan ada kolom Keterangan dan Debit atau Kredit.';
+      return;
+    }
+    kasSheetRows = parsed.rows.slice(0, 100);
+    const notes: string[] = [`${kasSheetRows.length} baris berhasil dimuat ke tabel.`];
+    if (parsed.rows.length > 100) {
+      notes.push('Dibatasi 100 baris pertama per simpan.');
+    }
+    if (parsed.roundedCount > 0) {
+      notes.push(
+        `${parsed.roundedCount} nominal desimal (sen) dibulatkan otomatis ke Rupiah terdekat.`,
+      );
+    }
+    if (parsed.clampedDates.length > 0) {
+      const sample = parsed.clampedDates
+        .slice(0, 2)
+        .map((d) => `${d.raw} -> ${formatIsoToDmy(d.normalized)}`)
+        .join(', ');
+      notes.push(`Tanggal kalender disesuaikan otomatis (${sample}).`);
+    }
+    kasSheetNotice = notes.join(' ');
+    kasSheetPaste = '';
+  }
+
+  const kasSheetComputed = $derived.by(() => {
+    const startBalance = balances?.kas_balance ?? 0;
+    let running = startBalance;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    let validCount = 0;
+    let hasNegative = false;
+
+    const rows = kasSheetRows.map((row) => {
+      const debit = parseRupiahInput(row.debit_input) ?? 0;
+      const credit = parseRupiahInput(row.credit_input) ?? 0;
+      const hasContent = row.description.trim().length > 0 || debit > 0 || credit > 0;
+      if (hasContent && row.description.trim().length > 0 && (debit > 0 || credit > 0)) {
+        validCount += 1;
+      }
+      totalDebit += debit;
+      totalCredit += credit;
+      running += debit - credit;
+      if (running < 0) hasNegative = true;
+      return {
+        row,
+        debit,
+        credit,
+        runningBalance: running,
+        hasContent,
+      };
+    });
+
+    return {
+      rows,
+      startBalance,
+      totalDebit,
+      totalCredit,
+      endBalance: running,
+      validCount,
+      hasNegative,
+    };
+  });
+
+  async function submitKasSheetBatch(e: SubmitEvent) {
+    e.preventDefault();
+    if (kasSheetSaving) return;
+    kasSheetErr = null;
+
+    const filled = kasSheetComputed.rows.filter((r) => r.hasContent);
+    if (filled.length === 0) {
+      kasSheetErr = 'Isi minimal 1 baris mutasi kas (Keterangan dan Debit atau Kredit).';
+      return;
+    }
+    if (filled.length > 100) {
+      kasSheetErr = 'Maksimal 100 baris per sekali simpan.';
+      return;
+    }
+
+    const payloadRows: Array<{
+      entry_date: string | null;
+      description: string;
+      debit: number;
+      credit: number;
+    }> = [];
+
+    let simBalance = balances?.kas_balance ?? 0;
+    for (let i = 0; i < filled.length; i += 1) {
+      const item = filled[i];
+      const no = i + 1;
+      const desc = item.row.description.trim();
+      if (!desc) {
+        kasSheetErr = `Keterangan pada baris ke-${no} belum diisi.`;
+        return;
+      }
+      if (item.debit === 0 && item.credit === 0) {
+        kasSheetErr = `Baris ke-${no} ("${desc}") harus memiliki nominal Debit atau Kredit lebih dari Rp0.`;
+        return;
+      }
+      if (item.debit === item.credit) {
+        kasSheetErr = `Baris ke-${no} ("${desc}") memiliki Debit dan Kredit yang sama (selisih Rp0).`;
+        return;
+      }
+      simBalance += item.debit - item.credit;
+      if (simBalance < 0) {
+        kasSheetErr = `Baris ke-${no} ("${desc}") membuat saldo kas minus (${formatRupiah(simBalance)}). Catat saldo awal atau Debit terlebih dahulu.`;
+        return;
+      }
+      payloadRows.push({
+        entry_date: item.row.entry_date.trim() || null,
+        description: desc,
+        debit: item.debit,
+        credit: item.credit,
+      });
+    }
+
+    kasSheetSaving = true;
+    ledgerMsg = null;
+    ledgerInfo = null;
+    try {
+      const res = await apiRequest<{
+        imported_count: number;
+        kas_balance: number;
+      }>(`/api/groups/${groupId}/kas-batch`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': newIdempotencyKey() },
+        body: JSON.stringify({ rows: payloadRows }),
+      });
+      showKasSheetModal = false;
+      ledgerViewMode = 'table';
+      ledgerMsg = `${res.imported_count} baris mutasi kas berhasil disimpan. Saldo Kas Grup kini ${formatRupiah(res.kas_balance)}.`;
+      showToast(`${res.imported_count} baris mutasi kas tersimpan.`);
+      await loadAll(true);
+    } catch (err) {
+      kasSheetErr =
+        err instanceof ApiClientError ? err.message : 'Gagal menyimpan tabel mutasi kas.';
+    } finally {
+      kasSheetSaving = false;
+    }
+  }
+
+  // Baris tampilan Laporan Kas kronologis ala Google Sheet (hanya transaksi yang memengaruhi akun kas)
+  const kasReportTable = $derived.by(() => {
+    const kasTxns = [...ledgerItems]
+      .filter((txn) => txn.entries.some((e) => e.account === 'kas' && e.amount !== 0))
+      .reverse();
+
+    let running = 0;
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const rows = kasTxns.map((txn, idx) => {
+      const kasDelta = txn.entries
+        .filter((e) => e.account === 'kas')
+        .reduce((sum, e) => sum + e.amount, 0);
+      const debit = kasDelta > 0 ? kasDelta : 0;
+      const credit = kasDelta < 0 ? Math.abs(kasDelta) : 0;
+      totalDebit += debit;
+      totalCredit += credit;
+      running += kasDelta;
+      const label =
+        txn.reason && txn.reason.trim().length > 0 ? txn.reason.trim() : txn.summary_text;
+      return {
+        no: idx + 1,
+        txn,
+        dateLabel: formatIsoToDmy(txn.created_at),
+        description: label,
+        debit,
+        credit,
+        balance: running,
+      };
+    });
+
+    return {
+      rows,
+      totalDebit,
+      totalCredit,
+      endBalance: running,
+    };
+  });
 
   function openReimburseModal(m: MemberBalanceSummary) {
     reimbTarget = m;
@@ -1778,11 +2033,19 @@
               <div class="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  class="btn btn-primary min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
+                  onclick={openKasSheetModal}
+                >
+                  <Icon name="receipt" size={14} />
+                  <span>Input Tabel Kas (Sheet)</span>
+                </button>
+                <button
+                  type="button"
                   class="btn btn-outline btn-success min-h-11 rounded-xl px-3.5 text-xs font-semibold gap-1.5"
                   onclick={openKasIncomeModal}
                 >
                   <Icon name="plus" size={14} />
-                  <span>Input Kas Awal / Masuk</span>
+                  <span>Kas Masuk</span>
                 </button>
                 <button
                   type="button"
@@ -1790,7 +2053,7 @@
                   disabled={balances.kas_balance <= 0}
                   onclick={openKasExpenseModal}
                 >
-                  - Pengeluaran Kas
+                  - Kas Keluar
                 </button>
               </div>
             </div>
@@ -1798,14 +2061,14 @@
             {#if balances.kas_balance === 0 && ledgerItems.length === 0}
               <div class="border-b border-base-300/70 bg-primary/5 px-4 py-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span class="text-base-content/85">
-                  Pindahan dari Google Sheet atau sudah punya saldo kas sebelumnya? Catat di sini agar saldo Kas Grup &amp; Dana di Bendahara langsung sesuai.
+                  Pindahan dari Google Sheet? Tempel langsung tabel <strong>NO · TGL · KETERANGAN · DEBIT · KREDIT · SALDO</strong> atau ketik per baris agar laporan kas langsung rapi.
                 </span>
                 <button
                   type="button"
                   class="btn btn-primary btn-xs min-h-9 rounded-lg px-3 font-semibold"
-                  onclick={openKasIncomeModal}
+                  onclick={openKasSheetModal}
                 >
-                  + Input Saldo Kas Sebelumnya
+                  + Impor / Input Tabel Kas
                 </button>
               </div>
             {/if}
@@ -1876,38 +2139,146 @@
 
         <div class="pt-inset-group overflow-hidden">
           <div class="flex flex-col gap-3 border-b border-base-300/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <h2 class="font-display text-base font-bold text-base-content">Riwayat Buku Kas</h2>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <select
-                aria-label="Filter riwayat berdasarkan anggota"
-                class="select min-h-11 w-full rounded-xl text-xs sm:w-40"
-                bind:value={ledgerFilterMember}
-                onchange={applyLedgerFilters}
-              >
-                <option value="">Semua anggota</option>
-                {#each members as m}
-                  <option value={m.id}>{m.display_name}</option>
-                {/each}
-              </select>
-              <select
-                aria-label="Filter riwayat berdasarkan jenis transaksi"
-                class="select min-h-11 w-full rounded-xl text-xs sm:w-40"
-                bind:value={ledgerFilterKind}
-                onchange={applyLedgerFilters}
-              >
-                <option value="">Semua jenis</option>
-                <option value="session_issue">Terbit Tagihan</option>
-                <option value="session_revision">Revisi Tagihan</option>
-                <option value="bill_payment">Pembayaran</option>
-                <option value="reimbursement">Penggantian</option>
-                <option value="kas_income">Pemasukan Kas</option>
-                <option value="kas_expense">Pengeluaran Kas</option>
-                <option value="reversal">Koreksi</option>
-              </select>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h2 class="font-display text-base font-bold text-base-content">Laporan &amp; Riwayat Buku Kas</h2>
+              <div class="inline-flex rounded-xl bg-base-200/80 p-1 text-xs" role="group" aria-label="Mode tampilan buku kas">
+                <button
+                  type="button"
+                  class={ledgerViewMode === 'table'
+                    ? 'rounded-lg bg-base-100 px-3 py-1.5 font-semibold text-base-content shadow-xs'
+                    : 'rounded-lg px-3 py-1.5 font-medium text-base-content/70 hover:text-base-content'}
+                  onclick={() => (ledgerViewMode = 'table')}
+                >
+                  Tabel Kas
+                </button>
+                <button
+                  type="button"
+                  class={ledgerViewMode === 'cards'
+                    ? 'rounded-lg bg-base-100 px-3 py-1.5 font-semibold text-base-content shadow-xs'
+                    : 'rounded-lg px-3 py-1.5 font-medium text-base-content/70 hover:text-base-content'}
+                  onclick={() => (ledgerViewMode = 'cards')}
+                >
+                  Riwayat Detail
+                </button>
+              </div>
             </div>
+            {#if ledgerViewMode === 'cards'}
+              <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <select
+                  aria-label="Filter riwayat berdasarkan anggota"
+                  class="select min-h-11 w-full rounded-xl text-xs sm:w-40"
+                  bind:value={ledgerFilterMember}
+                  onchange={applyLedgerFilters}
+                >
+                  <option value="">Semua anggota</option>
+                  {#each members as m}
+                    <option value={m.id}>{m.display_name}</option>
+                  {/each}
+                </select>
+                <select
+                  aria-label="Filter riwayat berdasarkan jenis transaksi"
+                  class="select min-h-11 w-full rounded-xl text-xs sm:w-40"
+                  bind:value={ledgerFilterKind}
+                  onchange={applyLedgerFilters}
+                >
+                  <option value="">Semua jenis</option>
+                  <option value="session_issue">Terbit Tagihan</option>
+                  <option value="session_revision">Revisi Tagihan</option>
+                  <option value="bill_payment">Pembayaran</option>
+                  <option value="reimbursement">Penggantian</option>
+                  <option value="kas_income">Pemasukan Kas</option>
+                  <option value="kas_expense">Pengeluaran Kas</option>
+                  <option value="reversal">Koreksi</option>
+                </select>
+              </div>
+            {/if}
           </div>
 
-          {#if ledgerItems.length === 0}
+          {#if ledgerViewMode === 'table'}
+            {#if kasReportTable.rows.length === 0}
+              <div class="p-6 text-center text-sm text-base-content/70">
+                <p>Belum ada mutasi Kas Grup. Gunakan tombol <strong>Input Tabel Kas (Sheet)</strong> di atas untuk menempel data dari Google Sheet atau menambah baris baru.</p>
+              </div>
+            {:else}
+              {#if ledgerNextCursor}
+                <div class="border-b border-base-300/70 bg-warning/10 px-4 py-2.5 text-xs text-base-content/80 flex flex-wrap items-center justify-between gap-2">
+                  <span>Menampilkan {kasReportTable.rows.length} mutasi kas termuat. Muat halaman berikutnya agar total saldo kumulatif lengkap.</span>
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-xs min-h-8 rounded-lg px-3 font-semibold"
+                    disabled={ledgerLoadingMore}
+                    onclick={loadMoreLedger}
+                  >
+                    {ledgerLoadingMore ? 'Memuat…' : 'Muat Lebih Banyak'}
+                  </button>
+                </div>
+              {/if}
+              <div class="overflow-x-auto">
+                <table class="table table-sm w-full text-xs">
+                  <thead>
+                    <tr class="border-b border-base-300 bg-base-200/70 text-base-content/85">
+                      <th class="w-10 text-center font-bold">NO</th>
+                      <th class="w-28 whitespace-nowrap font-bold">TGL</th>
+                      <th class="min-w-48 font-bold">KETERANGAN</th>
+                      <th class="w-32 text-right font-bold">DEBIT (Rp)</th>
+                      <th class="w-32 text-right font-bold">KREDIT (Rp)</th>
+                      <th class="w-36 text-right font-bold">SALDO (Rp)</th>
+                      <th class="w-20 text-right font-bold">AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-base-300/60">
+                    {#each kasReportTable.rows as r (r.txn.id)}
+                      <tr class={r.txn.is_reversed ? 'opacity-55 line-through' : 'hover:bg-base-200/35'}>
+                        <td class="num text-center text-base-content/70">{r.no}</td>
+                        <td class="num whitespace-nowrap text-base-content/80">{r.dateLabel}</td>
+                        <td class="font-medium text-base-content">{r.description}</td>
+                        <td class="num text-right font-medium text-success">
+                          {r.debit > 0 ? formatRupiahInput(r.debit) : ''}
+                        </td>
+                        <td class="num text-right font-medium text-warning">
+                          {r.credit > 0 ? formatRupiahInput(r.credit) : ''}
+                        </td>
+                        <td class="num text-right font-bold text-base-content">
+                          {formatRupiahInput(r.balance)}
+                        </td>
+                        <td class="text-right">
+                          {#if r.txn.can_reverse}
+                            <button
+                              type="button"
+                              aria-label={`Koreksi baris ${r.description}`}
+                              class="btn btn-ghost btn-xs rounded-lg text-error font-semibold"
+                              onclick={() => openReverseModal(r.txn)}
+                            >
+                              Koreksi
+                            </button>
+                          {:else}
+                            <span class="text-base-content/40">-</span>
+                          {/if}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                  <tfoot>
+                    <tr class="border-t-2 border-base-300 bg-base-200/60 font-bold text-base-content">
+                      <td colspan="3" class="text-right uppercase tracking-wide text-[11px] text-base-content/75">
+                        Total
+                      </td>
+                      <td class="num text-right text-success">
+                        {formatRupiahInput(kasReportTable.totalDebit)}
+                      </td>
+                      <td class="num text-right text-warning">
+                        {formatRupiahInput(kasReportTable.totalCredit)}
+                      </td>
+                      <td class="num text-right text-base-content">
+                        {formatRupiah(kasReportTable.endBalance)}
+                      </td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            {/if}
+          {:else if ledgerItems.length === 0}
             <p class="p-5 text-sm text-base-content/70">
               Belum ada transaksi buku kas yang cocok dengan filter ini.
             </p>
@@ -2436,6 +2807,237 @@
     {@render createScheduleForm(true)}
   </Modal>
 
+  <!-- Fluid Sheet: Input Tabel Kas Massal ala Google Sheet -->
+  <Modal
+    open={showKasSheetModal}
+    label="Input tabel kas ala Google Sheet"
+    boxClass="sm:max-w-4xl"
+    onClose={() => (showKasSheetModal = false)}
+  >
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 class="font-display text-lg font-bold text-base-content">Input Tabel Kas (Ala Google Sheet)</h2>
+        <p class="mt-0.5 text-xs text-base-content/75">
+          Tempel langsung dari Google Sheet / Excel atau ketik baris per baris. Saldo kas saat ini:
+          <strong class="num text-base-content">{formatRupiah(balances?.kas_balance ?? 0)}</strong>.
+        </p>
+      </div>
+    </div>
+
+    <!-- Area Tempel dari Google Sheet -->
+    <div class="mt-3 rounded-2xl border border-base-300/80 bg-base-200/40 p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <label for="gd-kas-sheet-paste" class="text-xs font-semibold text-base-content/85">
+          Tempel Langsung dari Google Sheet / Excel (opsional)
+        </label>
+        <button
+          type="button"
+          class="btn btn-outline btn-primary btn-xs min-h-9 rounded-lg px-3 font-semibold"
+          disabled={!kasSheetPaste.trim()}
+          onclick={() => applyKasSheetPaste()}
+        >
+          Muat ke Tabel
+        </button>
+      </div>
+      <textarea
+        id="gd-kas-sheet-paste"
+        rows={2}
+        class="textarea mt-2 w-full rounded-xl text-xs leading-relaxed"
+        placeholder="Blok baris di Google Sheet (NO, TGL, KETERANGAN, JML, DEBIT, KREDIT, SALDO) lalu Ctrl+V / Cmd+V di sini..."
+        bind:value={kasSheetPaste}
+        onpaste={(e) => {
+          const text = e.clipboardData?.getData('text');
+          if (text && (text.includes('\t') || text.includes('\n'))) {
+            e.preventDefault();
+            applyKasSheetPaste(text);
+          }
+        }}
+      ></textarea>
+      <p class="mt-1.5 text-[11px] text-base-content/65">
+        Otomatis mengenali format angka Google Sheet (koma/titik), mengabaikan baris kosong &amp; total, serta menghitung saldo otomatis. Baris dengan Debit &amp; Kredit sekaligus (mis. perpindahan tahun sebelumnya) dicatat dari selisih bersihnya.
+      </p>
+    </div>
+
+    {#if kasSheetNotice}
+      <div role="status" class="mt-3 alert alert-info alert-soft py-2.5 text-xs">
+        <Icon name="info" size={15} class="shrink-0" />
+        <span>{kasSheetNotice}</span>
+      </div>
+    {/if}
+
+    <form class="mt-3 flex flex-col gap-3" onsubmit={submitKasSheetBatch} novalidate>
+      <div class="max-h-[45vh] overflow-auto rounded-2xl border border-base-300/80 bg-base-100">
+        <table class="table table-xs w-full text-xs">
+          <thead class="sticky top-0 z-10 bg-base-200/95 backdrop-blur">
+            <tr class="border-b border-base-300 text-base-content/85">
+              <th class="w-9 text-center font-bold">NO</th>
+              <th class="w-36 font-bold">TGL</th>
+              <th class="min-w-44 font-bold">KETERANGAN</th>
+              <th class="w-36 text-right font-bold">DEBIT (Rp)</th>
+              <th class="w-36 text-right font-bold">KREDIT (Rp)</th>
+              <th class="w-32 text-right font-bold">SALDO (Rp)</th>
+              <th class="w-10"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-base-300/60">
+            {#each kasSheetComputed.rows as item, idx (item.row.id)}
+              <tr>
+                <td class="num text-center text-base-content/65">{idx + 1}</td>
+                <td>
+                  <input
+                    type="date"
+                    aria-label={`Tanggal baris ${idx + 1}`}
+                    class="input input-sm min-h-10 w-full rounded-lg px-2 text-xs"
+                    bind:value={item.row.entry_date}
+                    oninput={() => (kasSheetErr = null)}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    aria-label={`Keterangan baris ${idx + 1}`}
+                    class="input input-sm min-h-10 w-full rounded-lg px-2.5 text-xs"
+                    placeholder={idx === 0 ? 'Mis. Perpindahan dari tahun sebelumnya' : 'Mis. Patungan Mini Soccer'}
+                    bind:value={item.row.description}
+                    oninput={() => (kasSheetErr = null)}
+                    maxlength="200"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    aria-label={`Debit Rupiah baris ${idx + 1}`}
+                    class="input input-sm num min-h-10 w-full rounded-lg px-2.5 text-right text-xs text-success"
+                    placeholder="0"
+                    value={item.row.debit_input}
+                    oninput={(e) => {
+                      item.row.debit_input = applyRupiahInput(e.currentTarget);
+                      kasSheetErr = null;
+                    }}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    aria-label={`Kredit Rupiah baris ${idx + 1}`}
+                    class="input input-sm num min-h-10 w-full rounded-lg px-2.5 text-right text-xs text-warning"
+                    placeholder="0"
+                    value={item.row.credit_input}
+                    oninput={(e) => {
+                      item.row.credit_input = applyRupiahInput(e.currentTarget);
+                      kasSheetErr = null;
+                    }}
+                  />
+                </td>
+                <td
+                  class={item.runningBalance < 0
+                    ? 'num whitespace-nowrap text-right font-bold text-error'
+                    : 'num whitespace-nowrap text-right font-semibold text-base-content'}
+                >
+                  {formatRupiahInput(item.runningBalance)}
+                </td>
+                <td class="text-center">
+                  <button
+                    type="button"
+                    aria-label={`Hapus baris ${idx + 1}`}
+                    class="btn btn-ghost btn-xs min-h-9 rounded-lg text-base-content/55 hover:text-error"
+                    onclick={() => removeKasSheetRow(item.row.id)}
+                  >
+                    <Icon name="trash" size={13} />
+                  </button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+          <tfoot class="sticky bottom-0 bg-base-200/95 backdrop-blur">
+            <tr class="border-t-2 border-base-300 font-bold text-base-content">
+              <td colspan="3" class="text-right uppercase tracking-wide text-[11px] text-base-content/75">
+                Total ({kasSheetComputed.validCount} baris siap)
+              </td>
+              <td class="num text-right text-success">
+                {formatRupiahInput(kasSheetComputed.totalDebit)}
+              </td>
+              <td class="num text-right text-warning">
+                {formatRupiahInput(kasSheetComputed.totalCredit)}
+              </td>
+              <td
+                class={kasSheetComputed.endBalance < 0
+                  ? 'num text-right text-error'
+                  : 'num text-right text-base-content'}
+              >
+                {formatRupiah(kasSheetComputed.endBalance)}
+              </td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            class="btn btn-outline btn-xs min-h-9 rounded-lg px-3 font-semibold gap-1"
+            disabled={kasSheetRows.length >= 100}
+            onclick={() => addKasSheetRows(1)}
+          >
+            <Icon name="plus" size={12} />
+            <span>Tambah Baris</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs min-h-9 rounded-lg px-2.5 text-base-content/75"
+            disabled={kasSheetRows.length >= 100}
+            onclick={() => addKasSheetRows(Math.min(5, 100 - kasSheetRows.length))}
+          >
+            +5 Baris
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs min-h-9 rounded-lg px-2.5 text-error/80"
+            onclick={clearKasSheetRows}
+          >
+            Kosongkan
+          </button>
+        </div>
+        <span class="text-[11px] text-base-content/65">
+          Kolom TGL boleh dikosongkan untuk baris saldo awal (-).
+        </span>
+      </div>
+
+      {#if kasSheetErr}
+        <div role="alert" class="alert alert-error alert-soft py-2.5 text-xs">
+          <Icon name="alert" size={15} class="shrink-0" />
+          <span>{kasSheetErr}</span>
+        </div>
+      {/if}
+
+      <div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          class="btn btn-ghost min-h-11 w-full rounded-xl sm:w-auto"
+          disabled={kasSheetSaving}
+          onclick={() => (showKasSheetModal = false)}
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          class="btn btn-primary min-h-11 w-full rounded-xl px-5 font-semibold sm:w-auto"
+          disabled={kasSheetSaving || kasSheetComputed.validCount === 0 || kasSheetComputed.hasNegative}
+        >
+          {kasSheetSaving
+            ? 'Menyimpan…'
+            : `Simpan ${kasSheetComputed.validCount} Baris ke Buku Kas`}
+        </button>
+      </div>
+    </form>
+  </Modal>
+
   <!-- Fluid Sheet: Input Saldo Kas Awal / Pemasukan Kas Grup -->
   <Modal
     open={showKasIncomeModal}
@@ -2457,26 +3059,37 @@
       </p>
     {/if}
     <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitKasIncome} novalidate>
-      <label class="flex flex-col gap-1.5 text-sm">
-        <span class="font-medium">Nominal Masuk Kas (Rp)</span>
-        <input
-          type="text"
-          name="kas_income_amount"
-          data-autofocus
-          inputmode="numeric"
-          autocomplete="off"
-          aria-invalid={Boolean(kasIncomeModalErr)}
-          aria-describedby={kasIncomeModalErr ? 'gd-kas-income-error' : undefined}
-          class={kasIncomeModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-          placeholder="Mis. 1.500.000"
-          value={kasIncomeAmount}
-          oninput={(e) => {
-            kasIncomeAmount = applyRupiahInput(e.currentTarget);
-            kasIncomeModalErr = null;
-          }}
-          required
-        />
-      </label>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label class="flex flex-col gap-1.5 text-sm">
+          <span class="font-medium">Nominal Masuk Kas (Rp)</span>
+          <input
+            type="text"
+            name="kas_income_amount"
+            data-autofocus
+            inputmode="numeric"
+            autocomplete="off"
+            aria-invalid={Boolean(kasIncomeModalErr)}
+            aria-describedby={kasIncomeModalErr ? 'gd-kas-income-error' : undefined}
+            class={kasIncomeModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
+            placeholder="Mis. 1.500.000"
+            value={kasIncomeAmount}
+            oninput={(e) => {
+              kasIncomeAmount = applyRupiahInput(e.currentTarget);
+              kasIncomeModalErr = null;
+            }}
+            required
+          />
+        </label>
+        <label class="flex flex-col gap-1.5 text-sm">
+          <span class="font-medium">Tanggal (opsional)</span>
+          <input
+            type="date"
+            name="kas_income_date"
+            class="input min-h-11 w-full rounded-xl"
+            bind:value={kasIncomeDate}
+          />
+        </label>
+      </div>
       <div class="flex flex-col gap-1.5 text-sm">
         <label for="gd-kas-income-reason" class="font-medium">Keterangan (wajib)</label>
         <input
@@ -2539,26 +3152,37 @@
         Saldo Kas Grup tersedia: <strong class="num text-success">{formatRupiah(balances.kas_balance)}</strong>
       </p>
       <form class="mt-4 flex flex-col gap-3.5" onsubmit={submitKasExpense} novalidate>
-        <label class="flex flex-col gap-1.5 text-sm">
-          <span class="font-medium">Nominal (Rp)</span>
-          <input
-            type="text"
-            name="kas_amount"
-            data-autofocus
-            inputmode="numeric"
-            autocomplete="off"
-            aria-invalid={Boolean(kasModalErr)}
-            aria-describedby={kasModalErr ? 'gd-kas-error' : undefined}
-            class={kasModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
-            placeholder="Mis. 50.000"
-            value={kasAmount}
-            oninput={(e) => {
-              kasAmount = applyRupiahInput(e.currentTarget);
-              kasModalErr = null;
-            }}
-            required
-          />
-        </label>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="flex flex-col gap-1.5 text-sm">
+            <span class="font-medium">Nominal (Rp)</span>
+            <input
+              type="text"
+              name="kas_amount"
+              data-autofocus
+              inputmode="numeric"
+              autocomplete="off"
+              aria-invalid={Boolean(kasModalErr)}
+              aria-describedby={kasModalErr ? 'gd-kas-error' : undefined}
+              class={kasModalErr ? 'input input-error num min-h-11 w-full rounded-xl' : 'input num min-h-11 w-full rounded-xl'}
+              placeholder="Mis. 50.000"
+              value={kasAmount}
+              oninput={(e) => {
+                kasAmount = applyRupiahInput(e.currentTarget);
+                kasModalErr = null;
+              }}
+              required
+            />
+          </label>
+          <label class="flex flex-col gap-1.5 text-sm">
+            <span class="font-medium">Tanggal (opsional)</span>
+            <input
+              type="date"
+              name="kas_expense_date"
+              class="input min-h-11 w-full rounded-xl"
+              bind:value={kasDate}
+            />
+          </label>
+        </div>
         <label class="flex flex-col gap-1.5 text-sm">
           <span class="font-medium">Keterangan Pengeluaran (wajib)</span>
           <input

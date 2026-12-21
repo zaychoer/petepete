@@ -485,6 +485,69 @@ pub async fn record_reimbursement(
 pub struct RecordKasExpenseRequest {
     pub amount: i64,
     pub reason: String,
+    pub entry_date: Option<String>,
+}
+
+fn days_in_month_gregorian(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+            if leap { 29 } else { 28 }
+        }
+        _ => 0,
+    }
+}
+
+fn parse_entry_date_ymd(raw: &str) -> Result<(i32, u32, u32), ApiError> {
+    let trimmed = raw.trim();
+    let parts: Vec<&str> = trimmed.split('-').collect();
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
+        return Err(ApiError::bad_request(
+            "INVALID_ENTRY_DATE",
+            "Format tanggal transaksi harus YYYY-MM-DD.",
+        ));
+    }
+    let y: i32 = parts[0].parse().map_err(|_| {
+        ApiError::bad_request("INVALID_ENTRY_DATE", "Tahun pada tanggal transaksi tidak valid.")
+    })?;
+    let m: u32 = parts[1].parse().map_err(|_| {
+        ApiError::bad_request("INVALID_ENTRY_DATE", "Bulan pada tanggal transaksi tidak valid.")
+    })?;
+    let d: u32 = parts[2].parse().map_err(|_| {
+        ApiError::bad_request("INVALID_ENTRY_DATE", "Hari pada tanggal transaksi tidak valid.")
+    })?;
+    if !(1970..=2100).contains(&y) || !(1..=12).contains(&m) {
+        return Err(ApiError::bad_request(
+            "INVALID_ENTRY_DATE",
+            "Tanggal transaksi di luar rentang yang didukung (1970-2100).",
+        ));
+    }
+    let max_day = days_in_month_gregorian(y, m);
+    if d == 0 || d > max_day {
+        return Err(ApiError::bad_request(
+            "INVALID_ENTRY_DATE",
+            format!("Tanggal {trimmed} tidak valid di kalender."),
+        ));
+    }
+    Ok((y, m, d))
+}
+
+fn format_entry_timestamp(y: i32, m: u32, d: u32, hour_utc: u32, seq: usize) -> String {
+    let min = ((seq / 60) % 60) as u32;
+    let sec = (seq % 60) as u32;
+    format!("{y:04}-{m:02}-{d:02}T{hour_utc:02}:{min:02}:{sec:02}Z")
+}
+
+fn resolve_optional_entry_timestamp(entry_date: Option<&str>) -> Result<String, ApiError> {
+    match entry_date.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let (y, m, d) = parse_entry_date_ymd(raw)?;
+            Ok(format_entry_timestamp(y, m, d, 5, 0))
+        }
+        None => Ok(now_iso8601_utc()),
+    }
 }
 
 /// `POST /api/groups/:gid/kas-expenses` — catat pengeluaran dari Kas Grup (`PP-LDG-02`).
@@ -556,7 +619,7 @@ pub async fn record_kas_expense(
         .map_err(|e| ApiError::bad_request("INVALID_LEDGER_TXN", e.to_string()))?;
 
     let txn_id = new_id("txn")?;
-    let now_str = now_iso8601_utc();
+    let now_str = resolve_optional_entry_timestamp(body.entry_date.as_deref())?;
 
     let mut stmts = vec![db
         .prepare(
@@ -614,6 +677,7 @@ pub async fn record_kas_expense(
 pub struct RecordKasIncomeRequest {
     pub amount: i64,
     pub reason: String,
+    pub entry_date: Option<String>,
 }
 
 /// `POST /api/groups/:gid/kas-incomes` - catat saldo kas awal (mis. migrasi Google Sheet)
@@ -665,7 +729,7 @@ pub async fn record_kas_income(
         .map_err(|e| ApiError::bad_request("INVALID_LEDGER_TXN", e.to_string()))?;
 
     let txn_id = new_id("txn")?;
-    let now_str = now_iso8601_utc();
+    let now_str = resolve_optional_entry_timestamp(body.entry_date.as_deref())?;
 
     // Disimpan dengan `kind = 'kas_expense'` + `ref_type = 'kas_income'` agar non-destruktif terhadap
     // constraint CHECK `ledger_txns` sekaligus tetap mewajibkan `reason` di level database.
@@ -742,4 +806,313 @@ pub async fn record_kas_income(
         "reason": reason,
         "idempotent_replay": false
     })))
+}
+
+#[derive(Deserialize)]
+pub struct KasBatchRowInput {
+    pub entry_date: Option<String>,
+    pub description: String,
+    #[serde(default)]
+    pub debit: i64,
+    #[serde(default)]
+    pub credit: i64,
+}
+
+#[derive(Deserialize)]
+pub struct RecordKasBatchRequest {
+    pub rows: Vec<KasBatchRowInput>,
+}
+
+/// `POST /api/groups/:gid/kas-batch` - impor/input massal baris mutasi kas ala Google Sheet
+/// (mendukung tanggal historis, kolom Debit/Kredit terpisah maupun neto pada 1 baris saldo awal).
+#[worker::send]
+pub async fn record_kas_batch(
+    State(env): State<Arc<Env>>,
+    headers: HeaderMap,
+    Path(gid): Path<String>,
+    Json(body): Json<RecordKasBatchRequest>,
+) -> Result<Json<ApiEnvelope<serde_json::Value>>, ApiError> {
+    require_csrf_origin(&env, &headers)?;
+    let user = require_auth_user(&env, &headers).await?;
+    let idem_key = require_idempotency_key(&headers)?;
+    let db = env.d1("DB")?;
+    let _ = require_group_host(&db, &user.user_id, &gid).await?;
+
+    if body.rows.is_empty() || body.rows.len() > 100 {
+        return Err(ApiError::bad_request(
+            "INVALID_KAS_BATCH_SIZE",
+            "Jumlah baris mutasi kas harus antara 1 sampai 100 baris per penyimpanan.",
+        ));
+    }
+
+    let first_idem_key = format!("{idem_key}:0");
+    let existing: Option<ExistingTxnRow> = db
+        .prepare(
+            "SELECT id FROM ledger_txns
+             WHERE group_id = ?1 AND idempotency_key = ?2 LIMIT 1",
+        )
+        .bind(&[gid.clone().into(), first_idem_key.into()])?
+        .first(None)
+        .await?;
+    if existing.is_some() {
+        let kas_balance: i64 = db
+            .prepare(
+                "SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_entries
+                 WHERE group_id = ?1 AND account = 'kas'",
+            )
+            .bind(&[gid.clone().into()])?
+            .first::<BalanceSumRow>(None)
+            .await?
+            .map(|r| r.total)
+            .unwrap_or(0);
+        let raw_holding: i64 = db
+            .prepare(
+                "SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_entries
+                 WHERE group_id = ?1 AND account = 'holding'",
+            )
+            .bind(&[gid.into()])?
+            .first::<BalanceSumRow>(None)
+            .await?
+            .map(|r| r.total)
+            .unwrap_or(0);
+        return Ok(ok_json(json!({
+            "imported_count": body.rows.len(),
+            "kas_balance": kas_balance,
+            "treasury_balance": -raw_holding,
+            "idempotent_replay": true
+        })));
+    }
+
+    let initial_kas: i64 = db
+        .prepare(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_entries
+             WHERE group_id = ?1 AND account = 'kas'",
+        )
+        .bind(&[gid.clone().into()])?
+        .first::<BalanceSumRow>(None)
+        .await?
+        .map(|r| r.total)
+        .unwrap_or(0);
+
+    // Parse semua tanggal terlebih dulu agar baris pembuka tanpa tanggal (mis. "-")
+    // dapat ditempatkan rapi di awal tanggal paling tua.
+    let mut parsed_dates: Vec<Option<(i32, u32, u32)>> = Vec::with_capacity(body.rows.len());
+    let mut earliest_date: Option<(i32, u32, u32)> = None;
+    for (idx, row) in body.rows.iter().enumerate() {
+        let parsed = match row.entry_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let ymd = parse_entry_date_ymd(raw).map_err(|_| {
+                    ApiError::bad_request(
+                        "INVALID_ENTRY_DATE",
+                        format!("Tanggal pada baris ke-{} tidak valid ({raw}). Gunakan format YYYY-MM-DD.", idx + 1),
+                    )
+                })?;
+                if earliest_date.is_none_or(|cur| ymd < cur) {
+                    earliest_date = Some(ymd);
+                }
+                Some(ymd)
+            }
+            None => None,
+        };
+        parsed_dates.push(parsed);
+    }
+
+    struct PreparedKasRow {
+        is_income: bool,
+        amount: i64,
+        reason: String,
+        created_at: String,
+        idem_key: String,
+    }
+
+    let now_fallback = now_iso8601_utc();
+    let mut running_kas = initial_kas;
+    let mut total_debit: i64 = 0;
+    let mut total_credit: i64 = 0;
+    let mut prepared: Vec<PreparedKasRow> = Vec::with_capacity(body.rows.len());
+
+    for (idx, row) in body.rows.iter().enumerate() {
+        let row_no = idx + 1;
+        let desc = row.description.trim();
+        if desc.is_empty() || desc.chars().count() > 200 {
+            return Err(ApiError::bad_request(
+                "MISSING_REASON",
+                format!("Keterangan pada baris ke-{row_no} wajib diisi (maksimal 200 karakter)."),
+            ));
+        }
+        if row.debit < 0 || row.credit < 0 {
+            return Err(ApiError::bad_request(
+                "INVALID_KAS_ROW",
+                format!("Nominal Debit/Kredit pada baris ke-{row_no} tidak boleh negatif."),
+            ));
+        }
+        if row.debit == 0 && row.credit == 0 {
+            return Err(ApiError::bad_request(
+                "INVALID_KAS_ROW",
+                format!("Baris ke-{row_no} (\"{desc}\") harus memiliki nominal Debit atau Kredit lebih dari Rp0."),
+            ));
+        }
+
+        let net = row
+            .debit
+            .checked_sub(row.credit)
+            .ok_or_else(|| ApiError::bad_request("INVALID_AMOUNT", "Nominal terlalu besar."))?;
+        if net == 0 {
+            return Err(ApiError::bad_request(
+                "INVALID_KAS_ROW",
+                format!("Baris ke-{row_no} (\"{desc}\") memiliki Debit dan Kredit yang sama (selisih Rp0)."),
+            ));
+        }
+
+        let next_kas = running_kas
+            .checked_add(net)
+            .ok_or_else(|| ApiError::bad_request("INVALID_AMOUNT", "Akumulasi saldo terlalu besar."))?;
+        if next_kas < 0 {
+            return Err(ApiError::bad_request(
+                "KAS_WOULD_BE_NEGATIVE",
+                format!(
+                    "Baris ke-{row_no} (\"{desc}\") membuat saldo Kas Grup minus ({}). Catat saldo awal atau pemasukan terlebih dahulu.",
+                    crate::routes::ledger::format_rupiah_id(next_kas)
+                ),
+            ));
+        }
+        running_kas = next_kas;
+
+        let is_income = net > 0;
+        let amount = net.abs();
+        if is_income {
+            total_debit = total_debit
+                .checked_add(amount)
+                .ok_or_else(|| ApiError::bad_request("INVALID_AMOUNT", "Total debit terlalu besar."))?;
+        } else {
+            total_credit = total_credit
+                .checked_add(amount)
+                .ok_or_else(|| ApiError::bad_request("INVALID_AMOUNT", "Total kredit terlalu besar."))?;
+        }
+
+        let reason = if row.debit > 0 && row.credit > 0 {
+            let full = format!(
+                "{desc} (Debit {} · Kredit {})",
+                crate::routes::ledger::format_rupiah_id(row.debit),
+                crate::routes::ledger::format_rupiah_id(row.credit)
+            );
+            full.chars().take(200).collect::<String>()
+        } else {
+            desc.to_string()
+        };
+
+        let created_at = match parsed_dates[idx] {
+            Some((y, m, d)) => format_entry_timestamp(y, m, d, 5, idx),
+            None => match earliest_date {
+                Some((y, m, d)) => format_entry_timestamp(y, m, d, 0, idx),
+                None => now_fallback.clone(),
+            },
+        };
+
+        prepared.push(PreparedKasRow {
+            is_income,
+            amount,
+            reason,
+            created_at,
+            idem_key: format!("{idem_key}:{idx}"),
+        });
+    }
+
+    let mut stmts = Vec::with_capacity(prepared.len() * 4 + 1);
+    for item in &prepared {
+        let txn = if item.is_income {
+            BalancedLedgerTxn::kas_income(item.amount, &item.reason)
+        } else {
+            BalancedLedgerTxn::kas_expense(item.amount, &item.reason)
+        }
+        .map_err(|e| ApiError::bad_request("INVALID_LEDGER_TXN", e.to_string()))?;
+
+        let txn_id = new_id("txn")?;
+        let ref_type = if item.is_income { "kas_income" } else { "kas" };
+
+        stmts.push(
+            db.prepare(
+                "INSERT INTO ledger_txns (id, group_id, kind, ref_type, ref_id, idempotency_key, reason, created_by_user_id, sealed, created_at)
+                 VALUES (?1, ?2, 'kas_expense', ?3, ?2, ?4, ?5, ?6, 0, ?7)",
+            )
+            .bind(&[
+                txn_id.clone().into(),
+                gid.clone().into(),
+                ref_type.into(),
+                item.idem_key.clone().into(),
+                item.reason.clone().into(),
+                user.user_id.clone().into(),
+                item.created_at.clone().into(),
+            ])?,
+        );
+
+        for entry in txn.entries() {
+            let eid = new_id("ent")?;
+            stmts.push(
+                db.prepare(
+                    "INSERT INTO ledger_entries (id, txn_id, group_id, account, amount, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .bind(&[
+                    eid.into(),
+                    txn_id.clone().into(),
+                    gid.clone().into(),
+                    entry.account.as_db_key().into(),
+                    d1_rupiah_js(entry.amount)?,
+                    item.created_at.clone().into(),
+                ])?,
+            );
+        }
+
+        stmts.push(
+            db.prepare("UPDATE ledger_txns SET sealed = 1 WHERE id = ?1")
+                .bind(&[txn_id.into()])?,
+        );
+    }
+
+    stmts.push(
+        db.prepare("UPDATE sessions SET rsvp_version = rsvp_version + 1 WHERE group_id = ?1")
+            .bind(&[gid.clone().into()])?,
+    );
+
+    db.batch(stmts).await?;
+
+    let raw_holding: i64 = db
+        .prepare(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM ledger_entries
+             WHERE group_id = ?1 AND account = 'holding'",
+        )
+        .bind(&[gid.into()])?
+        .first::<BalanceSumRow>(None)
+        .await?
+        .map(|r| r.total)
+        .unwrap_or(0);
+
+    Ok(ok_json(json!({
+        "imported_count": prepared.len(),
+        "total_debit": total_debit,
+        "total_credit": total_credit,
+        "net_kas_delta": running_kas - initial_kas,
+        "kas_balance": running_kas,
+        "treasury_balance": -raw_holding,
+        "idempotent_replay": false
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_valid_and_rejects_invalid_entry_dates() {
+        assert_eq!(parse_entry_date_ymd("2026-01-31").unwrap(), (2026, 1, 31));
+        assert_eq!(parse_entry_date_ymd("2024-02-29").unwrap(), (2024, 2, 29));
+        assert!(parse_entry_date_ymd("2026-02-29").is_err());
+        assert!(parse_entry_date_ymd("2026-09-31").is_err());
+        assert!(parse_entry_date_ymd("31-01-2026").is_err());
+        assert_eq!(
+            format_entry_timestamp(2026, 9, 26, 5, 11),
+            "2026-09-26T05:00:11Z"
+        );
+    }
 }

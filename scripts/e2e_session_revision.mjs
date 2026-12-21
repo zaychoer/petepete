@@ -1302,6 +1302,95 @@ async function run() {
     );
   });
 
+  await test('[POS-10] Input tabel kas massal ala Google Sheet (Fortuned FC 2026: saldo awal neto, tanggal historis, idempoten & guard minus)', async () => {
+    const { cookie: cookie7 } = await loginViaConsoleOtp(
+      `e2e_kas_sheet_${runId}@example.com`,
+      'Bendahara FC',
+    );
+    const g7 = await req('/api/groups', {
+      method: 'POST',
+      cookie: cookie7,
+      body: { name: `Fortuned FC ${runId}`, template: 'mini_soccer', rounding_unit: 1000 },
+    });
+    assert.equal(g7.status, 200, g7.text);
+    const gid7 = g7.json.data.group.id;
+
+    // [NEG] Pengeluaran sebelum saldo awal membuat kas minus -> 400 KAS_WOULD_BE_NEGATIVE
+    const negBatch = await req(`/api/groups/${gid7}/kas-batch`, {
+      method: 'POST',
+      cookie: cookie7,
+      headers: { 'Idempotency-Key': idem('kas_batch_neg') },
+      body: {
+        rows: [
+          {
+            entry_date: '2026-09-26',
+            description: 'Bayar Mini Soccer',
+            debit: 0,
+            credit: 1340000,
+          },
+        ],
+      },
+    });
+    assert.equal(negBatch.status, 400, negBatch.text);
+    assert.equal(negBatch.json.error.code, 'KAS_WOULD_BE_NEGATIVE');
+
+    // [POS] Impor baris ala Google Sheet Fortuned FC 2026 (termasuk baris 1 Debit+Kredit sekaligus)
+    const batchKey = idem('kas_batch_fortuned');
+    const fortRows = [
+      {
+        entry_date: null,
+        description: 'Perpindahan dari tahun sebelumnya',
+        debit: 41428027,
+        credit: 41007510,
+      },
+      { entry_date: '2026-01-31', description: 'Bunga bluAccount', debit: 266, credit: 0 },
+      { entry_date: '2026-02-28', description: 'Bunga bluAccount', debit: 61, credit: 0 },
+      { entry_date: '2026-07-16', description: 'buDay Reward', debit: 500, credit: 0 },
+      { entry_date: '2026-09-26', description: 'Patungan Mini Soccer', debit: 1350000, credit: 0 },
+      { entry_date: '2026-09-26', description: 'Bayar Mini Soccer', debit: 0, credit: 1340000 },
+      { entry_date: '2026-09-30', description: 'Bunga bluAccount', debit: 18, credit: 0 },
+    ];
+
+    const okBatch = await req(`/api/groups/${gid7}/kas-batch`, {
+      method: 'POST',
+      cookie: cookie7,
+      headers: { 'Idempotency-Key': batchKey },
+      body: { rows: fortRows },
+    });
+    assert.equal(okBatch.status, 200, okBatch.text);
+    assert.equal(okBatch.json.data.imported_count, 7);
+    assert.equal(okBatch.json.data.idempotent_replay, false);
+    // 420517 + 266 + 61 + 500 + 1350000 - 1340000 + 18 = 431362
+    assert.equal(okBatch.json.data.kas_balance, 431362);
+
+    // Replay idempoten tidak boleh menggandakan saldo
+    const replayBatch = await req(`/api/groups/${gid7}/kas-batch`, {
+      method: 'POST',
+      cookie: cookie7,
+      headers: { 'Idempotency-Key': batchKey },
+      body: { rows: fortRows },
+    });
+    assert.equal(replayBatch.status, 200, replayBatch.text);
+    assert.equal(replayBatch.json.data.idempotent_replay, true);
+    assert.equal(replayBatch.json.data.kas_balance, 431362);
+
+    // Cek urutan kronologis & keseimbangan 3-akun
+    const bal7 = await req(`/api/groups/${gid7}/balances`, { cookie: cookie7 });
+    assert.equal(bal7.status, 200, bal7.text);
+    assert.equal(bal7.json.data.kas_balance, 431362);
+    assert.equal(bal7.json.data.treasury_balance, 431362);
+    const sum7 = bal7.json.data.members.reduce((acc, m) => acc + m.balance, 0);
+    assert.equal(sum7 + bal7.json.data.kas_balance + bal7.json.data.raw_holding_balance, 0);
+
+    const ldg7 = await req(`/api/groups/${gid7}/ledger?limit=20`, { cookie: cookie7 });
+    assert.equal(ldg7.status, 200, ldg7.text);
+    assert.equal(ldg7.json.data.items.length, 7);
+    // Item paling lama (terakhir karena DESC) harus baris pembuka Perpindahan dari tahun sebelumnya
+    const oldest = ldg7.json.data.items[ldg7.json.data.items.length - 1];
+    assert.ok(oldest.reason.includes('Perpindahan dari tahun sebelumnya'));
+    assert.ok(oldest.reason.includes('41.428.027'));
+  });
+
   console.log(`\n══════════════════════════════════════════════════`);
   console.log(`Hasil Session Revision E2E: ${passed} LULUS, ${failed} GAGAL`);
   console.log(`══════════════════════════════════════════════════\n`);

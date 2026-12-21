@@ -17,6 +17,7 @@ const esbuildBin = join(rootDir, 'node_modules', '.bin', 'esbuild');
 
 const apiBundle = join(tmpDir, 'api.mjs');
 const waBundle = join(tmpDir, 'whatsapp.mjs');
+const kasSheetBundle = join(tmpDir, 'kasSheet.mjs');
 
 execFileSync(esbuildBin, [
   join(rootDir, 'apps/web/src/lib/api.ts'),
@@ -29,6 +30,12 @@ execFileSync(esbuildBin, [
   '--bundle',
   '--format=esm',
   `--outfile=${waBundle}`,
+]);
+execFileSync(esbuildBin, [
+  join(rootDir, 'apps/web/src/lib/kasSheet.ts'),
+  '--bundle',
+  '--format=esm',
+  `--outfile=${kasSheetBundle}`,
 ]);
 
 const {
@@ -49,6 +56,12 @@ const {
   buildShareGroupMessage,
   buildWaUrl,
 } = await import(pathToFileURL(waBundle).href);
+const {
+  formatIsoToDmy,
+  parseKasSheetPaste,
+  parseSheetDate,
+  parseSheetMoney,
+} = await import(pathToFileURL(kasSheetBundle).href);
 
 let passed = 0;
 let failed = 0;
@@ -230,6 +243,49 @@ runTest('[POS+NEG] Helper tanggal & jam lokal (combineLocalDateTimeToIso / toLoc
   assert.equal(combineLocalDateTimeToIso('invalid', '19:00'), null);
   assert.equal(combineLocalDateTimeToIso('2026-12-19', '25:00'), null);
   assert.equal(combineLocalDateTimeToIso('2026-02-31', '10:00'), null);
+});
+
+runTest('[POS+NEG] Parser Google Sheet Buku Kas (Fortuned FC 2026, format desimal, tanggal clamp, baris kosong & total)', () => {
+  assert.deepEqual(parseSheetMoney('41,428,027.08'), { value: 41428027, hadDecimals: true });
+  assert.deepEqual(parseSheetMoney('41.428.027,55'), { value: 41428028, hadDecimals: true });
+  assert.deepEqual(parseSheetMoney('265.62'), { value: 266, hadDecimals: true });
+  assert.deepEqual(parseSheetMoney('1,350,000.00'), { value: 1350000, hadDecimals: false });
+  assert.deepEqual(parseSheetMoney('1.340.000'), { value: 1340000, hadDecimals: false });
+  assert.equal(parseSheetMoney('-'), null);
+  assert.equal(parseSheetMoney(''), null);
+
+  assert.deepEqual(parseSheetDate('31-01-2026'), { iso: '2026-01-31' });
+  assert.deepEqual(parseSheetDate('31-09-2026'), {
+    iso: '2026-09-30',
+    clampedFrom: '31-09-2026',
+  });
+  assert.equal(parseSheetDate('-'), null);
+  assert.equal(formatIsoToDmy('2026-09-26T05:00:11Z'), '26-09-2026');
+
+  const sampleTsv = [
+    'LAPORAN KAS FORTUNED FC.',
+    'TAHUN 2026',
+    'NO\tTGL\tKETERANGAN\tJML\tDEBIT (Rp)\tKREDIT (Rp)\tSALDO (Rp)',
+    '1\t-\tPerpindahan dari tahun sebelumnya\t\t41,428,027.08\t41,007,510.00\t420,517.08',
+    '2\t31-01-2026\tBunga bluAccount\t\t265.62\t\t420,782.70',
+    '11\t26-09-2026\tPatungan Mini Soccer\t\t1,350,000.00\t\t1,771,804.46',
+    '12\t26-09-2026\tBayar Mini Soccer\t\t\t1,340,000.00\t431,804.46',
+    '13\t31-09-2026\tBunga bluAccount\t\t18.00\t\t431,822.46',
+    '14\t\t\t\t\t\t431,822.46',
+    '\t\t\t\t42,779,332.46\t42,347,510.00\t431,822.46',
+  ].join('\n');
+
+  const parsed = parseKasSheetPaste(sampleTsv);
+  assert.equal(parsed.rows.length, 5);
+  assert.equal(parsed.rows[0].entry_date, '');
+  assert.equal(parsed.rows[0].description, 'Perpindahan dari tahun sebelumnya');
+  assert.equal(parsed.rows[0].debit_input, '41.428.027');
+  assert.equal(parsed.rows[0].credit_input, '41.007.510');
+  assert.equal(parsed.rows[2].debit_input, '1.350.000');
+  assert.equal(parsed.rows[3].credit_input, '1.340.000');
+  assert.equal(parsed.rows[4].entry_date, '2026-09-30');
+  assert.equal(parsed.clampedDates.length, 1);
+  assert.ok(parsed.roundedCount >= 2);
 });
 
 console.log(`\n══════════════════════════════════════════════════`);
