@@ -69,6 +69,16 @@
 
   // Sembunyikan Bottom Nav di halaman publik, auth/legal, dan Ruang Kerja Sesi
   const showBottomDock = $derived(Boolean(showHostNav && !sessionMatch));
+  const isLandingSurface = $derived(
+    Boolean(
+      !loading &&
+        !me &&
+        !isPublicPage &&
+        pathname !== '/login' &&
+        pathname !== '/privacy' &&
+        pathname !== '/terms',
+    ),
+  );
 
   const overdueReminders = $derived(dashboard?.overdue_reminders ?? []);
   const overdueCount = $derived(dashboard?.totals.overdue_reminders_count ?? 0);
@@ -222,7 +232,11 @@
 
   <!-- Translucent Floating Top Chrome -->
   <header class="pt-chrome sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
-    <div class="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-4">
+    <div
+      class={isLandingSurface
+        ? 'mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 py-2 sm:px-6'
+        : 'mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-4'}
+    >
       <!-- Brand Wordmark -->
       <button
         type="button"
@@ -357,9 +371,11 @@
   <main
     id="main-content"
     tabindex="-1"
-    class="mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col overflow-x-clip px-4 py-6 focus:outline-none {showBottomDock
-      ? 'pb-24 min-[920px]:pb-6'
-      : ''}"
+    class={isLandingSurface
+      ? 'flex w-full min-w-0 flex-1 flex-col overflow-x-clip focus:outline-none'
+      : `mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col overflow-x-clip px-4 py-6 focus:outline-none ${
+          showBottomDock ? 'pb-24 min-[920px]:pb-6' : ''
+        }`}
   >
     {#if rsvpTokenMatch}
       <PublicRsvpPage rsvpToken={rsvpTokenMatch} />
@@ -453,7 +469,11 @@
       ? 'pb-24 min-[920px]:pb-[max(1rem,env(safe-area-inset-bottom))]'
       : 'pb-[max(1rem,env(safe-area-inset-bottom))]'}"
   >
-    <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4">
+    <div
+      class={isLandingSurface
+        ? 'mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6'
+        : 'mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4'}
+    >
       <p>petepete · Patungan bareng, urusan uang nggak perlu ribet. · petepete.zaycho.id</p>
       <div class="flex items-center gap-4">
         <button type="button" class="link link-hover inline-flex min-h-11 items-center" onclick={() => navigate('/privacy')}>

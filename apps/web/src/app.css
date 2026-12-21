@@ -642,6 +642,71 @@ html[data-theme="petepete-dark"] .badge-neutral.badge-soft {
   filter: blur(0px);
 }
 
+/* Landing Page v2: Committed Color Fields (Light + Dark WCAG AA) */
+.pt-land-hero-band {
+  background:
+    radial-gradient(ellipse 72% 58% at 86% 12%, color-mix(in srgb, #ffd2a3 42%, transparent), transparent 68%),
+    radial-gradient(ellipse 52% 48% at 10% 88%, color-mix(in srgb, #e6f9f5 55%, transparent), transparent 72%),
+    var(--color-base-200);
+}
+
+html[data-theme="petepete-dark"] .pt-land-hero-band {
+  background:
+    radial-gradient(ellipse 72% 58% at 86% 12%, rgba(255, 122, 69, 0.14), transparent 68%),
+    radial-gradient(ellipse 52% 48% at 10% 88%, rgba(45, 212, 191, 0.12), transparent 72%),
+    var(--color-base-200);
+}
+
+.pt-land-teal-band {
+  background-color: #003f40;
+  color: #f6faf9;
+}
+
+.pt-land-teal-muted {
+  color: #c5dedb;
+}
+
+.pt-land-teal-line {
+  border-color: rgba(246, 250, 249, 0.16);
+}
+
+.pt-land-teal-accent {
+  color: #7ee8d8;
+}
+
+html[data-theme="petepete-dark"] .pt-land-teal-band {
+  background-color: #091d1e;
+  color: #f2f7f6;
+  border-top: 1px solid rgba(45, 212, 191, 0.16);
+  border-bottom: 1px solid rgba(45, 212, 191, 0.16);
+}
+
+html[data-theme="petepete-dark"] .pt-land-teal-muted {
+  color: #a9c4c1;
+}
+
+.pt-land-sand-band {
+  background-color: #f3efe6;
+  border-top: 1px solid var(--pt-sep);
+  border-bottom: 1px solid var(--pt-sep);
+}
+
+html[data-theme="petepete-dark"] .pt-land-sand-band {
+  background-color: #111d1d;
+}
+
+.pt-land-workbench {
+  background-color: var(--color-base-100);
+  border: 1px solid var(--pt-sep);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.pt-land-close-band {
+  background: var(--pt-hero-grad);
+  border-top: 1px solid var(--pt-hero-border);
+}
+
 /* Apple Accessibility Media Queries */
 @media (prefers-reduced-transparency: reduce) {
   .pt-chrome,

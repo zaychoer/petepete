@@ -7,7 +7,7 @@ Sistem visual resmi untuk frontend web SPA & PWA Petepete (`apps/web`), dibangun
 ## 1. Adegan Fisik & Arah Visual
 - **Adegan penggunaan:** Kapten mini soccer/futsal/badminton atau bendahara acara di Indonesia membuka HP pukul 22.00 di bawah lampu lapangan atau di kafe, membagi struk Rp 650.000 dalam 30 detik sementara teman-teman menunggu tautan di grup WhatsApp.
 - **Mode per permukaan:**
-  - **Persuade** (`/` saat belum login): Layar pertama menampilkan headline *"Patungan bareng, urusan uang nggak perlu ribet."* berdampingan dengan **Demo Interaktif Bareng Piko** (3 skenario: Mini Soccer, Futsal Rutin, Acara Vila; transisi 3 pose Piko; preview pesan WA; dukungan deep-link `?demo=...`) dan tombol *Tonton Video 28 Detik*.
+  - **Persuade** (`/` saat belum login, `LandingView.svelte`): 5-band color-field editorial page (`max-w-6xl` full-bleed bands: Hero Warm Ivory + **Demo Interaktif Bareng Piko**, Deep Teal `#003F40` alur 4 langkah, bukti nyata **Tabel Kas Google Sheet / Link WA Peserta**, Warm Sand showcase **2 Video petepete v2** dengan poster WebP, dan Warm Peach closing CTA bareng Piko). Tanpa eyebrow/kicker di atas judul dan tanpa nested card.
   - **Operate** (Host `/`, `/groups`, `/kas`, `/activity`, `/g/:gid`, `/g/:gid/s/:sid`, `/account`, `/admin`, serta publik `/rsvp/:token`, `/bill/:token`, `/share/:token`, `/login`): Keterbacaan cepat, hirarki angka Rupiah tabular, target sentuh minimal `44px`, daftar panjang ber-kontainer scrollable + pagination, dan Fluid Sheet untuk form/konfirmasi.
   - **Read** (`/privacy`, `/terms`): Lebar baca `68ch`, kontras tinggi, struktur bernomor yang mudah dipindai.
 - **Identitas & Signature Moves v2:**

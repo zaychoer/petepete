@@ -5,6 +5,7 @@
 **/.wrangler
 **/.svelte-kit
 **/.hyperframes
+.impeccable/review/
 marketing/video/out/
 node_modules
 *.wasm
