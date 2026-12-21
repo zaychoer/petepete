@@ -507,6 +507,7 @@ html[data-theme="petepete-dark"] .pt-hero-strip {
   border-color: rgba(19, 26, 23, 0.48);
 }
 .input::placeholder,
+.input input::placeholder,
 .textarea::placeholder {
   color: rgba(19, 26, 23, 0.62);
   opacity: 1;
@@ -517,6 +518,7 @@ html[data-theme="petepete-dark"] .textarea:not(.textarea-error) {
   border-color: rgba(242, 247, 244, 0.44);
 }
 html[data-theme="petepete-dark"] .input::placeholder,
+html[data-theme="petepete-dark"] .input input::placeholder,
 html[data-theme="petepete-dark"] .textarea::placeholder {
   color: rgba(242, 247, 244, 0.64);
   opacity: 1;
